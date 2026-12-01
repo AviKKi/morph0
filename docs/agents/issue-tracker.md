@@ -6,7 +6,7 @@ Issues and specs for this repo live as GitHub issues on `AviKKi/morph0`. Use the
 composio execute <TOOL_SLUG> --account avikki -d '<json>'
 ```
 
-Every payload includes `"owner":"AviKKi","repo":"morph0"`; the payloads below leave it out for brevity. Run `composio execute <SLUG> --get-schema` to see a tool's full inputs. Responses are JSON: check `"successful": true`, then read the GitHub REST response from `.data`.
+Every payload includes `"owner":"AviKKi","repo":"morph0"`; the payloads below leave it out for brevity. Run `composio execute <SLUG> --get-schema` to see a tool's full inputs. Responses are JSON: check `"successful": true`, then read the GitHub REST response from `.data`. Large responses aren't printed: the output has `"storedInFile": true` and an `outputFilePath`, so read the JSON from that file instead (`jq ... "$(… | jq -r .outputFilePath)"`).
 
 Build payloads that contain free text (titles, bodies, comments) with `jq` so quotes and newlines are escaped:
 
@@ -21,7 +21,7 @@ composio execute GITHUB_CREATE_AN_ISSUE --account avikki \
 - **Read an issue**: `GITHUB_GET_AN_ISSUE` with `{issue_number}`, then `GITHUB_LIST_ISSUE_COMMENTS` with `{issue_number}`.
 - **List issues**: `GITHUB_LIST_REPOSITORY_ISSUES` with `{state: "open", labels: "a,b", per_page: 100}`. The result also contains pull requests: drop entries that have a `pull_request` key.
 - **Issue ids**: GitHub has three. The `#number` is `issue_number`. The **database id** is `.data.id` from `GITHUB_GET_AN_ISSUE`. The **node id** (`I_kw...`) is `.data.node_id`. Each tool below says which one it takes.
-- **Make an issue a sub-issue of a parent**: `GITHUB_ADD_SUB_ISSUE` with `{issue_id: <parent node id>, sub_issue_id: <child node id>}`. List children with `GITHUB_LIST_SUB_ISSUES` with `{issue_number: <parent>}`. If sub-issues fail, put `Part of #<parent>` at the top of the child body.
+- **Make an issue a sub-issue of a parent**: `GITHUB_ADD_SUB_ISSUE` with `{issue_id: <parent node id>, sub_issue_id: <child node id>}`. List children with `GITHUB_LIST_SUB_ISSUES` with `{issue_number: <parent>, per_page: 100}`; they're under `.data.sub_issues`. If sub-issues fail, put `Part of #<parent>` at the top of the child body.
 - **Blocking**: GitHub's **native issue dependencies**, the canonical, UI-visible representation. Add an edge with `GITHUB_MANAGE_ISSUE_BLOCKING_DEPENDENCY` with `{issue_number: <child>, blocking_issue_id: <blocker database id>, operation: "add"}` (`"remove"` to undo). If dependencies aren't available, fall back to a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every blocker is closed.
 - **Count open blockers**: `GITHUB_LIST_ISSUE_DEPENDENCIES_BLOCKED_BY` with `{issue_number}`, then count the entries whose `state` is `open` (0 means startable). `.data.issue_dependencies_summary.blocked_by` from `GITHUB_GET_AN_ISSUE` gives the same count.
 - **Comment on an issue**: `GITHUB_CREATE_AN_ISSUE_COMMENT` with `{issue_number, body}`.
