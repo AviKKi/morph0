@@ -1,0 +1,10 @@
+{
+  "name": "pi-spike",
+  "id": "dev.morph0.pispike",
+  "version": "0.0.1",
+  "build": 1,
+  "capabilities": {
+    "network": { "hosts": ["chatgpt.com"] },
+    "process": { "env": ["PI_SPIKE_TOKEN"] }
+  }
+}
