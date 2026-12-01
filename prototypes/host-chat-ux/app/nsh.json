@@ -1,0 +1,7 @@
+{
+  "name": "Morph0 Host UX prototype",
+  "id": "dev.morph0.proto.hostchat",
+  "version": "0.0.1",
+  "build": 1,
+  "capabilities": { "host": ["proto.*"], "application": true }
+}
