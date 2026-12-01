@@ -1,0 +1,37 @@
+{
+  "shims": [
+    "structuredClone"
+  ],
+  "model": "gpt-6-luna",
+  "mode": "verify",
+  "login": "skipped: tokens already stored",
+  "verifyTurn": {
+    "events": {
+      "agent_start": 1,
+      "turn_start": 1,
+      "message_start": 2,
+      "message_end": 2,
+      "message_update": 3,
+      "turn_end": 1,
+      "agent_end": 1
+    },
+    "deltas": {
+      "text_start": 1,
+      "text_delta": 1,
+      "text_end": 1
+    },
+    "firstDeltaMs": 1377,
+    "firstDeltaType": "text_delta",
+    "toolArgPieces": 0,
+    "textChars": 2,
+    "thinkingChars": 0,
+    "stopReasons": [
+      "stop"
+    ],
+    "errors": [],
+    "toolResults": [],
+    "finalText": "OK",
+    "totalMs": 1414
+  },
+  "ok": true
+}

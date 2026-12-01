@@ -1,0 +1,196 @@
+{
+  "shims": [
+    "structuredClone"
+  ],
+  "model": "gpt-6-luna",
+  "mode": "full",
+  "login": {
+    "codesIssued": 2,
+    "usercodeMs": 493,
+    "usercodeResponseKeys": [
+      "device_auth_id",
+      "user_code",
+      "interval",
+      "expires_at"
+    ],
+    "intervalSeconds": 5,
+    "polls": 240,
+    "slowDowns": 0,
+    "pendingStatuses": {
+      "403:deviceauth_authorization_pending": 237,
+      "403:deviceauth_user_code_expired": 2
+    },
+    "approvedAfterMs": 380799,
+    "exchangeMs": 937,
+    "totalMs": 1288616
+  },
+  "toolTurn": {
+    "events": {
+      "agent_start": 1,
+      "turn_start": 2,
+      "message_start": 4,
+      "message_end": 4,
+      "message_update": 88,
+      "tool_execution_start": 1,
+      "tool_execution_end": 1,
+      "turn_end": 2,
+      "agent_end": 1
+    },
+    "deltas": {
+      "thinking_start": 2,
+      "thinking_delta": 2,
+      "thinking_end": 2,
+      "toolcall_start": 1,
+      "toolcall_delta": 34,
+      "toolcall_end": 1,
+      "text_start": 1,
+      "text_delta": 44,
+      "text_end": 1
+    },
+    "firstDeltaMs": 8346,
+    "firstDeltaType": "thinking_delta",
+    "toolArgPieces": 34,
+    "textChars": 109,
+    "thinkingChars": 33,
+    "stopReasons": [
+      "toolUse",
+      "stop"
+    ],
+    "errors": [],
+    "toolResults": [
+      {
+        "name": "get_weather",
+        "isError": false
+      }
+    ],
+    "finalText": "37 × 43 = 1,591  \n29 × 31 = 899  \n1,591 − 899 = 692, which is divisible by 4.\n\nParis is 18°C with light rain.",
+    "totalMs": 12023,
+    "toolCalls": 1,
+    "toolCity": "Paris"
+  },
+  "longTurn": {
+    "events": {
+      "agent_start": 1,
+      "turn_start": 1,
+      "message_start": 2,
+      "message_end": 2,
+      "message_update": 612,
+      "turn_end": 1,
+      "agent_end": 1
+    },
+    "deltas": {
+      "text_start": 1,
+      "text_delta": 610,
+      "text_end": 1
+    },
+    "firstDeltaMs": 1569,
+    "firstDeltaType": "text_delta",
+    "toolArgPieces": 0,
+    "textChars": 2833,
+    "thinkingChars": 0,
+    "stopReasons": [
+      "stop"
+    ],
+    "errors": [],
+    "toolResults": [],
+    "finalText": "Every evening, Elias climbed the lighthouse stairs with a lantern in one hand and a tin of oil in the other. There were 214 steps, though he had stopped countin…",
+    "totalMs": 12333
+  },
+  "abortTurn": {
+    "events": {
+      "agent_start": 1,
+      "turn_start": 1,
+      "message_start": 2,
+      "message_end": 2,
+      "message_update": 32,
+      "turn_end": 1,
+      "agent_end": 1
+    },
+    "deltas": {
+      "text_start": 1,
+      "text_delta": 31
+    },
+    "firstDeltaMs": 2040,
+    "firstDeltaType": "text_delta",
+    "toolArgPieces": 0,
+    "textChars": 146,
+    "thinkingChars": 0,
+    "stopReasons": [
+      "aborted"
+    ],
+    "errors": [
+      "Request was aborted"
+    ],
+    "toolResults": [],
+    "finalText": "The village of Bellwether sat in a fold between three mountains, where the sun arrived late and left early. Its houses were built from gray stone,",
+    "totalMs": 2538,
+    "abortToPromptReturnMs": 0,
+    "abortToIdleMs": 0
+  },
+  "afterAbortTurn": {
+    "events": {
+      "agent_start": 1,
+      "turn_start": 1,
+      "message_start": 2,
+      "message_end": 2,
+      "message_update": 3,
+      "turn_end": 1,
+      "agent_end": 1
+    },
+    "deltas": {
+      "text_start": 1,
+      "text_delta": 1,
+      "text_end": 1
+    },
+    "firstDeltaMs": 1472,
+    "firstDeltaType": "text_delta",
+    "toolArgPieces": 0,
+    "textChars": 2,
+    "thinkingChars": 0,
+    "stopReasons": [
+      "stop"
+    ],
+    "errors": [],
+    "toolResults": [],
+    "finalText": "OK",
+    "totalMs": 1508
+  },
+  "refresh": {
+    "singleFlight": true,
+    "ms": 676,
+    "rotated": true,
+    "expiresInS": 864000,
+    "persistedRotated": true,
+    "persistedAccessChanged": true,
+    "accountIdStable": true
+  },
+  "afterRefreshTurn": {
+    "events": {
+      "agent_start": 1,
+      "turn_start": 1,
+      "message_start": 2,
+      "message_end": 2,
+      "message_update": 3,
+      "turn_end": 1,
+      "agent_end": 1
+    },
+    "deltas": {
+      "text_start": 1,
+      "text_delta": 1,
+      "text_end": 1
+    },
+    "firstDeltaMs": 1561,
+    "firstDeltaType": "text_delta",
+    "toolArgPieces": 0,
+    "textChars": 2,
+    "thinkingChars": 0,
+    "stopReasons": [
+      "stop"
+    ],
+    "errors": [],
+    "toolResults": [],
+    "finalText": "OK",
+    "totalMs": 1653
+  },
+  "ok": true
+}

@@ -1,0 +1,24 @@
+12-02 03:56:59.748 I/morph0  ( 5785): LOADED mode=full bundle 161034 chars, compile+write 168.9 ms
+12-02 03:56:59.953 I/morph0  ( 5785): STORE load present=false in 0.1 ms
+12-02 03:56:59.969 I/morph0  ( 5785): SPIKE_LOG Requesting a device code…
+12-02 03:57:01.017 I/morph0  ( 5785): LOGIN_CODE {url=https://auth.openai.com/codex/device, userCode=E111-VLDFV}
+12-02 03:57:01.017 I/morph0  ( 5785): SPIKE_LOG Enter E111-VLDFV at https://auth.openai.com/codex/device
+12-02 04:12:06.818 I/morph0  ( 5785): LOGIN_CODE {url=https://auth.openai.com/codex/device, userCode=E1Q6-JSV04}
+12-02 04:12:06.818 I/morph0  ( 5785): SPIKE_LOG Enter E1Q6-JSV04 at https://auth.openai.com/codex/device
+12-02 04:18:28.569 I/morph0  ( 5785): STORE save in 15.3 ms
+12-02 04:18:28.570 I/morph0  ( 5785): SPIKE_LOG Signed in in 1288616 ms
+12-02 04:18:28.570 I/morph0  ( 5785): SPIKE_LOG Turn A: reasoning + tool call…
+12-02 04:18:40.593 I/morph0  ( 5785): SPIKE_LOG Turn B: long answer…
+12-02 04:18:52.926 I/morph0  ( 5785): SPIKE_LOG Turn C: abort mid-stream…
+12-02 04:18:55.464 I/morph0  ( 5785): SPIKE_LOG Turn D: after abort…
+12-02 04:18:56.972 I/morph0  ( 5785): SPIKE_LOG Refreshing (two concurrent callers, one request)…
+12-02 04:18:56.974 I/morph0  ( 5785): STORE load present=true in 2.0 ms
+12-02 04:18:57.651 I/morph0  ( 5785): STORE save in 1.8 ms
+12-02 04:18:57.652 I/morph0  ( 5785): STORE load present=true in 1.4 ms
+12-02 04:18:57.653 I/morph0  ( 5785): SPIKE_LOG Short turn: Reply with just: OK
+12-02 04:18:57.654 I/morph0  ( 5785): STORE load present=true in 1.3 ms
+12-02 04:18:59.307 I/morph0  ( 5785): SPIKE_LOG Spike passed
+12-02 04:19:26.358 I/morph0  ( 5997): LOADED mode=verify bundle 161034 chars, compile+write 9.8 ms
+12-02 04:19:26.503 I/morph0  ( 5997): STORE load present=true in 7.0 ms
+12-02 04:19:26.509 I/morph0  ( 5997): SPIKE_LOG Short turn: Reply with just: OK
+12-02 04:19:27.919 I/morph0  ( 5997): SPIKE_LOG Spike passed
