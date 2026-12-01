@@ -1,0 +1,22 @@
+{
+  "name": "codex-stream-android",
+  "id": "dev.morph0.codexstream",
+  "version": "0.0.1",
+  "build": 1,
+  "capabilities": {
+    "network": {
+      "hosts": [
+        "chatgpt.com",
+        "10.0.2.2",
+        "127.0.0.1"
+      ]
+    },
+    "process": {
+      "env": [
+        "PI_SPIKE_TOKEN",
+        "EFFORTS",
+        "IDLE_GAP"
+      ]
+    }
+  }
+}
