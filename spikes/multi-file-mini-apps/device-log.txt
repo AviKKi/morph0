@@ -1,0 +1,191 @@
+04:12:49.613 I/morph0  ( 4429): APP 6 files, 2668 chars: [App.tsx, components/Counter.tsx, components/Header.tsx, lib/format.ts, lib/index.ts, lib/theme.ts]
+04:12:49.623 I/morph0  ( 4429): ROLLDOWN in this .so: true
+04:12:49.651 I/morph0  ( 4429): [link] BUILD cold 6 files -> 6300 chars (+ map 5473) in 22.70 ms (compile 11.94 ms, link 0.41 ms in Rust); modules lib/theme.ts:11-21 components/Header.tsx:22-57 lib/format.ts:58-65 components/Counter.tsx:66-123 lib/index.ts:124-132 App.tsx:133-175
+04:12:49.665 I/morph0  ( 4429): [rolldown] BUILD cold 6 files -> 3175 bytes (+ map 5593 bytes) in 13.32 ms (bundle() 10.28 ms, rest is writing the files)
+04:12:49.761 I/morph0  ( 4429): [link] LOADED js running 110 ms after load call, data={entry=App.tsx, label=v1}
+04:12:49.761 I/morph0  ( 4429): [rolldown] LOADED js running 96 ms after load call, data={entry=App.tsx, label=v1}
+04:12:52.746 I/morph0  ( 4429): BENCH single compile_module(App.tsx) x20 warm: min 2.77 p50 3.24 max 7.14 ms
+04:12:52.903 I/morph0  ( 4429): BENCH link (6 files) x20 warm: min 7.34 p50 7.85 max 8.55 ms
+04:12:53.036 I/morph0  ( 4429): BENCH rolldown bundle() (6 files, already on disk) x20 warm: min 5.79 p50 6.41 max 8.04 ms
+04:12:53.044 I/morph0  ( 4429): [link] BUILD warm 6 files -> 6368 chars (+ map 5561) in 7.90 ms (compile 5.69 ms, link 0.13 ms in Rust); modules lib/theme.ts:11-21 components/Header.tsx:22-57 lib/format.ts:58-65 components/Counter.tsx:66-123 lib/index.ts:124-132 App.tsx:133-175
+04:12:53.052 I/morph0  ( 4429): [rolldown] BUILD warm 6 files -> 3226 bytes (+ map 5681 bytes) in 6.96 ms (bundle() 4.05 ms, rest is writing the files)
+04:12:53.054 I/morph0  ( 4429): ERROR_SAMPLE ---- syntax error in components/Counter.tsx (</Viewx>)
+04:12:53.062 I/morph0  ( 4429): [link] BUILD_ERROR
+04:12:53.062 I/morph0  ( 4429): error: components/Counter.tsx:14:7
+04:12:53.062 I/morph0  ( 4429): 
+04:12:53.062 I/morph0  ( 4429):   x Expected corresponding JSX closing tag for 'View'.
+04:12:53.062 I/morph0  ( 4429):     ,-[14:7]
+04:12:53.062 I/morph0  ( 4429):   8 |   return (
+04:12:53.062 I/morph0  ( 4429):   9 |     <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+04:12:53.062 I/morph0  ( 4429):     :      ^^|^
+04:12:53.062 I/morph0  ( 4429):     :        `-- Opened here
+04:12:53.062 I/morph0  ( 4429):  10 |       <Button onPress={() => count.update((n) => n + 1)} style={{ backgroundColor: theme.text, padding: 10, borderRadius: 8 }}>
+04:12:53.062 I/morph0  ( 4429):  11 |         <Text style={{ color: "#ffffff" }}>Add one</Text>
+04:12:53.062 I/morph0  ( 4429):  12 |       </Button>
+04:12:53.062 I/morph0  ( 4429):  13 |       <Text style={{ fontSize: 16, color: theme.text }}>{plural(count(), "tap")}</Text>
+04:12:53.062 I/morph0  ( 4429):  14 |     </Viewx>
+04:12:53.062 I/morph0  ( 4429):     :       ^^|^^
+04:12:53.062 I/morph0  ( 4429):     :         `-- Expected `</View>`
+04:12:53.062 I/morph0  ( 4429):  15 |   );
+04:12:53.062 I/morph0  ( 4429):     `----
+04:12:53.067 I/morph0  ( 4429): [rolldown] BUILD_ERROR
+04:12:53.067 I/morph0  ( 4429): components/Counter.tsx
+04:12:53.067 I/morph0  ( 4429): 
+04:12:53.067 I/morph0  ( 4429):   x Expected corresponding JSX closing tag for 'View'.
+04:12:53.067 I/morph0  ( 4429):     ,-[14:7]
+04:12:53.067 I/morph0  ( 4429):   8 |   return (
+04:12:53.067 I/morph0  ( 4429):   9 |     <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+04:12:53.067 I/morph0  ( 4429):     :      ^^|^
+04:12:53.067 I/morph0  ( 4429):     :        `-- Opened here
+04:12:53.067 I/morph0  ( 4429):  10 |       <Button onPress={() => count.update((n) => n + 1)} style={{ backgroundColor: theme.text, padding: 10, borderRadius: 8 }}>
+04:12:53.067 I/morph0  ( 4429):  11 |         <Text style={{ color: "#ffffff" }}>Add one</Text>
+04:12:53.067 I/morph0  ( 4429):  12 |       </Button>
+04:12:53.067 I/morph0  ( 4429):  13 |       <Text style={{ fontSize: 16, color: theme.text }}>{plural(count(), "tap")}</Text>
+04:12:53.067 I/morph0  ( 4429):  14 |     </Viewx>
+04:12:53.067 I/morph0  ( 4429):     :       ^^|^^
+04:12:53.067 I/morph0  ( 4429):     :         `-- Expected `</View>`
+04:12:53.067 I/morph0  ( 4429):  15 |   );
+04:12:53.067 I/morph0  ( 4429):     `----
+04:12:53.067 I/morph0  ( 4429): ERROR_SAMPLE ---- two files broken (Counter.tsx + Header.tsx)
+04:12:53.075 I/morph0  ( 4429): [link] BUILD_ERROR
+04:12:53.075 I/morph0  ( 4429): error: components/Counter.tsx:14:7
+04:12:53.075 I/morph0  ( 4429): 
+04:12:53.075 I/morph0  ( 4429):   x Expected corresponding JSX closing tag for 'View'.
+04:12:53.075 I/morph0  ( 4429):     ,-[14:7]
+04:12:53.075 I/morph0  ( 4429):   8 |   return (
+04:12:53.075 I/morph0  ( 4429):   9 |     <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+04:12:53.075 I/morph0  ( 4429):     :      ^^|^
+04:12:53.075 I/morph0  ( 4429):     :        `-- Opened here
+04:12:53.075 I/morph0  ( 4429):  10 |       <Button onPress={() => count.update((n) => n + 1)} style={{ backgroundColor: theme.text, padding: 10, borderRadius: 8 }}>
+04:12:53.075 I/morph0  ( 4429):  11 |         <Text style={{ color: "#ffffff" }}>Add one</Text>
+04:12:53.075 I/morph0  ( 4429):  12 |       </Button>
+04:12:53.075 I/morph0  ( 4429):  13 |       <Text style={{ fontSize: 16, color: theme.text }}>{plural(count(), "tap")}</Text>
+04:12:53.075 I/morph0  ( 4429):  14 |     </Viewx>
+04:12:53.075 I/morph0  ( 4429):     :       ^^|^^
+04:12:53.075 I/morph0  ( 4429):     :         `-- Expected `</View>`
+04:12:53.075 I/morph0  ( 4429):  15 |   );
+04:12:53.075 I/morph0  ( 4429):     `----
+04:12:53.075 I/morph0  ( 4429): 
+04:12:53.075 I/morph0  ( 4429): 
+04:12:53.075 I/morph0  ( 4429): error: components/Header.tsx:9:11
+04:12:53.075 I/morph0  ( 4429): 
+04:12:53.075 I/morph0  ( 4429):   x Unexpected token
+04:12:53.075 I/morph0  ( 4429):     ,-[9:11]
+04:12:53.075 I/morph0  ( 4429):   8 |   if (props.title === "THROW") throw new Error("Header: sample runtime error");
+04:12:53.075 I/morph0  ( 4429):   9 |   return (;
+04:12:53.075 I/morph0  ( 4429):     :           ^
+04:12:53.075 I/morph0  ( 4429):  10 |     <View style={{ gap: 4 }}>
+04:12:53.075 I/morph0  ( 4429):     `----
+04:12:53.080 I/morph0  ( 4429): [rolldown] BUILD_ERROR
+04:12:53.080 I/morph0  ( 4429): components/Header.tsx
+04:12:53.080 I/morph0  ( 4429): 
+04:12:53.080 I/morph0  ( 4429):   x Unexpected token
+04:12:53.080 I/morph0  ( 4429):     ,-[9:11]
+04:12:53.080 I/morph0  ( 4429):   8 |   if (props.title === "THROW") throw new Error("Header: sample runtime error");
+04:12:53.080 I/morph0  ( 4429):   9 |   return (;
+04:12:53.080 I/morph0  ( 4429):     :           ^
+04:12:53.080 I/morph0  ( 4429):  10 |     <View style={{ gap: 4 }}>
+04:12:53.080 I/morph0  ( 4429):     `----
+04:12:53.080 I/morph0  ( 4429): ERROR_SAMPLE ---- missing file ./components/Countr
+04:12:53.088 I/morph0  ( 4429): [link] BUILD_ERROR
+04:12:53.088 I/morph0  ( 4429): error: App.tsx:5:26: cannot find module './components/Countr' (the app's files: App.tsx, components/Counter.tsx, components/Header.tsx, lib/format.ts, lib/index.ts, lib/theme.ts)
+04:12:53.093 I/morph0  ( 4429): [rolldown] BUILD_ERROR
+04:12:53.093 I/morph0  ( 4429): [UNRESOLVED_IMPORT] Could not resolve './components/Countr' in data/data/dev.morph0.spike.multifile/files/src/rolldown/App.tsx
+04:12:53.093 I/morph0  ( 4429):    ╭─[ data/data/dev.morph0.spike.multifile/files/src/rolldown/App.tsx:7:25 ]
+04:12:53.093 I/morph0  ( 4429):    │
+04:12:53.093 I/morph0  ( 4429):  7 │ import { Counter } from "./components/Countr";
+04:12:53.093 I/morph0  ( 4429):    │                         ──────────┬──────────  
+04:12:53.093 I/morph0  ( 4429):    │                                   ╰──────────── Module not found.
+04:12:53.093 I/morph0  ( 4429): ───╯
+04:12:53.093 I/morph0  ( 4429): ERROR_SAMPLE ---- missing export Countr
+04:12:53.100 I/morph0  ( 4429): [link] BUILD_ERROR
+04:12:53.100 I/morph0  ( 4429): error: App.tsx:5:10: './components/Counter' has no export named 'Countr' (it exports: Counter)
+04:12:53.100 I/morph0  ( 4429):   imported by App.tsx
+04:12:53.107 I/morph0  ( 4429): [rolldown] BUILD_ERROR
+04:12:53.107 I/morph0  ( 4429): [MISSING_EXPORT] "Countr" is not exported by "components/Counter.tsx".
+04:12:53.107 I/morph0  ( 4429):    ╭─[ App.tsx:7:10 ]
+04:12:53.107 I/morph0  ( 4429):    │
+04:12:53.107 I/morph0  ( 4429):  7 │ import { Countr as Counter } from "./components/Counter";
+04:12:53.107 I/morph0  ( 4429):    │          ───┬──  
+04:12:53.107 I/morph0  ( 4429):    │             ╰──── Missing export
+04:12:53.107 I/morph0  ( 4429): ───╯
+04:12:53.107 I/morph0  ( 4429): ERROR_SAMPLE ---- import cycle format.ts <-> index.ts
+04:12:53.115 I/morph0  ( 4429): [link] BUILD_ERROR
+04:12:53.115 I/morph0  ( 4429): error: import cycle: lib/format.ts -> lib/index.ts -> lib/format.ts (Mini App files cannot import each other in a circle; move what they share into a third file)
+04:12:53.122 I/morph0  ( 4429): [rolldown] BUILD warm 6 files -> 3150 bytes (+ map 5591 bytes) in 6.91 ms (bundle() 4.41 ms, rest is writing the files)
+04:12:53.122 I/morph0  ( 4429): ERROR_SAMPLE ---- unknown nsh/base component <Buton>
+04:12:53.129 I/morph0  ( 4429): [link] BUILD_ERROR
+04:12:53.129 I/morph0  ( 4429): error: components/Counter.tsx:2:10
+04:12:53.129 I/morph0  ( 4429): 
+04:12:53.129 I/morph0  ( 4429):   x `nsh/base` has no export `Buton`
+04:12:53.129 I/morph0  ( 4429):    ,-[2:10]
+04:12:53.129 I/morph0  ( 4429):  1 | import { signal, Text, View } from "nsh";
+04:12:53.129 I/morph0  ( 4429):  2 | import { Buton } from "nsh/base";
+04:12:53.129 I/morph0  ( 4429):    :          ^^^^^
+04:12:53.129 I/morph0  ( 4429):  3 | import { plural } from "../lib/format";
+04:12:53.129 I/morph0  ( 4429):    `----
+04:12:53.129 I/morph0  ( 4429):   help: did you mean `Button`?
+04:12:53.134 I/morph0  ( 4429): [rolldown] BUILD_ERROR
+04:12:53.134 I/morph0  ( 4429): components/Counter.tsx
+04:12:53.134 I/morph0  ( 4429): 
+04:12:53.134 I/morph0  ( 4429):   x `nsh/base` has no export `Buton`
+04:12:53.134 I/morph0  ( 4429):    ,-[2:10]
+04:12:53.134 I/morph0  ( 4429):  1 | import { signal, Text, View } from "nsh";
+04:12:53.134 I/morph0  ( 4429):  2 | import { Buton } from "nsh/base";
+04:12:53.134 I/morph0  ( 4429):    :          ^^^^^
+04:12:53.134 I/morph0  ( 4429):  3 | import { plural } from "../lib/format";
+04:12:53.134 I/morph0  ( 4429):    `----
+04:12:53.134 I/morph0  ( 4429):   help: did you mean `Button`?
+04:12:53.134 I/morph0  ( 4429): [link] LOADED js running 90 ms after load call, data={entry=App.tsx, label=v2: theme.ts edited}
+04:12:53.135 I/morph0  ( 4429): [rolldown] LOADED js running 83 ms after load call, data={entry=App.tsx, label=v2: theme.ts edited}
+04:12:57.703 I/morph0  ( 4429): [link] BUILD warm 6 files -> 6264 chars (+ map 5416) in 30.86 ms (compile 17.91 ms, link 0.24 ms in Rust); modules lib/theme.ts:11-21 components/Header.tsx:22-57 lib/format.ts:58-65 components/Counter.tsx:66-123 lib/index.ts:124-132 App.tsx:133-175
+04:12:57.708 E/nsh     ( 4429): js: bundle failed: Error: Header: sample runtime error
+04:12:57.708 E/nsh     ( 4429):     at Header (components/Header.tsx:8:42)
+04:12:57.708 E/nsh     ( 4429):     at component (native)
+04:12:57.708 E/nsh     ( 4429):     at <anonymous> (App.tsx:17:5)
+04:12:57.708 E/nsh     ( 4429):     at App (App.tsx:21:11)
+04:12:57.708 E/nsh     ( 4429):     at mount (native)
+04:12:57.708 E/nsh     ( 4429):     at <anonymous> (App.tsx:25:7)
+04:12:57.708 E/nsh     ( 4429): Error: Header: sample runtime error
+04:12:57.708 E/nsh     ( 4429):     at Header (components/Header.tsx:8:42)
+04:12:57.708 E/nsh     ( 4429):     at component (native)
+04:12:57.708 E/nsh     ( 4429):     at <anonymous> (App.tsx:17:5)
+04:12:57.708 E/nsh     ( 4429):     at App (App.tsx:21:11)
+04:12:57.708 E/nsh     ( 4429):     at mount (native)
+04:12:57.708 E/nsh     ( 4429):     at <anonymous> (App.tsx:25:7)
+04:12:57.719 I/morph0  ( 4429): [rolldown] BUILD warm 6 files -> 3154 bytes (+ map 5518 bytes) in 13.41 ms (bundle() 7.84 ms, rest is writing the files)
+04:12:57.720 I/morph0  ( 4429): [link] LOADED js running 17 ms after load call, data={entry=App.tsx, label=THROW}
+04:12:57.720 E/morph0  ( 4429): [link] NSH_ERROR Error: Header: sample runtime error
+04:12:57.720 E/morph0  ( 4429):     at Header (components/Header.tsx:8:42)
+04:12:57.720 E/morph0  ( 4429):     at component (native)
+04:12:57.720 E/morph0  ( 4429):     at <anonymous> (App.tsx:17:5)
+04:12:57.720 E/morph0  ( 4429):     at App (App.tsx:21:11)
+04:12:57.720 E/morph0  ( 4429):     at mount (native)
+04:12:57.720 E/morph0  ( 4429):     at <anonymous> (App.tsx:25:7)
+04:12:57.722 I/morph0  ( 4429): [rolldown] LOADED js running 3 ms after load call, data={entry=App.tsx, label=THROW}
+04:12:57.722 E/nsh     ( 4429): js: bundle failed: Error: Header: sample runtime error
+04:12:57.722 E/nsh     ( 4429):     at Header (components/Header.tsx:8:42)
+04:12:57.722 E/nsh     ( 4429):     at component (native)
+04:12:57.722 E/nsh     ( 4429):     at <anonymous> (App.tsx:17:5)
+04:12:57.722 E/nsh     ( 4429):     at App (App.tsx:21:11)
+04:12:57.722 E/nsh     ( 4429):     at mount (native)
+04:12:57.722 E/nsh     ( 4429):     at <anonymous> (App.tsx:25:7)
+04:12:57.722 E/nsh     ( 4429): Error: Header: sample runtime error
+04:12:57.722 E/nsh     ( 4429):     at Header (components/Header.tsx:8:42)
+04:12:57.722 E/nsh     ( 4429):     at component (native)
+04:12:57.722 E/nsh     ( 4429):     at <anonymous> (App.tsx:17:5)
+04:12:57.722 E/nsh     ( 4429):     at App (App.tsx:21:11)
+04:12:57.722 E/nsh     ( 4429):     at mount (native)
+04:12:57.722 E/nsh     ( 4429):     at <anonymous> (App.tsx:25:7)
+04:12:57.722 E/morph0  ( 4429): [rolldown] NSH_ERROR Error: Header: sample runtime error
+04:12:57.722 E/morph0  ( 4429):     at Header (components/Header.tsx:8:42)
+04:12:57.722 E/morph0  ( 4429):     at component (native)
+04:12:57.722 E/morph0  ( 4429):     at <anonymous> (App.tsx:17:5)
+04:12:57.722 E/morph0  ( 4429):     at App (App.tsx:21:11)
+04:12:57.722 E/morph0  ( 4429):     at mount (native)
+04:12:57.722 E/morph0  ( 4429):     at <anonymous> (App.tsx:25:7)
+04:13:00.701 I/morph0  ( 4429): [link] BUILD warm 6 files -> 6400 chars (+ map 5601) in 29.12 ms (compile 17.15 ms, link 0.26 ms in Rust); modules lib/theme.ts:11-21 components/Header.tsx:22-57 lib/format.ts:58-65 components/Counter.tsx:66-123 lib/index.ts:124-132 App.tsx:133-175
+04:13:00.719 I/morph0  ( 4429): [rolldown] BUILD warm 6 files -> 3250 bytes (+ map 5721 bytes) in 16.49 ms (bundle() 9.71 ms, rest is writing the files)
+04:13:00.721 I/morph0  ( 4429): DONE
+04:13:00.721 I/morph0  ( 4429): [link] LOADED js running 20 ms after load call, data={entry=App.tsx, label=v3: after the runtime error}
+04:13:00.734 I/morph0  ( 4429): [rolldown] LOADED js running 14 ms after load call, data={entry=App.tsx, label=v3: after the runtime error}
