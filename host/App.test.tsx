@@ -1,6 +1,8 @@
 // The Host UI headless, with its real auth (@morph0/auth) over a stubbed auth.openai.com and a fake
 // Kotlin side (`host.handlers` plays the android-shell's router and the token store).
 import { describe, expect, open, test } from "nsh/test";
+import { codexReplies } from "@morph0/contracts/fakes";
+import type { ScriptedReply } from "@morph0/contracts/fakes";
 
 const AUTH = "https://auth.openai.com";
 const VERIFICATION_URI = `${AUTH}/codex/device`;
@@ -141,5 +143,27 @@ describe("signed in", () => {
     await app.press("text:Sign out");
     expect(app.shows("text:Signed in with ChatGPT")).toBe(true);
     expect(side.saved.value).not.toBe(null);
+  });
+});
+
+/** chatgpt.com's Codex endpoint, answering with a scripted reply's SSE (all at once: stubs don't stream). */
+function codex(reply: ScriptedReply) {
+  if (reply.kind !== "stream") throw new Error("stream replies only");
+  const body = reply.events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
+  return { "POST https://chatgpt.com/backend-api/codex/responses": { headers: { "content-type": "text/event-stream" }, body } };
+}
+
+describe("chat", () => {
+  test("a message from home goes to ChatGPT with the session's token, and the reply shows in the chat card", async () => {
+    const side = kotlin(signedInTokens());
+    const app = await open("./App.tsx", { host: side, network: { ...openai().network, ...codex(codexReplies.text("Hello from Codex.")) }, clock: {} });
+    await app.waitFor("id:composer");
+    await app.type("id:composer", "Hi");
+    await app.press("id:ask-send");
+    await app.waitFor("text:Hello from Codex.", { timeout: 10_000 });
+    const [sent] = app.requests().filter((r) => r.url.startsWith("https://chatgpt.com/"));
+    expect(sent.headers.authorization).toBe(`Bearer ${jwt(7)}`);
+    expect(sent.headers["chatgpt-account-id"]).toBe("acct-1");
+    expect(JSON.parse(sent.body!)).toMatchObject({ store: false, stream: true });
   });
 });

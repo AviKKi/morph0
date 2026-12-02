@@ -1,0 +1,28 @@
+// The Host UI with its real turn runner over the scripted Codex backend and a FakeProviderAuth, for
+// Chat.test.tsx. The test sets the backend's replies in host.params, approves device codes with
+// host.send("test.approve"), and reads what happened with host.send("test.stats") then app.storage().
+import { FakeAppStore, FakeProviderAuth, FakeRuntime, scriptedCodex } from "@morph0/contracts/fakes";
+import type { ScriptedReply } from "@morph0/contracts/fakes";
+import { createTurnRunner, userMessage } from "@morph0/turn-runner";
+import { host, mount, Storage } from "nsh";
+import { chatStats } from "../ui/Chat";
+import { HostUI } from "../ui/HostUI";
+
+type Params = { replies?: ScriptedReply[]; signedIn?: boolean; stallTimeoutMs?: number; failNextRefresh?: "permanent" | "transient" };
+const params = (host.params ?? {}) as Params;
+
+const codex = scriptedCodex(params.replies ?? []);
+const auth = new FakeProviderAuth();
+// No Mini Apps: the launcher is empty, the chat is what's under test.
+const apps = new FakeAppStore();
+const services = { apps, runtime: new FakeRuntime(apps) };
+const runner = createTurnRunner({ auth, fetch: codex.fetch, stallTimeoutMs: params.stallTimeoutMs ?? 400 });
+
+host.on("test.approve", () => auth.approve());
+host.on("test.stats", () => Storage.setItem("stats", JSON.stringify({ ...chatStats, requests: codex.requests().length, aborted: codex.requests().filter((r) => r.aborted).length })));
+
+(async () => {
+  if (params.signedIn !== false) await auth.signIn(() => auth.approve());
+  if (params.failNextRefresh) auth.failNextRefresh(params.failNextRefresh);
+  mount(() => <HostUI auth={auth} services={services} shell={{ ping: async () => "harness", openCustomTab: async () => {} }} agent={{ runner, userMessage }} />);
+})();

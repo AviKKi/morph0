@@ -1,0 +1,22 @@
+{
+  "name": "@morph0/turn-runner",
+  "version": "0.0.0",
+  "private": true,
+  "description": "One Agent turn: Pi's Agent (pi-agent-core + pi-ai 1.7.0, Codex over SSE) wrapped with 401 refresh, a stream watchdog, abort, and the TurnRunner UI event stream.",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "dependencies": {
+    "@morph0/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-agent-core": "1.7.0",
+    "@earendil-works/pi-ai": "1.7.0",
+    "esbuild": "0.25.12"
+  },
+  "scripts": {
+    "bundle-pi": "node pi/build.mjs",
+    "test": "../../scripts/nsh test",
+    "typecheck": "node pi/build.mjs --check && ../../scripts/nsh check"
+  }
+}

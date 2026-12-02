@@ -46,7 +46,10 @@ pnpm test                                   # headless `nsh test` on every TS pa
 scripts/build-compiler.sh --test            # the compiler crate's tests on this machine
 (cd android && ./gradlew testDebugUnitTest :contracts:test) # Kotlin JVM tests, no emulator (needs scripts/fetch-nsh-aar.sh once)
 ANDROID_SERIAL=emulator-5554 scripts/e2e.sh # build, install and check on an emulator
+ANDROID_SERIAL=emulator-5554 packages/turn-runner/live/run.sh # live Codex turns on the device (uses the Pi CLI's ChatGPT login, never refreshes it)
 ```
+
+The turn runner bundles Pi (`pi-agent-core` + `pi-ai` 1.7.0, unpatched) into `packages/turn-runner/pi/pi.bundle.js`, committed so the Host build needs no Node step. `pnpm typecheck` fails when it is stale; `pnpm --filter @morph0/turn-runner bundle-pi` makes it again.
 
 CI (`.github/workflows/ci.yml`) runs everything except `e2e.sh` on every PR. Emulator integration runs locally. `e2e.sh` clears Morph0's data on the device, installs the launcher's ten-file demo Mini App (`host/src/demo-app.ts`), opens, closes, reopens and deletes it, and prints the on-device build timings.
 
