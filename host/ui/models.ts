@@ -15,7 +15,7 @@ const EFFORT_LABELS: Record<ReasoningEffort, string> = { minimal: "Minimal", low
 export const NEARLY_FULL = 0.8;
 
 export function effortLabel(effort: ReasoningEffort): string {
-  return EFFORT_LABELS[effort] ?? effort;
+  return EFFORT_LABELS[effort];
 }
 
 /** The model's name ("GPT-6.2 Sol"), or its id when the Host doesn't know it. */

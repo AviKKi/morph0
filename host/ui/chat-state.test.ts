@@ -146,7 +146,8 @@ describe("the model choice", () => {
   test("defaults to the newest Codex model at effort medium, and is what the turn asks for", async () => {
     const w = await world([codexReplies.text("Hi.")]);
     const chat = createChat(w.deps);
-    await until(() => chat.choice().model === DEFAULT_CHOICE.model);
+    await chat.saved();
+    expect(chat.choice()).toEqual({ model: "gpt-6.2-sol", effort: "medium" });
     expect(DEFAULT_CHOICE).toEqual({ model: "gpt-6.2-sol", effort: "medium" });
     chat.send("Hello");
     await settled(chat);
@@ -192,6 +193,16 @@ describe("the model choice", () => {
     expect(w.codex.requests()[0].body).toMatchObject({ model: "gpt-5.6-terra", reasoning: { effort: "xhigh" } });
     expect((await w.conversations.get(chat.id()!)).choice).toEqual({ model: "gpt-5.6-terra", effort: "xhigh" });
     expect(await w.conversations.lastChoice()).toEqual({ model: "gpt-5.6-terra", effort: "xhigh" });
+  });
+  test("a choice made while the first message is still creating the Conversation is the one its turn uses", async () => {
+    const w = await world([codexReplies.text("Hi.")]);
+    const chat = createChat(w.deps);
+    chat.send("Hello");
+    chat.setChoice({ model: "gpt-6-luna", effort: "low" });
+    await settled(chat);
+    expect(chat.choice()).toEqual({ model: "gpt-6-luna", effort: "low" });
+    expect(w.codex.requests()[0].body).toMatchObject({ model: "gpt-6-luna", reasoning: { effort: "low" } });
+    expect((await w.conversations.get(chat.id()!)).choice).toEqual({ model: "gpt-6-luna", effort: "low" });
   });
 });
 

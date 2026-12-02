@@ -95,8 +95,8 @@ export function ChatCard(props: {
     draft.set("");
     const edited = editing();
     editing.set(null);
-    if (edited) chat.edit(edited, text);
-    else chat.send(text);
+    // The edited message gone meanwhile: the text is still sent, as a new message.
+    if (!edited || !chat.edit(edited, text)) chat.send(text);
   };
   const edit = (row: UserRow) => {
     if (chat.busy()) return;
@@ -230,7 +230,7 @@ function tokenUse(total: number, window: number | null): string {
 }
 
 function percentOf(total: number, window: number | null): string {
-  return window === null ? "most" : `${Math.round((total / window) * 100)}%`;
+  return `${Math.round((total / (window ?? total)) * 100)}%`;
 }
 
 /** The model + reasoning-effort sheet: a choice applies at once and is the Conversation's. */

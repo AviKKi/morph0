@@ -6,6 +6,8 @@ import type { App } from "nsh/test";
 import { codexReplies, createFakeHost, FakeHostFiles } from "@morph0/contracts/fakes";
 import type { CodexEvent, ScriptedReply } from "@morph0/contracts/fakes";
 import type { Json } from "@morph0/contracts";
+import { createConversationStore, CONVERSATION_INDEX } from "@morph0/conversations";
+import { DEFAULT_CHOICE } from "./ui/chat-state";
 
 const HARNESS = "./test/chat-harness.tsx";
 
@@ -207,5 +209,27 @@ describe("token use", () => {
     await app.press("id:history");
     await app.waitFor("text:Fresh question");
     expect(app.shows("text:First question")).toBe(true);
+  });
+
+  test("the banner's new Conversation is linked to the same Mini App", async () => {
+    // A Conversation opened for a Mini App ("Edit with chat"), saved before this run.
+    const files = FakeHostFiles.backing();
+    const linked = await createConversationStore(new FakeHostFiles(files), { defaultChoice: DEFAULT_CHOICE }).create({ app: "budget" });
+    const app = await harness([withUsage(codexReplies.text("Long.", { id: "1" }), 450_000), codexReplies.text("Fresh.", { id: "2" })], files);
+    await app.press("id:history");
+    await app.press(`id:conversation-${linked.id}`);
+    await app.waitFor("id:chat-input");
+    await say(app, "Make the chart bigger");
+    await app.waitFor("text:Long.", { timeout: 10_000 });
+    await app.waitFor("id:context-banner");
+    expect(joined(app)).toContain("start a new Conversation about budget");
+    await app.press("text:New Conversation");
+    await say(app, "Now the colours");
+    await app.waitFor("text:Fresh.", { timeout: 10_000 });
+    await idle(app);
+    const index = JSON.parse(files.get(CONVERSATION_INDEX)!) as { conversations: { id: string; app: string | null; title: string }[] };
+    const fresh = index.conversations.find((c) => c.title === "Now the colours");
+    expect(fresh?.app).toBe("budget");
+    expect(fresh?.id === linked.id).toBe(false);
   });
 });

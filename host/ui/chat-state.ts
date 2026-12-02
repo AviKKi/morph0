@@ -12,11 +12,11 @@ import type {
 } from "@morph0/contracts";
 import { signal } from "nsh";
 import type { Signal } from "nsh";
-import { contextWindowOf, isNearlyFull } from "./models";
+import { contextWindowOf, isNearlyFull, MODELS } from "./models";
 import type { Working } from "./working";
 
 /** What a Conversation gets before any choice was made: the newest Codex model, effort medium. */
-export const DEFAULT_CHOICE: ModelChoice = { model: "gpt-6.2-sol", effort: DEFAULT_EFFORT };
+export const DEFAULT_CHOICE: ModelChoice = { model: MODELS[0].id, effort: DEFAULT_EFFORT };
 
 /** Short Pi-style instructions until agent-tools brings the Agent's own. */
 export const SYSTEM_PROMPT = [
@@ -78,9 +78,10 @@ export type Chat = {
   regenerate(): void;
   /**
    * Edit-and-resend: the user message `rowId` becomes `text`, everything after it is dropped (from the chat
-   * and the Conversation) and it is asked again. Ignored while busy or when the text is blank.
+   * and the Conversation) and it is asked again. Ignored (false) while busy, when the text is blank, or
+   * when there is no such message.
    */
-  edit(rowId: string, text: string): void;
+  edit(rowId: string, text: string): boolean;
   /** The Conversation's model and effort. */
   choice: () => ModelChoice;
   /** Changes the Conversation's model and effort; it becomes the choice new Conversations start with. */
@@ -128,7 +129,7 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
   const title = signal(restored?.meta.title ?? UNTITLED);
   const app = restored?.meta.app ?? options.app ?? null;
   const choice = signal<ModelChoice>(restored?.meta.choice ?? DEFAULT_CHOICE);
-  /** The user chose a model before the Conversation existed: it gets that choice, not the last one. */
+  /** The user chose a model: a Conversation still being created gets that choice, not the last one. */
   let chosen = false;
   const usage = signal<Usage | null>(restored ? usageOf(restored.entries) : null);
   /** The Conversation's log as it is in the store: what the next turn sends back, verbatim. */
@@ -162,22 +163,22 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     return created;
   }
   /** Queues a write to the Conversation, once it exists; `what` names it in the warning when it fails. */
-  function write(what: string, op: (at: string) => Promise<void>) {
+  function write(what: string, op: (conversation: string) => Promise<void>) {
     writes = writes.then(async () => {
-      const at = await ensureCreated();
-      if (at === null) return;
+      const conversation = await ensureCreated();
+      if (conversation === null) return;
       try {
-        await op(at);
+        await op(conversation);
       } catch (error) {
-        console.warn(`Couldn't save ${what} of Conversation ${at}: ${messageOf(error)}`);
+        console.warn(`Couldn't save ${what} of Conversation ${conversation}: ${messageOf(error)}`);
       }
     });
   }
   function save(added: ConversationEntry[]) {
     entries.push(...added);
-    write("messages", async (at) => {
-      await conversations.append(at, added);
-      if (title() === UNTITLED) title.set((await conversations.get(at)).title);
+    write("messages", async (conversation) => {
+      await conversations.append(conversation, added);
+      if (title() === UNTITLED) title.set((await conversations.get(conversation)).title);
     });
   }
 
@@ -205,7 +206,7 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
 
   /** Marks the Conversation's turn in flight, after the writes before it, so a restart can tell it was cut off. */
   function mark(inFlight: boolean) {
-    write("the turn state", (at) => conversations.setTurnInFlight(at, inFlight));
+    write("the turn state", (conversation) => conversations.setTurnInFlight(conversation, inFlight));
   }
 
   /** Runs a turn for the user's message at `entries[at]`, sending back everything before it. */
@@ -248,7 +249,8 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     if (outcome.status !== "failed") save(outcome.messages.map((message): ConversationEntry => ({ type: "message", message, at: Date.now() })));
     else unanswered = { input, retryable: outcome.error !== null && retryableError(outcome.error) };
     mark(false);
-    if (outcome.usage) usage.set(outcome.usage);
+    // A failed turn's messages aren't kept, so neither is its token use.
+    usage.set(outcome.status === "failed" ? usageOf(entries) : (outcome.usage ?? usage()));
     reply.ending.set(endingOf(outcome));
     reply.phase.set("done");
     reply.thinkingOpen.set(false);
@@ -290,21 +292,21 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     },
     edit(rowId, text) {
       const trimmed = text.trim();
-      if (trimmed === "" || busy()) return;
+      if (trimmed === "" || busy()) return false;
       const row = rows().findIndex((r) => r.id === rowId);
       const edited = rows()[row];
-      if (edited?.kind !== "user") return;
+      if (edited?.kind !== "user") return false;
       cut(edited.at, row);
       ask(trimmed);
+      return true;
     },
     choice,
     setChoice(next) {
       choice.set({ ...next });
-      if (created === null) {
-        chosen = true;
-        return;
-      }
-      write("the model choice", (at) => conversations.setChoice(at, next));
+      chosen = true;
+      // Not yet asked to exist: creating it saves this choice. Being created: saved once it is (queued).
+      if (created === null) return;
+      write("the model choice", (conversation) => conversations.setChoice(conversation, next));
     },
     app: () => app,
     usage,
