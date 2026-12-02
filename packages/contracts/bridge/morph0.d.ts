@@ -25,8 +25,10 @@ declare class QuotaExceededError extends Error {
   readonly name: "QuotaExceededError";
 }
 
-// `fetch` is the web standard (NSH's global). With "network" granted, any `https://` URL works; plain
-// `http://` is blocked. Requests never carry the Host's credentials: no shared cookies, no added headers.
+// `fetch` is the web standard (the Bridge's, over morph0.network.fetch; the whole response is read
+// before it resolves, so there is no streaming). With "network" granted, any `https://` URL works; plain
+// `http://` is blocked (a TypeError). Requests never carry the Host's credentials: no shared cookies, no
+// added headers. Without "network" declared, or once the user says no, fetch throws a CapabilityError.
 
 declare module "morph0" {
   export type CapabilityName = "storage" | "network" | "sms.read" | "sensors" | "location";
