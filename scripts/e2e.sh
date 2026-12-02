@@ -131,20 +131,20 @@ grep -q "\[log\] tapped 1" <<<"$dump" || fail "the crash screen does not show th
 grep -q "Stable" <<<"$dump" || fail "the crash screen does not say Stable"
 echo "✓ a crash shows the crash screen: error, stack mapped to lib/format.ts, console, Stable"
 grep -oE "at [^&]*lib/format.ts:[0-9]+:[0-9]+\)?" <<<"$dump" | head -2 | sed 's/^/    /'
+"$ADB" logcat -c
 tap "Restart app"
-wait_for "Tapped 0 times" || fail "Restart app did not reload the Mini App"
 wait_for "Demo stopped" gone || fail "Restart app left the crash screen up"
-tap "Tap me"
-wait_for "Tapped 1 time" || fail "the restarted demo does not run"
-echo "✓ Restart app reloads the Mini App from its bundle, and it runs"
+wait_for "Tapped 1 time" || fail "Restart app did not show the Mini App again" # its count is in localStorage
+log I | grep -q "perf runtime.load" || fail "Restart app did not reload the bundle"
+echo "✓ Restart app reloads the Mini App from its bundle (loadBundleFile)"
 tap "Crash"
-wait_for "Demo stopped" || fail "a second crash after Restart did not show the crash screen"
+wait_for "Demo stopped" || fail "the restarted demo's Crash button did not reach the crash screen"
 "$ADB" shell input keyevent KEYCODE_BACK
 wait_for "Demo stopped" gone || fail "Back did not leave the crash screen"
 wait_for "Install demo Mini App" || fail "Back from the crash screen did not return to the launcher"
-echo "✓ a second crash shows it again; Back from the crash screen closes the Mini App"
+echo "✓ the restarted demo runs and crashes again; Back from the crash screen closes the Mini App"
 tap "Demo"
-wait_for "Tapped 0 times" || fail "the demo did not open again after a crash"
+wait_for "Tapped 1 time" || fail "the demo did not open again after a crash"
 
 "$ADB" shell input keyevent KEYCODE_BACK
 wait_for "10 files, linked on device" gone || fail "Back did not close the Mini App"
