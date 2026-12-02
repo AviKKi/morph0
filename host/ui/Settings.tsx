@@ -1,5 +1,7 @@
-// Host settings: the ChatGPT account (sign out keeps Conversations and Mini Apps) and the shell's version.
-import { Text, View } from "nsh";
+// Host settings: the ChatGPT account (sign out keeps Conversations and Mini Apps), each Mini App's
+// Capabilities (#33) and the shell's version.
+import { Scroll, Text, View } from "nsh";
+import type { JSX } from "nsh";
 import { AlertDialog } from "nsh/base";
 import { PrimaryButton, QuietButton, SafeArea } from "./parts";
 
@@ -8,6 +10,8 @@ export function Settings(props: {
   shellName: () => string | null;
   onSignOut: () => Promise<void>;
   onSignIn: () => void;
+  /** More sections, after the account (the Mini Apps' Capability toggles). */
+  children?: JSX.Element;
 }) {
   async function confirmSignOut() {
     const { action } = await AlertDialog.show({
@@ -23,6 +27,7 @@ export function Settings(props: {
 
   return (
     <SafeArea top={false}>
+      <Scroll class="flex-1">
       <View class="gap-6 px-4 py-4">
         <View class="gap-2">
           <Text class="text-sm font-semibold text-muted-foreground">Account</Text>
@@ -41,11 +46,13 @@ export function Settings(props: {
             </View>
           </If>
         </View>
+        {props.children}
         <View class="gap-1">
           <Text class="text-sm font-semibold text-muted-foreground">About</Text>
           <Text class="text-sm text-muted-foreground">{`Shell: ${props.shellName() ?? "…"}`}</Text>
         </View>
       </View>
+      </Scroll>
     </SafeArea>
   );
 }

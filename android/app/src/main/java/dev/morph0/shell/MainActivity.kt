@@ -13,6 +13,10 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import android.widget.FrameLayout
 import com.longbridge.nsh.NshView
+import dev.morph0.bridge.CapabilityGate
+import dev.morph0.bridge.ConsentCalls
+import dev.morph0.bridge.ConsentStore
+import dev.morph0.bridge.UrlConnectionTransport
 import dev.morph0.runtime.CompilerCalls
 import dev.morph0.runtime.JniCompiler
 import dev.morph0.runtime.MiniAppViews
@@ -36,6 +40,11 @@ class MainActivity : Activity() {
     private val io: ExecutorService = Executors.newSingleThreadExecutor()
     /** compiler.*, off the UI thread. */
     private val compile: ExecutorService = Executors.newSingleThreadExecutor()
+    /** Mini Apps' fetches (#33), several at once. */
+    private val network: ExecutorService = Executors.newCachedThreadPool()
+    private lateinit var screen: NshMiniAppScreen
+    private lateinit var osPermissions: ActivityOsPermissions
+    private lateinit var gate: CapabilityGate
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -53,7 +62,15 @@ class MainActivity : Activity() {
         val store = HostFileStore(File(filesDir, "store"))
         // A Mini App's console reaches the Host in batches, at most every 100 ms (#29).
         val ui = Handler(Looper.getMainLooper())
-        miniApps = MiniAppViews(NshMiniAppScreen(root, io, ::miniAppShown), store::resolve, { name, data -> view.send(name, data) }, schedule = { ui.postDelayed(it, 100) })
+        // Capability consent (#33): kept outside store/, so nothing that reaches Mini App files reaches it. A
+        // prompt shows in the Host's view, so the Mini App steps aside until it's answered.
+        osPermissions = ActivityOsPermissions(this)
+        gate = CapabilityGate(ConsentStore(File(filesDir, "bridge/grants.tsv")), osPermissions) { name, data ->
+            view.send(name, data)
+            if (name == "bridge.consent.request") ui.post(::syncCover)
+        }
+        screen = NshMiniAppScreen(root, io, ::miniAppShown, MiniAppBridge(gate, UrlConnectionTransport(), network))
+        miniApps = MiniAppViews(screen, store::resolve, { name, data -> view.send(name, data) }, schedule = { ui.postDelayed(it, 100) })
         val compiler = CompilerCalls(JniCompiler()) { what, ms -> Log.i(TAG, "perf %s %.1f ms".format(what, ms)) }
 
         // Installed on the Host's view only: no Mini App view ever gets these handlers (auth.tokens.* above all).
@@ -64,6 +81,7 @@ class MainActivity : Activity() {
         registerRuntimeCalls(router, compiler, miniApps, compile)
         turns = TurnForeground(AndroidTurnService(this))
         registerTurnServiceCalls(router, turns)
+        registerConsentCalls(router, ConsentCalls(gate), ::syncCover)
         router.installOn(NshViewTarget(view))
 
         setContentView(root)
@@ -90,7 +108,19 @@ class MainActivity : Activity() {
      * Back while a Mini App is shown goes to it (then closes it, back to the launcher). Android 13+
      * with predictive back never calls onBackPressed, so the Mini App's callback sits above the Host's.
      */
-    private val miniAppBack: Any? = if (Build.VERSION.SDK_INT >= 33) OnBackInvokedCallback { miniApps.back() } else null
+    private val miniAppBack: Any? = if (Build.VERSION.SDK_INT >= 33) OnBackInvokedCallback { back() } else null
+
+    /** The shown Mini App steps aside exactly while a consent prompt waits (an answer, or a settings toggle, ends it). */
+    private fun syncCover() = screen.cover(gate.prompting())
+
+    /** Back with a Mini App shown: to the Host while it asks for consent (Back there is Not now), else to the Mini App. */
+    private fun back(): Boolean {
+        if (screen.isCovered) {
+            view.handleBack()
+            return true
+        }
+        return miniApps.back()
+    }
 
     private fun miniAppShown(shown: Boolean) {
         if (Build.VERSION.SDK_INT < 33) return
@@ -99,9 +129,13 @@ class MainActivity : Activity() {
         else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        osPermissions.onResult(requestCode, grantResults)
+    }
+
     @Deprecated("Activity back")
     override fun onBackPressed() {
-        if (miniApps.back()) return
+        if (back()) return
         if (!view.handleBack()) @Suppress("DEPRECATION") super.onBackPressed()
     }
 
@@ -112,6 +146,7 @@ class MainActivity : Activity() {
         // Queued calls would answer a destroyed view: drop them.
         io.shutdownNow()
         compile.shutdownNow()
+        network.shutdownNow()
         view.destroy()
         super.onDestroy()
     }

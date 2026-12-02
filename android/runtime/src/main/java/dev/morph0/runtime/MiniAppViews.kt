@@ -24,6 +24,8 @@ data class ViewSpec(
     /** `setStorageDirectory`: the version's data folder. */
     val storageDir: File,
     val bundle: File,
+    /** What its app.json declares, for the Bridge's consent (#33). */
+    val capabilities: List<String> = emptyList(),
 )
 
 /** Where views come from and go: full screen over the Host's view in the app. */
@@ -181,7 +183,7 @@ class MiniAppViews(
         File(bundleDir, "app.json").writeText("""{"id":"$storageId","name":"$app"}""")
         File(bundleDir, "capabilities.json").writeText(grants)
         dataDir.mkdirs()
-        return ViewSpec(app, version, grants, storageId, dataDir, bundle)
+        return ViewSpec(app, version, grants, storageId, dataDir, bundle, capabilities)
     }
 
     private fun appOf(data: Any?): String {

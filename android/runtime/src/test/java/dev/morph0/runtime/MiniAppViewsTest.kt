@@ -77,6 +77,8 @@ class MiniAppViewsTest {
         assertEquals(listOf(view), screen.onScreen)
         assertEquals(listOf(File(root, "apps/budget/build/stable/bundle.js")), view.loads)
         assertEquals(MiniAppGrants.json(listOf("storage", "sms.read")), view.spec.grants)
+        // What app.json declares, for the Bridge's consent (#33).
+        assertEquals(listOf("storage", "sms.read"), view.spec.capabilities)
         assertEquals("dev.morph0.miniapp.budget", view.spec.storageId)
         assertEquals(File(root, "apps/budget/data"), view.spec.storageDir)
         assertTrue(view.spec.storageDir.isDirectory)

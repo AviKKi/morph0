@@ -1,6 +1,6 @@
 // The Host UI's screens and how they connect: sign-in (first run, and whenever chat needs it), home
 // (the Mini App launcher, which opens signed out too), settings (sign out), and the crash screen over a
-// Mini App that crashed.
+// Mini App that crashed, and the consent dialog a Mini App's first use of a Capability waits on (#33).
 import type { AuthState, CrashReport, ProviderAuth } from "@morph0/contracts";
 import type { Services } from "../services";
 import { cleanup, signal } from "nsh";
@@ -9,6 +9,9 @@ import { AskBar, ChatCard } from "./Chat";
 import { createChats } from "./chat-state";
 import type { AgentDeps } from "./chat-state";
 import { ConversationDrawer, HistoryButton } from "./Conversations";
+import { CapabilitySettings } from "./CapabilitySettings";
+import { ConsentScreen } from "./ConsentScreen";
+import type { ConsentRequest } from "../services";
 import { CrashScreen } from "./CrashScreen";
 import { Home } from "./Home";
 import { Settings } from "./Settings";
@@ -25,7 +28,8 @@ export type Shell = {
   turnService?(running: boolean): Promise<void>;
 };
 
-type Route = { name: "loading" } | { name: "signIn" } | { name: "home" } | { name: "settings" } | { name: "crash"; report: CrashReport; problem?: string };
+type Route = { name: "loading" } | { name: "signIn" } | { name: "home" } | { name: "settings" } | { name: "crash"; report: CrashReport; problem?: string }
+  | { name: "consent"; request: ConsentRequest };
 
 export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Services; agent: AgentDeps }) {
   const { auth, shell, services } = props;
@@ -70,6 +74,9 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
       crashed(route.report, `Couldn't restart: ${e instanceof Error ? e.message : String(e)}`);
     });
   };
+
+  // A Mini App's call waits on the user's answer (#33): the dialog over whatever is shown.
+  cleanup(services.consent.onRequest((request) => nav.push({ name: "consent", request })));
 
   const goHome = () => nav.setRoutes([{ name: "home" }]);
   const goSignIn = () => nav.setRoutes([{ name: "signIn" }]);
@@ -162,6 +169,12 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
                 />
               </NavPage>
             );
+          case "consent":
+            return (
+              <NavPage headerVisible={false} class="flex-1 bg-background">
+                <ConsentScreen services={services} request={route.request} onDone={() => nav.remove(route)} />
+              </NavPage>
+            );
           case "settings":
             return (
               <NavPage title="Settings" class="flex-1 bg-background">
@@ -173,7 +186,9 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
                     goSignIn();
                   }}
                   onSignIn={goSignIn}
-                />
+                >
+                  <CapabilitySettings services={services} />
+                </Settings>
               </NavPage>
             );
         }

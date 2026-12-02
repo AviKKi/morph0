@@ -13,7 +13,6 @@
 // (`bridgePrelude`) before every Mini App bundle. So it is self-contained: it may use nothing from this
 // module or any other, only its parameters and the VM's globals.
 
-import { STORAGE_QUOTA_BYTES } from "@morph0/contracts";
 import type { HostCall, Json } from "@morph0/contracts";
 
 /** Starts `localStorage` and `QuotaExceededError` on `scope` (a Mini App's `globalThis`). */
@@ -167,18 +166,4 @@ export async function startLocalStorage(scope: object, call: HostCall, quota: nu
 
   Object.defineProperty(scope, "localStorage", { value: proxy, enumerable: true, configurable: true });
   Object.defineProperty(scope, "QuotaExceededError", { value: QuotaExceededError, writable: true, configurable: true });
-}
-
-/**
- * The JS every Mini App bundle starts with: NSH's host channel, then `localStorage` loaded and in place
- * before the Mini App's own modules run (a top-level `await`; the bundle is an ES module). Its names
- * start with `__morph0_`, which the linker keeps for itself, so no Mini App name can clash.
- */
-export function bridgePrelude(quota = STORAGE_QUOTA_BYTES): string {
-  const source = startLocalStorage.toString();
-  // A VM that strips function source (`[native code]`) would make the prelude a syntax error.
-  if (!source.startsWith("async function") || !source.includes("morph0.storage.load")) {
-    throw new Error("the Bridge's localStorage source is unavailable in this build");
-  }
-  return `import { host as __morph0_host } from "nsh";\nawait (${source})(globalThis, (name, data) => __morph0_host.call(name, data), ${quota});\n`;
 }

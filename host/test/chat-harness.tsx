@@ -20,7 +20,9 @@ const auth = new FakeProviderAuth();
 // No Mini Apps: the launcher is empty, the chat is what's under test.
 const apps = new FakeAppStore();
 const files = createHostFiles((name, data) => host.call(name, data ?? null));
-const services = { apps, runtime: new FakeRuntime(apps), conversations: createConversationStore(files, { defaultChoice: DEFAULT_CHOICE }) };
+// No consent prompts either: the Bridge's calls answer as for a Mini App never asked.
+const consent = { onRequest: () => () => {}, answer: async () => {}, grants: async () => ({}), set: async () => {}, forget: async () => {} };
+const services = { apps, runtime: new FakeRuntime(apps), conversations: createConversationStore(files, { defaultChoice: DEFAULT_CHOICE }), consent };
 const runner = createTurnRunner({ auth, fetch: codex.fetch, stallTimeoutMs: params.stallTimeoutMs ?? 400 });
 
 host.on("test.approve", () => auth.approve());

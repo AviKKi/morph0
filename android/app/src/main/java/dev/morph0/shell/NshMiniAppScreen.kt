@@ -12,10 +12,19 @@ import java.util.concurrent.Executor
 
 /**
  * Mini App views full screen over the Host's view, in [container]. [onShown] hears whether one is shown.
- * Each view answers its Bridge calls on [io] ([miniAppRouter]).
+ * Each view answers its Bridge calls on [io] ([miniAppRouter]); with a [bridge], its `fetch` too, behind
+ * consent (#33).
  */
-class NshMiniAppScreen(private val container: FrameLayout, private val io: Executor, private val onShown: (Boolean) -> Unit = {}) : MiniAppScreen {
-    private class View(val nsh: NshView) : MiniAppView {
+class NshMiniAppScreen(
+    private val container: FrameLayout,
+    private val io: Executor,
+    private val onShown: (Boolean) -> Unit = {},
+    private val bridge: MiniAppBridge? = null,
+) : MiniAppScreen {
+    private val shown = mutableSetOf<NshView>()
+    private var covered = false
+
+    private class View(val nsh: NshView, val bridge: ViewBridge?) : MiniAppView {
         override fun load(bundle: File): Boolean {
             val start = System.nanoTime()
             val loaded = nsh.loadBundleFile(bundle)
@@ -41,8 +50,22 @@ class NshMiniAppScreen(private val container: FrameLayout, private val io: Execu
             }
         }
         override fun handleBack() = nsh.handleBack()
-        override fun destroy() = nsh.destroy()
+        override fun destroy() {
+            bridge?.close()
+            nsh.destroy()
+        }
     }
+
+    /**
+     * While the Host asks for consent (its dialog is in the Host's view, under the Mini App's), the shown
+     * Mini App steps aside; it keeps running, its call waiting for the answer.
+     */
+    fun cover(covered: Boolean) {
+        this.covered = covered
+        for (nsh in shown) nsh.visibility = if (covered) android.view.View.INVISIBLE else android.view.View.VISIBLE
+    }
+
+    val isCovered: Boolean get() = covered && shown.isNotEmpty()
 
     override fun create(spec: ViewSpec, onError: (String) -> Unit): MiniAppView {
         val nsh = NshView(container.context)
@@ -53,18 +76,24 @@ class NshMiniAppScreen(private val container: FrameLayout, private val io: Execu
         // Grants first, before anything can run: only the Mini App's morph0.* calls (MiniAppGrants).
         check(nsh.setGrantedCapabilities(spec.grants)) { "Mini App grants rejected" }
         nsh.setStorageDirectory(spec.storageDir)
-        // Its own router, over its own data folder: localStorage (#28), and nothing of the Host's.
-        miniAppRouter(spec.storageDir, io).installOn(NshViewTarget(nsh))
-        return View(nsh)
+        // Its own router, over its own data folder: localStorage (#28), fetch behind consent (#33), and
+        // nothing of the Host's.
+        val viewBridge = bridge?.open(spec.app, spec.capabilities)
+        miniAppRouter(spec.storageDir, io, viewBridge?.network).installOn(NshViewTarget(nsh))
+        return View(nsh, viewBridge)
     }
 
     override fun show(view: MiniAppView) {
-        container.addView((view as View).nsh, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val nsh = (view as View).nsh
+        nsh.visibility = if (covered) android.view.View.INVISIBLE else android.view.View.VISIBLE
+        container.addView(nsh, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        shown += nsh
         onShown(true)
     }
 
     override fun hide(view: MiniAppView) {
         container.removeView((view as View).nsh)
+        shown -= view.nsh
         onShown(false)
     }
 }

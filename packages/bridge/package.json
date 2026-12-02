@@ -2,7 +2,7 @@
   "name": "@morph0/bridge",
   "version": "0.0.0",
   "private": true,
-  "description": "The Bridge's JS side inside Mini App views (#28): web-standard localStorage over the morph0.storage.* host.calls, as a prelude the runtime puts before every Mini App bundle.",
+  "description": "The Bridge's JS side inside Mini App views: CapabilityError and fetch over morph0.network.* behind consent (#33), web-standard localStorage over morph0.storage.* (#28), as a prelude the runtime puts before every Mini App bundle.",
   "exports": {
     ".": "./index.ts"
   },
