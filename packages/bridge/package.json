@@ -1,0 +1,16 @@
+{
+  "name": "@morph0/bridge",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Bridge's JS side inside Mini App views (#28): web-standard localStorage over the morph0.storage.* host.calls, as a prelude the runtime puts before every Mini App bundle.",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "dependencies": {
+    "@morph0/contracts": "workspace:*"
+  },
+  "scripts": {
+    "test": "../../scripts/nsh test",
+    "typecheck": "../../scripts/nsh check"
+  }
+}

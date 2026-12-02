@@ -6,6 +6,7 @@
   "dependencies": {
     "@morph0/app-store": "workspace:*",
     "@morph0/auth": "workspace:*",
+    "@morph0/bridge": "workspace:*",
     "@morph0/builder": "workspace:*",
     "@morph0/contracts": "workspace:*",
     "@morph0/host-files": "workspace:*",

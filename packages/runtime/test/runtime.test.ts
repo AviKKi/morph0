@@ -34,7 +34,7 @@ class CountingBuilder implements Builder {
 type Shown = { app: string; version: Version; bundleDir: string; dataDir: string; capabilities: string[] };
 
 /** The whole world: Kotlin's runtime.* side over the same files the runtime writes. */
-function world(options: { buildTag?: string; files?: FakeHostFiles; apps?: FakeAppStore } = {}) {
+function world(options: { buildTag?: string; prelude?: string; files?: FakeHostFiles; apps?: FakeAppStore } = {}) {
   const files = options.files ?? new FakeHostFiles();
   const apps = options.apps ?? new FakeAppStore();
   const builder = new CountingBuilder();
@@ -85,6 +85,7 @@ function world(options: { buildTag?: string; files?: FakeHostFiles; apps?: FakeA
     files,
     layout,
     buildTag: options.buildTag,
+    prelude: options.prelude,
     now: () => 42,
   });
 
@@ -231,5 +232,58 @@ describe("views", () => {
     w.shown.delete(id);
     w.send("runtime.action", { app: id, version: "stable", action: "back" });
     await expect(w.runtime.restart(id)).rejects.toThrow();
+  });
+});
+
+describe("the Bridge prelude", () => {
+  const PRELUDE = `import { host as __morph0_host } from "nsh";\nawait setUpBridge();\n`;
+
+  test("every bundle starts with the prelude, so it runs before any Mini App code", async () => {
+    const w = world({ prelude: PRELUDE });
+    const id = await kept(w);
+    await w.runtime.open(id, "stable");
+    const bundle = (await w.files.read(`apps/${id}/build/stable/bundle.js`))!;
+    expect(bundle.startsWith(PRELUDE)).toBe(true);
+    expect(bundle.slice(PRELUDE.length)).toContain('"v1"');
+    await w.apps.writeFile(id, "lib/label.ts", `export const label = "d";\n`);
+    await w.runtime.runDraft(id, { durationMs: 200 });
+    expect((await w.files.read(`apps/${id}/build/draft/bundle.js`))!.startsWith(PRELUDE)).toBe(true);
+  });
+
+  test("stacks still map to source lines below the prelude", async () => {
+    const w = world({ prelude: PRELUDE });
+    const id = await kept(w);
+    await w.runtime.open(id, "stable");
+    const bundle = (await w.files.read(`apps/${id}/build/stable/bundle.js`))!.split("\n");
+    const line = bundle.findIndex((l) => l.includes('"v1"')) + 1;
+    expect(line).toBeGreaterThan(2);
+    const reports: { stack: string }[] = [];
+    w.runtime.onCrash((r) => reports.push(r.error));
+    w.send("runtime.crashed", { app: id, version: "stable", error: { message: "boom", stack: `Error: boom\n    at x (bundle.js:${line}:1)` }, console: [] });
+    expect(reports[0].stack).toBe("Error: boom\n    at x (lib/label.ts:1:1)");
+  });
+
+  test("an error in the prelude names the Bridge, not a Mini App file", async () => {
+    const w = world({ prelude: PRELUDE });
+    const id = await kept(w);
+    await w.runtime.open(id, "stable");
+    const reports: { stack: string }[] = [];
+    w.runtime.onCrash((r) => reports.push(r.error));
+    w.send("runtime.crashed", { app: id, version: "stable", error: { message: "no storage", stack: "Error: no storage\n    at <anonymous> (bundle.js:2:7)" }, console: [] });
+    expect(reports[0].stack).toBe("Error: no storage\n    at <anonymous> (morph0-bridge.js:2:7)");
+  });
+
+  test("a new prelude rebuilds bundles built with the old one", async () => {
+    const files = new FakeHostFiles();
+    const apps = new FakeAppStore();
+    const w1 = world({ files, apps });
+    const id = await kept(w1);
+    await w1.runtime.open(id, "stable");
+    const w2 = world({ files, apps, prelude: PRELUDE });
+    await w2.runtime.open(id, "stable");
+    expect(w2.builder.links).toBe(1);
+    expect((await files.read(`apps/${id}/build/stable/bundle.js`))!.startsWith(PRELUDE)).toBe(true);
+    await w2.runtime.open(id, "stable");
+    expect(w2.builder.links).toBe(1);
   });
 });

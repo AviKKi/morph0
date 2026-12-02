@@ -47,7 +47,7 @@ class MainActivity : Activity() {
         root.addView(view)
         // The Host's private storage: Mini Apps (apps/), Conversations. Never reachable from a Mini App.
         val store = HostFileStore(File(filesDir, "store"))
-        miniApps = MiniAppViews(NshMiniAppScreen(root, ::miniAppShown), store::resolve) { name, data -> view.send(name, data) }
+        miniApps = MiniAppViews(NshMiniAppScreen(root, io, ::miniAppShown), store::resolve) { name, data -> view.send(name, data) }
         val compiler = CompilerCalls(JniCompiler()) { what, ms -> Log.i(TAG, "perf %s %.1f ms".format(what, ms)) }
 
         // Installed on the Host's view only: no Mini App view ever gets these handlers (auth.tokens.* above all).
@@ -125,8 +125,8 @@ private class ActivityShellActions(private val activity: Activity) : ShellAction
     }
 }
 
-/** Installs router handlers on a real NshView, logging each call's name (never its data). */
-private class NshViewTarget(private val view: NshView) : HostCallTarget {
+/** Installs router handlers on a real NshView (the Host's or a Mini App's), logging each call's name (never its data). */
+internal class NshViewTarget(private val view: NshView) : HostCallTarget {
     override fun handle(name: String, handler: HostCallHandler) {
         view.handle(name) { data, reply ->
             Log.i(TAG, "host.call $name")

@@ -51,7 +51,7 @@ ANDROID_SERIAL=emulator-5554 packages/turn-runner/live/run.sh # live Codex turns
 
 The turn runner bundles Pi (`pi-agent-core` + `pi-ai` 1.7.0, unpatched) into `packages/turn-runner/pi/pi.bundle.js`, committed so the Host build needs no Node step. `pnpm typecheck` fails when it is stale; `pnpm --filter @morph0/turn-runner bundle-pi` makes it again.
 
-CI (`.github/workflows/ci.yml`) runs everything except `e2e.sh` on every PR. Emulator integration runs locally. `e2e.sh` clears Morph0's data on the device, installs the launcher's ten-file demo Mini App (`host/src/demo-app.ts`), opens, closes, reopens and deletes it, and prints the on-device build timings.
+CI (`.github/workflows/ci.yml`) runs everything except `e2e.sh` on every PR. Emulator integration runs locally. `e2e.sh` clears Morph0's data on the device, installs the launcher's ten-file demo Mini App (`host/ui/demo-app.ts`), opens, closes, reopens and deletes it, checks that its `localStorage` counter survives a force-stop and that a second install keeps data of its own, and prints the on-device build timings.
 
 ## Contracts
 

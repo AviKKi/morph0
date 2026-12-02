@@ -28,6 +28,11 @@ export type RuntimeDeps = {
   layout: RuntimeLayout;
   /** The Host build: a new one rebuilds every bundle on its first open. */
   buildTag?: string;
+  /**
+   * JS every bundle starts with, before the Mini App's own code: the Bridge's (`@morph0/bridge`
+   * `bridgePrelude`, which puts `localStorage` in place). A new prelude rebuilds every bundle.
+   */
+  prelude?: string;
   now?: () => number;
 };
 
@@ -37,6 +42,8 @@ type RawCrash = { app: string; version: Version; error: RuntimeError; console: C
 export function createRuntime(deps: RuntimeDeps): Runtime {
   const { call, apps, builder, files, layout } = deps;
   const now = deps.now ?? Date.now;
+  const prelude = deps.prelude === undefined || deps.prelude === "" || deps.prelude.endsWith("\n") ? (deps.prelude ?? "") : `${deps.prelude}\n`;
+  const preludeLines = prelude.split("\n").length - 1;
   const listeners = new Set<(report: CrashReport) => void>();
   /** Shown views: app → the version and the source map of the bundle it runs. */
   const shown = new Map<string, { version: Version; sourceMap: string }>();
@@ -56,8 +63,21 @@ export function createRuntime(deps: RuntimeDeps): Runtime {
 
   async function crashed(raw: RawCrash) {
     const sourceMap = shown.get(raw.app)?.sourceMap ?? (await files.read(`${layout.bundleDir(raw.app, raw.version)}/bundle.js.map`)) ?? "";
-    const error = { message: raw.error.message, stack: builder.mapStack(raw.error.stack, sourceMap) };
+    const error = { message: raw.error.message, stack: mapStack(raw.error.stack, sourceMap) };
     emit({ app: raw.app, version: raw.version, error, console: raw.console.slice(-CRASH_CONSOLE_LINES), at: now() });
+  }
+
+  /**
+   * Maps a view's stack to source paths. `bundle.js` is the prelude and then the linked bundle the
+   * source map describes: positions below the prelude move up by its lines first; positions in it name
+   * the Bridge's code, which is no Mini App file.
+   */
+  function mapStack(stack: string, sourceMap: string): string {
+    if (preludeLines === 0) return builder.mapStack(stack, sourceMap);
+    const shifted = stack.replace(/((?:[^\s()]*\/)?)bundle\.js:(\d+):(\d+)/g, (_whole, dir: string, line: string, col: string) =>
+      Number(line) > preludeLines ? `${dir}bundle.js:${Number(line) - preludeLines}:${col}` : `morph0-bridge.js:${line}:${col}`,
+    );
+    return builder.mapStack(shifted, sourceMap);
   }
 
   function emit(report: CrashReport) {
@@ -72,7 +92,7 @@ export function createRuntime(deps: RuntimeDeps): Runtime {
     const dir = layout.bundleDir(app, version);
     const sources: Record<string, string> = {};
     for (const path of await apps.listFiles(app, version)) sources[path] = await apps.readFile(app, version, path);
-    const key = buildKey(deps.buildTag ?? "", sources);
+    const key = buildKey(`${deps.buildTag ?? ""}\u0000${prelude}`, sources);
 
     const meta = await files.read(`${dir}/build.json`);
     if (meta !== null && parseKey(meta) === key) {
@@ -91,7 +111,7 @@ export function createRuntime(deps: RuntimeDeps): Runtime {
     // build.json last, and removed first: a cache is current only once all of it is written.
     await files.remove(`${dir}/build.json`);
     await files.write(`${dir}/bundle.js.map`, linked.sourceMap);
-    await files.write(`${dir}/bundle.js`, linked.bundle);
+    await files.write(`${dir}/bundle.js`, prelude + linked.bundle);
     await files.write(`${dir}/build.json`, JSON.stringify({ key }));
     return { ok: true, sourceMap: linked.sourceMap };
   }
@@ -134,7 +154,7 @@ export function createRuntime(deps: RuntimeDeps): Runtime {
 
       const durationMs = Math.min(30000, Math.max(100, Math.round(options.durationMs ?? RUN_DRAFT_MS)));
       const reply = (await call("runtime.runHidden", { ...(await viewRequest(app, "draft")), durationMs })) as { runtimeError: RuntimeError | null; console: ConsoleLine[] };
-      const runtimeError = reply.runtimeError && { message: reply.runtimeError.message, stack: builder.mapStack(reply.runtimeError.stack, built.sourceMap) };
+      const runtimeError = reply.runtimeError && { message: reply.runtimeError.message, stack: mapStack(reply.runtimeError.stack, built.sourceMap) };
       return { ok: runtimeError === null, buildErrors: [], runtimeError, console: reply.console };
     },
 

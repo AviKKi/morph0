@@ -8,9 +8,13 @@ import dev.morph0.runtime.MiniAppScreen
 import dev.morph0.runtime.MiniAppView
 import dev.morph0.runtime.ViewSpec
 import java.io.File
+import java.util.concurrent.Executor
 
-/** Mini App views full screen over the Host's view, in [container]. [onShown] hears whether one is shown. */
-class NshMiniAppScreen(private val container: FrameLayout, private val onShown: (Boolean) -> Unit = {}) : MiniAppScreen {
+/**
+ * Mini App views full screen over the Host's view, in [container]. [onShown] hears whether one is shown.
+ * Each view answers its Bridge calls on [io] ([miniAppRouter]).
+ */
+class NshMiniAppScreen(private val container: FrameLayout, private val io: Executor, private val onShown: (Boolean) -> Unit = {}) : MiniAppScreen {
     private class View(val nsh: NshView) : MiniAppView {
         override fun load(bundle: File): Boolean {
             val start = System.nanoTime()
@@ -39,6 +43,8 @@ class NshMiniAppScreen(private val container: FrameLayout, private val onShown: 
         // Grants first, before anything can run: only the Mini App's morph0.* calls (MiniAppGrants).
         check(nsh.setGrantedCapabilities(spec.grants)) { "Mini App grants rejected" }
         nsh.setStorageDirectory(spec.storageDir)
+        // Its own router, over its own data folder: localStorage (#28), and nothing of the Host's.
+        miniAppRouter(spec.storageDir, io).installOn(NshViewTarget(nsh))
         return View(nsh)
     }
 

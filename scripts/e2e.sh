@@ -2,6 +2,8 @@
 # Emulator integration check: builds the APK, installs it on one device, launches the Host from a
 # clean slate and asserts it reached Kotlin through host.call and showed the first-run sign-in screen.
 # Grows into the acceptance demo (#36). Signing in needs a human (device code), so it is not run here.
+# Mini Apps (#27, #28): the launcher's demo builds, runs, keeps its localStorage across a force-stop,
+# and a second install of it keeps data of its own.
 #
 #   ANDROID_SERIAL=emulator-5554 scripts/e2e.sh            build, install, check
 #   ANDROID_SERIAL=emulator-5554 scripts/e2e.sh --no-build  check the APK already built
@@ -68,8 +70,11 @@ grep -q "NSH error" <<<"$(log E)" && fail "NSH reported an error"
 #    restart, and Delete (after confirming) removes it.
 screen() { "$ADB" exec-out uiautomator dump /dev/tty 2>/dev/null || true; }
 # The centre of the first node whose text (or content-desc) is exactly $1, as "x y".
-centre() {
-  screen | tr '>' '\n' | grep -E "(text|content-desc)=\"$1\"" | head -1 |
+centre() { centre_of "(text|content-desc)=\"$1\""; }
+# The centre of the node whose testID is exactly $1 (cards with the same name: app-demo, app-demo-2).
+centre_id() { centre_of "resource-id=\"$1\""; }
+centre_of() {
+  screen | tr '>' '\n' | grep -E "$1" | head -1 |
     sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' | awk '{ print int(($1+$3)/2), int(($2+$4)/2) }'
 }
 wait_for() { # wait_for TEXT [gone]
@@ -80,7 +85,9 @@ wait_for() { # wait_for TEXT [gone]
   return 1
 }
 tap() { local at; at="$(centre "$1")"; [ -n "$at" ] || fail "nothing reads '$1'"; "$ADB" shell input tap $at; }
+tap_id() { local at; at="$(centre_id "$1")"; [ -n "$at" ] || fail "no node with testID '$1'"; "$ADB" shell input tap $at; }
 hold() { local at; at="$(centre "$1")"; [ -n "$at" ] || fail "nothing reads '$1'"; "$ADB" shell input swipe $at $at 1200; }
+hold_id() { local at; at="$(centre_id "$1")"; [ -n "$at" ] || fail "no node with testID '$1'"; "$ADB" shell input swipe $at $at 1200; }
 # Signed out (pm clear), the Host starts on sign-in; Mini Apps don't need ChatGPT: "Not now" is home.
 launch_home() {
   "$ADB" shell am start -W -n "$PKG/dev.morph0.shell.MainActivity" >/dev/null
@@ -127,8 +134,48 @@ wait_for "10 files, linked on device" || fail "the demo never rendered after a r
 log I | grep -q "perf compiler.compile" && fail "a cached bundle was rebuilt"
 echo "✓ after a restart the demo opens from its cached bundle (no compile)"
 perf | sed 's/^/    /'
+# 5. localStorage (#28): the demo's counter is kept in localStorage, so the tap before the force-stop is
+#    still there, and each Mini App sees only its own data.
+wait_for "Tapped 1 time" || fail "the demo's localStorage did not survive a force-stop"
+log I | grep -q "host.call morph0.storage.load" || fail "the demo never loaded its localStorage"
+echo "✓ localStorage survives a force-stop: the demo still says 'Tapped 1 time'"
 "$ADB" shell input keyevent KEYCODE_BACK
 wait_for "Install demo Mini App" || fail "Back did not return to the launcher"
+
+# A second install of the demo is a second Mini App (demo-2) writing the same key ("taps").
+tap "Install demo Mini App"
+for _ in $(seq 1 30); do [ -n "$(centre_id app-demo-2)" ] && break; sleep 0.5; done
+[ -n "$(centre_id app-demo-2)" ] || fail "the second demo's card never showed"
+tap_id app-demo-2
+wait_for "Tapped 0 times" || fail "the second demo did not start on empty data"
+for n in 1 2 3; do
+  tap "Tap me"
+  [ "$n" = 1 ] && want="Tapped 1 time" || want="Tapped $n times"
+  wait_for "$want" || fail "the second demo's button did nothing"
+done
+"$ADB" shell input keyevent KEYCODE_BACK
+wait_for "Install demo Mini App" || fail "Back did not return to the launcher"
+tap_id app-demo
+wait_for "Tapped 1 time" || fail "the first demo saw the second demo's data"
+"$ADB" shell input keyevent KEYCODE_BACK
+wait_for "Install demo Mini App" || fail "Back did not return to the launcher"
+"$ADB" shell am force-stop "$PKG"
+launch_home
+wait_for "Demo" || fail "the demos are gone after a restart"
+tap_id app-demo-2
+wait_for "Tapped 3 times" || fail "the second demo lost its data in a force-stop"
+"$ADB" shell input keyevent KEYCODE_BACK
+wait_for "Install demo Mini App" || fail "Back did not return to the launcher"
+tap_id app-demo
+wait_for "Tapped 1 time" || fail "the first demo lost its data in a force-stop"
+"$ADB" shell input keyevent KEYCODE_BACK
+wait_for "Install demo Mini App" || fail "Back did not return to the launcher"
+echo "✓ two Mini Apps writing the same key keep their own values, across a force-stop (1 and 3)"
+hold_id app-demo-2
+wait_for "Delete Demo?" || fail "a long press did not ask to delete"
+tap "Delete"
+for _ in $(seq 1 30); do [ -z "$(centre_id app-demo-2)" ] && break; sleep 0.5; done
+[ -z "$(centre_id app-demo-2)" ] || fail "the second demo was not deleted"
 
 hold "Demo"
 wait_for "Delete Demo?" || fail "a long press did not ask to delete"

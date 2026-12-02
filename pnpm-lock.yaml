@@ -16,6 +16,9 @@ importers:
       '@morph0/auth':
         specifier: workspace:*
         version: link:../packages/auth
+      '@morph0/bridge':
+        specifier: workspace:*
+        version: link:../packages/bridge
       '@morph0/builder':
         specifier: workspace:*
         version: link:../packages/builder
@@ -39,6 +42,12 @@ importers:
         version: link:../contracts
 
   packages/auth:
+    dependencies:
+      '@morph0/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+
+  packages/bridge:
     dependencies:
       '@morph0/contracts':
         specifier: workspace:*
