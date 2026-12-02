@@ -95,6 +95,8 @@ echo "→ installing the debug APK on $ANDROID_SERIAL"
 "$ADB" install -r "$APK" >/dev/null
 "$ADB" shell am force-stop "$PKG"
 "$ADB" shell pm clear "$PKG" >/dev/null
+# No notification prompt when the first turn starts ("Morph0 is working…", #26).
+"$ADB" shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
 "$ADB" shell run-as "$PKG" mkdir -p files/store/test
 "$ADB" shell "run-as $PKG sh -c 'cat > files/store/test/codex-script.json'" <<<"$script"
 "$ADB" logcat -c
