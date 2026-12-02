@@ -1,0 +1,16 @@
+{
+  "name": "@morph0/auth",
+  "version": "0.0.0",
+  "private": true,
+  "description": "ChatGPT (Codex) device-code sign-in, single-flight refresh, and the TokenStore over host.call (auth.tokens.*).",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "dependencies": {
+    "@morph0/contracts": "workspace:*"
+  },
+  "scripts": {
+    "test": "../../scripts/nsh test",
+    "typecheck": "../../scripts/nsh check"
+  }
+}
