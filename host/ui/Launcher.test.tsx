@@ -113,7 +113,7 @@ test("bundles are a cache: opening again reuses it, and deleting it rebuilds fro
   expect(await k.files.exists("apps/demo/build/stable/bundle.js")).toBe(true);
 });
 
-test("a Mini App that doesn't build says where, and opens nothing", async () => {
+test("a Mini App that doesn't build says where on the crash screen, and opens nothing", async () => {
   const backing = FakeHostFiles.backing();
   const store = createAppStore(new FakeHostFiles(backing));
   const { id } = await store.create(budget);
@@ -122,7 +122,8 @@ test("a Mini App that doesn't build says where, and opens nothing", async () => 
   const app = await home(k.handlers);
   await app.waitFor("id:app-budget");
   await app.press("id:app-budget");
-  await app.waitUntil(() => app.texts().some((t) => t.includes("Budget stopped: App.tsx:")));
+  await app.waitFor("id:crash-screen");
+  expect(app.texts().some((t) => t.startsWith("App.tsx:2:"))).toBe(true);
   expect(k.opened).toEqual([]);
 });
 

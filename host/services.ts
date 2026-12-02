@@ -25,7 +25,11 @@ export function createServices(): Services {
     apps,
     builder,
     files,
-    layout: { bundleDir: (app, version) => appPaths(app).bundle(version), dataDir: (app, version) => appPaths(app).data(version) },
+    layout: {
+      bundleDir: (app, version) => appPaths(app).bundle(version),
+      dataDir: (app, version) => appPaths(app).data(version),
+      crashFile: (app, version) => appPaths(app).crash(version),
+    },
     // A new Host (and so a new compiler) rebuilds every Mini App on its first open.
     buildTag: `host ${info.version ?? "?"} build ${info.build ?? "?"}`,
     // Before every Mini App's code: localStorage, loaded from the view's data (#28).

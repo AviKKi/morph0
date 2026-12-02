@@ -6,6 +6,7 @@
 //   apps/<id>/data/…            Stable's (the real) localStorage: one file per key, named by dataKeyFile
 //   apps/<id>/draft-data/…      the Draft data, the same way
 //   apps/<id>/logs/<version>.log console lines, one per line
+//   apps/<id>/logs/<version>.crash.json  the version's last crash record (written by the runtime)
 //   apps/<id>/build/<version>/  built bundles: a cache the runtime owns and may delete at any time
 //
 // Source files are the truth; nothing here reads a bundle.
@@ -23,6 +24,8 @@ export type AppPaths = {
   code(version: Version): string;
   data(version: Version): string;
   logs(version: Version): string;
+  /** The version's last crash record (the runtime's, #29). */
+  crash(version: Version): string;
   bundle(version: Version): string;
 };
 
@@ -34,6 +37,7 @@ export function appPaths(id: string): AppPaths {
     code: (version) => `${root}/${version}`,
     data: (version) => `${root}/${version === "draft" ? "draft-data" : "data"}`,
     logs: (version) => `${root}/logs/${version}.log`,
+    crash: (version) => `${root}/logs/${version}.crash.json`,
     bundle: (version) => `${root}/build/${version}`,
   };
 }

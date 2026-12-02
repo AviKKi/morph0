@@ -3,16 +3,18 @@
 // builder and app-store are the contracts' fakes: this checks the runtime alone.
 import { describe, expect, test } from "nsh/test";
 import { validateHostMessage } from "@morph0/contracts";
-import type { Builder, Json, LinkResult, SourceFiles, Version } from "@morph0/contracts";
+import type { Builder, CrashReport, Json, LinkResult, SourceFiles, Version } from "@morph0/contracts";
 import { runtimeContract } from "@morph0/contracts/contract";
 import type { RuntimeWorld, ViewScript } from "@morph0/contracts/contract";
 import { createFakeHost, FakeAppStore, FakeBuilder, FakeHostFiles } from "@morph0/contracts/fakes";
+import { consoleShim } from "../src/console-shim";
 import { createRuntime } from "../index";
 import type { RuntimeLayout } from "../index";
 
 const layout: RuntimeLayout = {
   bundleDir: (app, version) => `apps/${app}/build/${version}`,
   dataDir: (app, version) => `apps/${app}/${version === "draft" ? "draft-data" : "data"}`,
+  crashFile: (app, version) => `apps/${app}/logs/${version}.crash.json`,
 };
 
 /** A Builder that counts its links: a cached bundle is not linked again. */
@@ -273,6 +275,17 @@ describe("the Bridge prelude", () => {
     expect(reports[0].stack).toBe("Error: no storage\n    at <anonymous> (morph0-bridge.js:2:7)");
   });
 
+  test("the console shim follows the prelude, and the map beside the bundle skips both (#29)", async () => {
+    const w = world({ prelude: PRELUDE });
+    const id = await kept(w);
+    await w.runtime.open(id, "stable");
+    const bundle = (await w.files.read(`apps/${id}/build/stable/bundle.js`))!.split("\n");
+    expect(bundle[2]).toBe(consoleShim());
+    const beside = JSON.parse((await w.files.read(`apps/${id}/build/stable/bundle.js.map`))!);
+    const linked = JSON.parse((await new FakeBuilder().link({ "App.tsx": APP, "lib/label.ts": `export const label = "v1";\n` }) as { sourceMap: string }).sourceMap);
+    expect(beside.mappings).toBe(`;;;${linked.mappings}`);
+  });
+
   test("a new prelude rebuilds bundles built with the old one", async () => {
     const files = new FakeHostFiles();
     const apps = new FakeAppStore();
@@ -285,5 +298,141 @@ describe("the Bridge prelude", () => {
     expect((await files.read(`apps/${id}/build/stable/bundle.js`))!.startsWith(PRELUDE)).toBe(true);
     await w2.runtime.open(id, "stable");
     expect(w2.builder.links).toBe(1);
+  });
+});
+
+/** A fixture Mini App that throws from a file of its own, after logging. */
+const THROWING = {
+  "App.tsx": `import { mount, Text } from "nsh";\nimport { total } from "./lib/total";\n\nconsole.log("starting");\nmount(() => <Text>{total([1, 2])}</Text>);\n`,
+  "lib/total.ts": `export function total(values: number[]): number {\n  let sum = 0;\n  for (const v of values) sum += v;\n  if (sum > 2) throw new Error("total-overflow");\n  return sum;\n}\n`,
+};
+
+async function throwing(w: ReturnType<typeof world>, version: "stable" | "draft" = "stable") {
+  const { id } = await w.apps.create({ ...meta, name: "Totals" });
+  for (const [path, source] of Object.entries(THROWING)) await w.apps.writeFile(id, path, source);
+  if (version === "stable") await w.apps.keep(id);
+  return id;
+}
+
+/** What Kotlin sends when the shown view of `app` throws at the line holding `marker`, after `console`. */
+async function kotlinCrash(w: ReturnType<typeof world>, app: string, marker: string, console: string[]) {
+  const view = w.shown.get(app)!;
+  const lines = (await w.files.read(`${view.bundleDir}/bundle.js`))!.split("\n");
+  const index = lines.findIndex((l) => l.includes(marker));
+  const stack = `Error: ${marker}\n    at total (bundle.js:${index + 1}:${lines[index].indexOf("throw") + 1})\n    at <anonymous> (bundle.js:${lines.length - 1}:1)`;
+  w.send("runtime.crashed", { app, version: view.version, error: { message: `Error: ${marker}`, stack }, console: console.map((text, i) => ({ level: "log", text, at: i })) });
+  await new Promise((r) => setTimeout(r, 0));
+}
+
+describe("crashes (#29)", () => {
+  test("every bundle starts with the console shim, and stacks still map to the right source line", async () => {
+    const w = world();
+    const id = await throwing(w);
+    const reports: CrashReport[] = [];
+    w.runtime.onCrash((r) => reports.push(r));
+    await w.runtime.open(id, "stable");
+    expect((await w.files.read(`apps/${id}/build/stable/bundle.js`))!.split("\n")[0]).toBe(consoleShim());
+    await kotlinCrash(w, id, "total-overflow", ["starting"]);
+    expect(reports.length).toBe(1);
+    expect(reports[0].error.message).toBe("Error: total-overflow");
+    expect(reports[0].error.stack.split("\n")[1]).toBe("    at total (lib/total.ts:4:16)");
+    expect(reports[0].error.stack).not.toContain("bundle.js:");
+    expect(reports[0].console.map((l) => l.text)).toEqual(["starting"]);
+  });
+
+  test("the map beside the bundle matches the shimmed bundle, and a cached bundle still maps crashes", async () => {
+    const files = new FakeHostFiles();
+    const apps = new FakeAppStore();
+    const first = world({ files, apps });
+    const id = await throwing(first);
+    await first.runtime.open(id, "stable");
+    const beside = JSON.parse((await files.read(`apps/${id}/build/stable/bundle.js.map`))!);
+    expect(beside.mappings.startsWith(";")).toBe(true);
+    // A new Host process: the bundle comes from the cache, its map from beside it.
+    const second = world({ files, apps });
+    const reports: CrashReport[] = [];
+    second.runtime.onCrash((r) => reports.push(r));
+    await second.runtime.open(id, "stable");
+    expect(second.builder.links).toBe(0);
+    await kotlinCrash(second, id, "total-overflow", []);
+    expect(reports[0].error.stack.split("\n")[1]).toBe("    at total (lib/total.ts:4:16)");
+  });
+
+  test("a stack NSH already mapped through the map beside the bundle is kept as it is", async () => {
+    const w = world();
+    const id = await throwing(w);
+    await w.runtime.open(id, "stable");
+    const reports: CrashReport[] = [];
+    w.runtime.onCrash((r) => reports.push(r));
+    w.send("runtime.crashed", { app: id, version: "stable", error: { message: "Error: x", stack: "Error: x\n    at total (lib/total.ts:4:16)" }, console: [] });
+    expect(reports[0].error.stack).toBe("Error: x\n    at total (lib/total.ts:4:16)");
+  });
+
+  test("a crash record (error, mapped stack, console, version) is kept where the Agent's tools read it", async () => {
+    const w = world();
+    const id = await throwing(w, "draft");
+    await w.runtime.open(id, "draft");
+    await kotlinCrash(w, id, "total-overflow", ["starting", "second"]);
+    const crash = await w.runtime.lastCrash(id, "draft");
+    expect(crash).toMatchObject({ app: id, version: "draft", error: { message: "Error: total-overflow" }, at: 42 });
+    expect(crash!.error.stack).toContain("lib/total.ts:4:16");
+    expect(crash!.console.map((l) => l.text)).toEqual(["starting", "second"]);
+    expect(await w.runtime.lastCrash(id, "stable")).toBe(null);
+    // read_logs reads the version's log: the crash is in it, after the console lines before it.
+    const logs = await w.apps.readLogs(id, "draft");
+    expect(logs[0]).toBe("[crash] Error: total-overflow");
+    expect(logs).toContain("[crash]     at total (lib/total.ts:4:16)");
+    expect(await w.apps.readLogs(id, "stable")).toEqual([]);
+  });
+
+  test("a failed build is a crash record too, and Restart app builds again", async () => {
+    const w = world();
+    const id = await throwing(w, "draft");
+    await w.apps.writeFile(id, "lib/total.ts", "export function total( {\n");
+    const reports: CrashReport[] = [];
+    w.runtime.onCrash((r) => reports.push(r));
+    await w.runtime.open(id, "draft");
+    expect(reports.length).toBe(1);
+    expect((await w.runtime.lastCrash(id, "draft"))?.error.message).toContain("lib/total.ts:1:");
+    expect((await w.apps.readLogs(id, "draft"))[0]).toContain("[crash] lib/total.ts:1:");
+
+    await w.runtime.restart(id);
+    expect(reports.length).toBe(2);
+    expect(w.shown.has(id)).toBe(false);
+
+    await w.apps.writeFile(id, "lib/total.ts", THROWING["lib/total.ts"]);
+    await w.runtime.restart(id);
+    expect(w.shown.get(id)?.version).toBe("draft");
+    expect(w.host.calls().filter((c) => c.name === "runtime.restart")).toEqual([]);
+    await w.runtime.close(id);
+    await expect(w.runtime.restart(id)).rejects.toThrow();
+  });
+
+  test("a Host update rebuilds on first open, and a rebuild that fails shows as a crash with a record", async () => {
+    const files = new FakeHostFiles();
+    const apps = new FakeAppStore();
+    const before = world({ files, apps, buildTag: "host 1" });
+    const id = await throwing(before);
+    await before.runtime.open(id, "stable");
+    const after = world({ files, apps, buildTag: "host 2" });
+    after.builder.link = async () => ({ ok: false, errors: [{ path: "lib/total.ts", line: 4, col: 3, message: "not supported any more", severity: "error" }] });
+    const reports: CrashReport[] = [];
+    after.runtime.onCrash((r) => reports.push(r));
+    await after.runtime.open(id, "stable");
+    expect(reports.map((r) => [r.version, r.error.message])).toEqual([["stable", "lib/total.ts:4:3: not supported any more"]]);
+    expect((await after.runtime.lastCrash(id, "stable"))?.error.message).toBe("lib/total.ts:4:3: not supported any more");
+    expect(after.shown.has(id)).toBe(false);
+  });
+
+  test("a crash record that can't be stored still reaches the crash screen", async () => {
+    const w = world();
+    const id = await throwing(w);
+    await w.runtime.open(id, "stable");
+    w.files.write = async () => { throw new Error("disk full"); };
+    w.apps.appendLogs = async () => { throw new Error("disk full"); };
+    const reports: CrashReport[] = [];
+    w.runtime.onCrash((r) => reports.push(r));
+    await kotlinCrash(w, id, "total-overflow", []);
+    expect(reports.length).toBe(1);
   });
 });

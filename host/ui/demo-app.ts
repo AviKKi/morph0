@@ -3,7 +3,7 @@
 // named exports, a barrel (`export *`, `export { } from`), shared modules, and NSH imports in several
 // files. Its counter is kept in `localStorage` (#28), so it survives restarts, and two installs of the
 // demo (`demo`, `demo-2`) show that each Mini App has its own data. Its text is what the emulator e2e
-// looks for.
+// looks for. Its Crash button throws from lib/format.ts after Tap me logs to the console (#29).
 import type { NewApp } from "@morph0/contracts";
 
 export const DEMO_APP: NewApp = {
@@ -49,7 +49,7 @@ export default function Header(props: { title: string; subtitle: string }) {
 }
 `,
   "components/Counter.tsx": `import { signal, Text, View } from "nsh";
-import { plural, theme } from "../lib";
+import { crash, plural, theme } from "../lib";
 
 // The count is kept in localStorage: it is still there after a restart.
 export function Counter(props: { start: number }) {
@@ -58,6 +58,7 @@ export function Counter(props: { start: number }) {
   const tap = () => {
     count.set(count() + 1);
     localStorage.setItem("taps", String(count()));
+    console.log("tapped", count());
   };
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 16, borderRadius: 16, backgroundColor: theme.card }}>
@@ -65,6 +66,9 @@ export function Counter(props: { start: number }) {
         <Text style={{ color: "#ffffff", fontWeight: "600" }}>Tap me</Text>
       </View>
       <Text style={{ fontSize: 17, color: theme.text }}>{"Tapped " + plural(count(), "time")}</Text>
+      <View onPress={() => crash(count())} style={{ paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, backgroundColor: "#fee2e2" }}>
+        <Text style={{ color: "#b91c1c", fontWeight: "600" }}>Crash</Text>
+      </View>
     </View>
   );
 }
@@ -118,6 +122,11 @@ export function TipList() {
 }
 
 export const fixed = (n: number, digits: number) => n.toFixed(digits);
+
+/** The demo's Crash button: an error from a file of its own, for the crash screen (#29). */
+export function crash(taps: number): never {
+  throw new Error("Demo crash after " + plural(taps, "tap"));
+}
 `,
   "lib/math.ts": `export function sum(values: number[]): number {
   return values.reduce((a, b) => a + b, 0);
