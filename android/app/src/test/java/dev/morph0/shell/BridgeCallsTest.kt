@@ -4,8 +4,13 @@ import dev.morph0.bridge.CapabilityGate
 import dev.morph0.bridge.ConsentCalls
 import dev.morph0.bridge.ConsentStore
 import dev.morph0.bridge.HttpHopResponse
+import dev.morph0.bridge.GrantState
 import dev.morph0.bridge.HttpTransport
+import dev.morph0.bridge.LocationFix
+import dev.morph0.bridge.LocationSource
 import dev.morph0.bridge.NoOsPermissions
+import dev.morph0.bridge.SensorSample
+import dev.morph0.bridge.SensorSource
 import dev.morph0.contracts.HostCallSchemas
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -31,6 +36,32 @@ class BridgeCallsTest {
     }
     private val transport = HttpTransport { hop, _ -> HttpHopResponse(200, "OK", mapOf("content-type" to "text/plain"), "hi from ${hop.url}".toByteArray()) }
     private val bridge by lazy { MiniAppBridge(gate, transport) { it.run() } }
+
+    /** One accelerometer and a location, faked: what's running, and a way to move. */
+    private val sensors = object : SensorSource {
+        val running = mutableMapOf<String, (SensorSample) -> Unit>()
+        override fun has(sensor: String) = true
+        override fun start(sensor: String, hz: Double, listener: (SensorSample) -> Unit): () -> Unit {
+            running[sensor] = listener
+            return { running.remove(sensor) }
+        }
+        override fun hasStepCounter() = true
+        override fun steps(done: (Long?) -> Unit) = done(42)
+    }
+    private val location = object : LocationSource {
+        val watching = mutableListOf<(LocationFix) -> Unit>()
+        override fun enabled() = true
+        override fun precise() = false
+        override fun current(precise: Boolean, done: (LocationFix?) -> Unit): () -> Unit {
+            done(LocationFix(1.0, 2.0, 1500.0, null, 7))
+            return {}
+        }
+        override fun watch(precise: Boolean, listener: (LocationFix) -> Unit): () -> Unit {
+            watching += listener
+            return { watching.remove(listener) }
+        }
+    }
+    private val devices by lazy { MiniAppBridge(gate, transport, sensors, location) { it.run() } }
 
     private fun FakeHostView.ask(name: String, data: Any? = null): FakeReply {
         HostCallSchemas.assertValid(name, "request", data)
@@ -85,6 +116,43 @@ class BridgeCallsTest {
         assertEquals(true, (view.ask("morph0.network.fetch", fetch).resolved as Map<*, *>)["ok"])
         host.ask("bridge.forget", mapOf("app" to "rates"))
         assertEquals("ask", ((host.ask("bridge.grants.get", mapOf("app" to "rates")).resolved as Map<*, *>)["grants"] as Map<*, *>)["network"])
+    }
+
+    @Test
+    fun `a view declaring sensors and location answers their calls, its readings and fixes come as events while it's shown`() {
+        gate.set("level", "sensors", GrantState.GRANTED)
+        gate.set("level", "location", GrantState.GRANTED)
+        val sent = mutableListOf<Pair<String, Map<String, Any?>>>()
+        val viewBridge = devices.open("level", listOf("sensors", "location")) { name, data ->
+            HostCallSchemas.assertValid(name, "data", data)
+            sent += name to data
+        }
+        val view = FakeHostView().also { miniAppRouter(tmp.newFolder(), { it.run() }, viewBridge.network, viewBridge.sensors, viewBridge.location).installOn(it) }
+        assertEquals(
+            setOf("morph0.sensors.watch", "morph0.sensors.unwatch", "morph0.sensors.steps", "morph0.location.current", "morph0.location.watch", "morph0.location.unwatch"),
+            view.handlers.keys.filter { it.startsWith("morph0.sensors.") || it.startsWith("morph0.location.") }.toSet(),
+        )
+        viewBridge.shown(true)
+        assertEquals(mapOf("ok" to true, "value" to null), view.ask("morph0.sensors.watch", mapOf("watchId" to "s1", "sensor" to "accelerometer")).resolved)
+        assertEquals(mapOf("ok" to true, "value" to null), view.ask("morph0.location.watch", mapOf("watchId" to "l1")).resolved)
+        assertEquals(mapOf("ok" to true, "value" to 42L), view.ask("morph0.sensors.steps").resolved)
+        val fix = (view.ask("morph0.location.current", mapOf("precise" to true)).resolved as Map<*, *>)["value"] as Map<*, *>
+        assertEquals(false, fix["precise"])
+
+        sensors.running.getValue("accelerometer")(SensorSample(floatArrayOf(0f, 0f, 9.8f), 100))
+        location.watching.single()(LocationFix(3.0, 4.0, 10.0, 5.0, 200))
+        assertEquals(listOf("morph0.sensors.reading", "morph0.location.fix"), sent.map { it.first })
+
+        // Hidden (another screen, the Activity stopped, a consent prompt over it): both pause.
+        viewBridge.shown(false)
+        assertEquals(emptyMap<String, Any>(), sensors.running)
+        assertEquals(emptyList<Any>(), location.watching)
+        viewBridge.shown(true)
+        assertEquals(setOf("accelerometer"), sensors.running.keys)
+        assertEquals(1, location.watching.size)
+        viewBridge.close()
+        assertEquals(emptyMap<String, Any>(), sensors.running)
+        assertEquals(emptyList<Any>(), location.watching)
     }
 
     @Test

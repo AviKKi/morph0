@@ -278,6 +278,30 @@ class ConsentTest {
     }
 
     @Test
+    fun `a call can need its own Android permission, steps asks Physical activity, a sensor watch asks nothing`() {
+        val os = FakeOs(needing = setOf(STEPS_PERMISSION))
+        val w = World(os)
+        val session = w.gate.session("pedometer", listOf("sensors"))
+        val watch = session.checked("sensors")
+        w.answer("allow")
+        assertAllowed(watch)
+        assertEquals(emptyList<String>(), os.requests)
+
+        os.dialogAnswer = false
+        val steps = Outcome().also { o -> session.check("sensors", STEPS_PERMISSION) { o.answered = true; o.failure = it } }
+        assertRefused("os_denied", "sensors", steps)
+        assertEquals(listOf(STEPS_PERMISSION), os.requests)
+        assertEquals(listOf(mapOf("app" to "pedometer", "capability" to "sensors")), w.events.filter { it.first == "bridge.osDenied" }.map { it.second })
+        // Re-checked on every call: granted now, no dialog after that.
+        os.dialogAnswer = true
+        val again = Outcome().also { o -> session.check("sensors", STEPS_PERMISSION) { o.answered = true; o.failure = it } }
+        assertAllowed(again)
+        val third = Outcome().also { o -> session.check("sensors", STEPS_PERMISSION) { o.answered = true; o.failure = it } }
+        assertAllowed(third)
+        assertEquals(listOf(STEPS_PERMISSION, STEPS_PERMISSION), os.requests)
+    }
+
+    @Test
     fun `Android refusing after Allow is os_denied, tells the Host, and is asked again on the next call`() {
         for (capability in PROMPTING) {
             file.delete()

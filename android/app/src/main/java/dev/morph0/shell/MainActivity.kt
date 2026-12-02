@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.util.Log
 import android.view.WindowInsetsController
@@ -44,6 +45,8 @@ class MainActivity : Activity() {
     private val compile: ExecutorService = Executors.newSingleThreadExecutor()
     /** Mini Apps' fetches (#33), several at once. */
     private val network: ExecutorService = Executors.newCachedThreadPool()
+    /** Mini Apps' sensor readings and location fixes (#34), off the UI thread. */
+    private val devices = HandlerThread("morph0-devices").apply { start() }
     private lateinit var screen: NshMiniAppScreen
     private lateinit var osPermissions: ActivityOsPermissions
     private lateinit var gate: CapabilityGate
@@ -71,7 +74,11 @@ class MainActivity : Activity() {
             view.send(name, data)
             if (name == "bridge.consent.request") ui.post(::syncCover)
         }
-        screen = NshMiniAppScreen(root, io, ::miniAppShown, MiniAppBridge(gate, UrlConnectionTransport(), network))
+        val deviceHandler = Handler(devices.looper)
+        screen = NshMiniAppScreen(
+            root, io, ::miniAppShown,
+            MiniAppBridge(gate, UrlConnectionTransport(), AndroidSensorSource(this, deviceHandler), AndroidLocationSource(this, deviceHandler), network),
+        )
         miniApps = MiniAppViews(screen, store::resolve, { name, data -> view.send(name, data) }, schedule = { ui.postDelayed(it, 100) })
         // run_draft's hidden runs (#30): set up as runtime.open sets a view up, timed on the UI thread.
         hiddenRuns = HiddenRuns(screen, miniApps::spec) { ms, task -> ui.postDelayed(task, ms); { ui.removeCallbacks(task) } }
@@ -137,6 +144,17 @@ class MainActivity : Activity() {
         osPermissions.onResult(requestCode, grantResults)
     }
 
+    // A Mini App's sensors and location stop while Morph0 is in the background (#34).
+    override fun onStart() {
+        super.onStart()
+        if (::screen.isInitialized) screen.foreground(true)
+    }
+
+    override fun onStop() {
+        if (::screen.isInitialized) screen.foreground(false)
+        super.onStop()
+    }
+
     @Deprecated("Activity back")
     override fun onBackPressed() {
         if (back()) return
@@ -152,6 +170,7 @@ class MainActivity : Activity() {
         io.shutdownNow()
         compile.shutdownNow()
         network.shutdownNow()
+        devices.quitSafely()
         view.destroy()
         super.onDestroy()
     }

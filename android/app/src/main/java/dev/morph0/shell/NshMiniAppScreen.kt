@@ -21,8 +21,10 @@ class NshMiniAppScreen(
     private val onShown: (Boolean) -> Unit = {},
     private val bridge: MiniAppBridge? = null,
 ) : MiniAppScreen {
-    private val shown = mutableSetOf<NshView>()
+    /** The views on screen, with their Bridge (whose sensors and location run only while seen). */
+    private val shown = linkedMapOf<NshView, ViewBridge?>()
     private var covered = false
+    private var foreground = true
 
     private class View(val nsh: NshView, val bridge: ViewBridge?) : MiniAppView {
         override fun load(bundle: File): Boolean {
@@ -62,7 +64,19 @@ class NshMiniAppScreen(
      */
     fun cover(covered: Boolean) {
         this.covered = covered
-        for (nsh in shown) nsh.visibility = if (covered) android.view.View.INVISIBLE else android.view.View.VISIBLE
+        for (nsh in shown.keys) nsh.visibility = if (covered) android.view.View.INVISIBLE else android.view.View.VISIBLE
+        syncSeen()
+    }
+
+    /** The Activity started (true) or stopped (false): a Mini App in the background is not on screen (#34). */
+    fun foreground(foreground: Boolean) {
+        this.foreground = foreground
+        syncSeen()
+    }
+
+    /** Sensors and location run only while their Mini App is seen: shown, not covered, the Activity started. */
+    private fun syncSeen() {
+        for (bridge in shown.values) bridge?.shown(!covered && foreground)
     }
 
     val isCovered: Boolean get() = covered && shown.isNotEmpty()
@@ -78,8 +92,8 @@ class NshMiniAppScreen(
         nsh.setStorageDirectory(spec.storageDir)
         // Its own router, over its own data folder: localStorage (#28), fetch behind consent (#33), and
         // nothing of the Host's.
-        val viewBridge = bridge?.open(spec.app, spec.capabilities)
-        miniAppRouter(spec.storageDir, io, viewBridge?.network).installOn(NshViewTarget(nsh))
+        val viewBridge = bridge?.open(spec.app, spec.capabilities) { name, data -> nsh.send(name, data) }
+        miniAppRouter(spec.storageDir, io, viewBridge?.network, viewBridge?.sensors, viewBridge?.location).installOn(NshViewTarget(nsh))
         return View(nsh, viewBridge)
     }
 
@@ -87,13 +101,15 @@ class NshMiniAppScreen(
         val nsh = (view as View).nsh
         nsh.visibility = if (covered) android.view.View.INVISIBLE else android.view.View.VISIBLE
         container.addView(nsh, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        shown += nsh
+        shown[nsh] = view.bridge
+        view.bridge?.shown(!covered && foreground)
         onShown(true)
     }
 
     override fun hide(view: MiniAppView) {
         container.removeView((view as View).nsh)
-        shown -= view.nsh
+        shown.remove(view.nsh)
+        view.bridge?.shown(false)
         onShown(false)
     }
 

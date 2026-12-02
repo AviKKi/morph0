@@ -18,11 +18,18 @@
 /** `host.call` as the Bridge makes it: rejects with NSH's error (its `code`) when NSH refuses. */
 export type BridgeCall = (name: string, data: unknown) => Promise<unknown>;
 
-/** What `startCapabilities` puts on the scope, for the Bridge's other parts (and a future `morph0` module). */
+/** What `startCapabilities` puts on the scope (`__morph0_bridge`), for the Bridge's other parts. */
 export type BridgeRuntime = {
   CapabilityError: new (code: string, capability: string, message: string) => Error & { code: string; capability: string };
   /** One Capability's call: its value, or the `CapabilityError` (written to the console too). */
   call(capability: string, name: string, data: unknown): Promise<unknown>;
+  /** A `CapabilityError` that ends something with no caller to throw to (a watch): written to the console, and returned. */
+  report(code: string, capability: string, message: string): Error;
+  /**
+   * The `morph0` module's exports (`import { sensors } from "morph0"`: the linker reads them here). Each
+   * Bridge part adds its own; the prelude freezes it before any Mini App code runs.
+   */
+  module: Record<string, unknown>;
 };
 
 /** Starts the Bridge's shared JS on `scope` (a Mini App's `globalThis`). [log] is the view's console. */
@@ -38,12 +45,15 @@ export function startCapabilities(scope: object, call: BridgeCall, log: { error(
     }
   }
 
-  const fail = (code: string, capability: string, message: string): never => {
+  const report = (code: string, capability: string, message: string): Error => {
     const error = new CapabilityError(code, capability, message);
     try {
       log.error(`CapabilityError (${code}, ${capability}): ${message}`);
     } catch {}
-    throw error;
+    return error;
+  };
+  const fail = (code: string, capability: string, message: string): never => {
+    throw report(code, capability, message);
   };
 
   const bridgeCall = async (capability: string, name: string, data: unknown): Promise<unknown> => {
@@ -66,7 +76,14 @@ export function startCapabilities(scope: object, call: BridgeCall, log: { error(
     return fail(error.code, error.capability, error.message);
   };
 
-  Object.defineProperty(scope, "__morph0_bridge", { value: Object.freeze({ CapabilityError, call: bridgeCall }), configurable: false, enumerable: false, writable: false });
+  const module: Record<string, unknown> = {};
+  Object.defineProperty(module, "CapabilityError", { value: CapabilityError, enumerable: true });
+  Object.defineProperty(scope, "__morph0_bridge", {
+    value: Object.freeze({ CapabilityError, call: bridgeCall, report, module }),
+    configurable: false,
+    enumerable: false,
+    writable: false,
+  });
 }
 
 /** Replaces `fetch` on `scope` with the Bridge's. Needs `startCapabilities` first. */

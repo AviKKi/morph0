@@ -5,6 +5,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Mini Apps' Capabilities (#34): location in the foreground only (coarse and fine asked together; never
+         ACCESS_BACKGROUND_LOCATION), the step counter, and sensor watches up to 200 Hz. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
 
     <!-- Conversations, tokens and Mini App data stay on this device: no cloud backup and no
          device-to-device transfer (dataExtractionRules covers Android 12+, the rest the older ones). -->
