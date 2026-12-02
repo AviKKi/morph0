@@ -47,6 +47,7 @@ scripts/build-compiler.sh --test            # the compiler crate's tests on this
 (cd android && ./gradlew testDebugUnitTest :contracts:test) # Kotlin JVM tests, no emulator (needs scripts/fetch-nsh-aar.sh once)
 ANDROID_SERIAL=emulator-5554 scripts/e2e.sh # build, install and check on an emulator
 ANDROID_SERIAL=emulator-5554 scripts/e2e-turns.sh # a turn finishes in the background; a killed one offers "Continue?" (scripted Codex, no login)
+ANDROID_SERIAL=emulator-5554 scripts/e2e-controls.sh # Regenerate, edit-and-resend, the model sheet, thinking, the nearly-full banner (scripted Codex, no login)
 ANDROID_SERIAL=emulator-5554 packages/turn-runner/live/run.sh # live Codex turns on the device (uses the Pi CLI's ChatGPT login, never refreshes it)
 ```
 

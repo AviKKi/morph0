@@ -295,11 +295,11 @@ describe("Conversations", () => {
     await app.press("id:history");
     let answer = "Cancel";
     app.onDialog((dialog) => (dialog.sheet ? "Delete" : answer));
-    await app.longPress("text:Delete me later");
+    await app.longPress("id:conversation-list >> text:Delete me later");
     expect(app.dialogs().map((d) => d.title)).toEqual(["Delete me later", "Delete “Delete me later”?"]);
     expect(app.shows("text:Delete me later")).toBe(true);
     answer = "Delete";
-    await app.longPress("text:Delete me later");
+    await app.longPress("id:conversation-list >> text:Delete me later");
     await app.waitFor("text:/No Conversations yet/");
 
     const restarted = await harness({}, files);
