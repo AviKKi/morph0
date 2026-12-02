@@ -132,6 +132,7 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
                         chatOpen.set(false);
                         goSignIn();
                       }}
+                      onNewConversation={(app) => chats.startNew({ app })}
                     />
                   )}
                 </Each>

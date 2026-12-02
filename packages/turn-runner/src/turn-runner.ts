@@ -25,6 +25,14 @@ export const DEFAULT_STALL_TIMEOUT_MS = 30_000;
 /** The models pi-ai 1.7.0 knows for the ChatGPT Codex backend, by id. */
 export const CODEX_MODELS: readonly string[] = Object.keys(OPENAI_CODEX_MODELS);
 
+/** A Codex model as the model sheet shows it, and how much Conversation it can take (for the token banner). */
+export type CodexModel = { id: string; name: string; contextWindow: number };
+
+/** Every Codex model, newest first (pi-ai lists them oldest first). */
+export const CODEX_MODEL_LIST: readonly CodexModel[] = Object.values(OPENAI_CODEX_MODELS)
+  .map((m) => ({ id: m.id, name: typeof m.name === "string" ? m.name : m.id, contextWindow: typeof m.contextWindow === "number" ? m.contextWindow : 0 }))
+  .reverse();
+
 /**
  * Pi needs a key to build a request and reads the ChatGPT account id out of it. It gets this stand-in;
  * the real token is put on the request by the wire (codex-wire.ts), so it never passes through Pi.

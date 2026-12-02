@@ -5,7 +5,7 @@ import { turnRunnerContract } from "@morph0/contracts/contract";
 import { codexReplies, FakeProviderAuth, scriptedCodex } from "@morph0/contracts/fakes";
 import type { ScriptedReply } from "@morph0/contracts/fakes";
 import type { AgentTool, Json, TurnEvent, TurnOutcome, TurnRequest } from "@morph0/contracts";
-import { createTurnRunner, userMessage } from "../index";
+import { CODEX_MODEL_LIST, CODEX_MODELS, createTurnRunner, userMessage } from "../index";
 
 turnRunnerContract("createTurnRunner (Pi 1.7.0) over scripted Codex SSE", (setup) => {
   const codex = scriptedCodex(setup.replies);
@@ -204,5 +204,20 @@ describe("tools", () => {
     expect(events.find((e) => e.type === "tool_end")).toMatchObject({ isError: false, text: "18 degrees", details: { ok: true } });
     expect(outcome.status).toBe("completed");
     expect(typeof (globalThis as { structuredClone?: unknown }).structuredClone).toBe("function");
+  });
+});
+
+describe("the models", () => {
+  test("lists every Codex model pi-ai knows, newest first, with its name and context window", () => {
+    expect(CODEX_MODEL_LIST.map((m) => m.id).slice(0, 3)).toEqual(["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra"]);
+    expect(CODEX_MODEL_LIST.find((m) => m.id === "gpt-6.2-sol")).toEqual({ id: "gpt-6.2-sol", name: "GPT-6.2 Sol", contextWindow: 500_000 });
+    expect(CODEX_MODEL_LIST.find((m) => m.id === "gpt-6-luna")?.contextWindow).toBe(272_000);
+    expect([...CODEX_MODEL_LIST.map((m) => m.id)].sort()).toEqual([...CODEX_MODELS].sort());
+  });
+
+  test("a turn asks for the chosen model at the chosen effort", async () => {
+    const w = await world([codexReplies.text("Hi.")]);
+    await w.run(request("Hello", [], { choice: { model: "gpt-6.1-terra", effort: "high" } }));
+    expect(w.codex.requests()[0].body).toMatchObject({ model: "gpt-6.1-terra", reasoning: { effort: "high" } });
   });
 });
