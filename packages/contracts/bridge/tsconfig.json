@@ -1,0 +1,4 @@
+{
+  "extends": "./.nsh/tsconfig.json",
+  "include": ["morph0.d.ts", "App.tsx"]
+}

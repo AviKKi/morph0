@@ -1,0 +1,8 @@
+{
+  "name": "Morph0 contracts",
+  "id": "dev.morph0.contracts",
+  "version": "0.0.0",
+  "build": 1,
+  "entry": "index.ts",
+  "capabilities": {}
+}

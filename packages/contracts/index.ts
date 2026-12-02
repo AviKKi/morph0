@@ -1,0 +1,43 @@
+// @morph0/contracts: every seam between Morph0's components (#21). Components import only this package
+// and test against its fakes ("@morph0/contracts/fakes") and contract suites ("@morph0/contracts/contract").
+// Contract changes go through their own PR.
+//
+// Not here, but part of the contract: the host.call schemas (schemas/host-calls.json, also validated by
+// android/contracts in Kotlin) and the Bridge API Mini Apps see (bridge/morph0.d.ts).
+
+export type { Json, JsonObject } from "./src/json";
+
+export { AuthError, REFRESH_MARGIN_MS } from "./src/auth";
+export type { AuthState, DeviceCode, ProviderAuth, TokenStore } from "./src/auth";
+
+export { DEFAULT_EFFORT } from "./src/turn";
+export type { ModelChoice, ReasoningEffort, TurnError, TurnEvent, TurnOutcome, TurnRequest, TurnRunner, TurnStatus, Usage, UserInput } from "./src/turn";
+
+export {
+  APP_ID, AppStoreError, CAPABILITIES, ENTRY_FILE, ICON_COLOR, MAX_APP_ID_LENGTH, MAX_FILES, MAX_SOURCE_BYTES, SOURCE_PATH, STARTER_APP_TSX, STORAGE_QUOTA_BYTES,
+} from "./src/apps";
+export type { AppIcon, AppInfo, AppInfoPatch, AppStore, AppStoreErrorCode, AppSummary, Capability, NewApp, ReleaseLock, Version } from "./src/apps";
+
+export { formatDiagnostic } from "./src/builder";
+export type { Builder, CompileResult, Diagnostic, LinkResult, SourceFiles } from "./src/builder";
+
+export { CRASH_CONSOLE_LINES, RUN_DRAFT_MS } from "./src/runtime";
+export type { ConsoleLevel, ConsoleLine, CrashReport, RunResult, Runtime, RuntimeError } from "./src/runtime";
+
+export { MAX_TITLE_LENGTH, UNTITLED } from "./src/conversations";
+export type { ConversationEntry, ConversationMeta, ConversationStore } from "./src/conversations";
+
+export { HOST_PATH, HostFilesError } from "./src/files";
+export type { HostFiles } from "./src/files";
+
+export { AGENT_TOOL_NAMES, AGENT_TOOLS } from "./src/tools";
+export type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, FileEdit, ToolResult } from "./src/tools";
+
+export { CAPABILITY_ERROR_CODES, CapabilityError, unwrapBridgeReply } from "./src/bridge";
+export type { BridgeReply, CapabilityErrorCode } from "./src/bridge";
+
+export { assertHostMessage, HOST_MESSAGES, hostMessage, validateHostMessage } from "./src/host-calls";
+export type { HostCall, HostMessage, HostMessagePart, HostMessageSide } from "./src/host-calls";
+
+export { validate as validateSchema } from "./src/schema";
+export type { Schema } from "./src/schema";

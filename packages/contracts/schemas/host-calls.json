@@ -1,0 +1,1688 @@
+{
+  "$comment": "Every host.call message between the Host's JS, Mini App views and Kotlin. kind call: request/reply (a rejection carries only the call's name). kind event: Kotlin sends data to a view (host.on). Validated by src/host-calls.ts (TS) and android/contracts (Kotlin) against schemas/host-calls.examples.json.",
+  "$defs": {
+    "capability": {
+      "enum": [
+        "storage",
+        "network",
+        "sms.read",
+        "sensors",
+        "location"
+      ]
+    },
+    "version": {
+      "enum": [
+        "stable",
+        "draft"
+      ]
+    },
+    "appId": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "maxLength": 40
+    },
+    "hostPath": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_@+=,-][A-Za-z0-9_@+=,.-]*(/[A-Za-z0-9_@+=,-][A-Za-z0-9_@+=,.-]*)*$",
+      "description": "Relative to the Host's private storage root; no . or .. segments."
+    },
+    "sourcePath": {
+      "type": "string",
+      "pattern": "^([A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\\.tsx?$"
+    },
+    "diagnostic": {
+      "type": "object",
+      "required": [
+        "path",
+        "line",
+        "col",
+        "message",
+        "severity"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "col": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "error",
+            "warning"
+          ]
+        }
+      }
+    },
+    "consoleLine": {
+      "type": "object",
+      "required": [
+        "level",
+        "text",
+        "at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "enum": [
+            "debug",
+            "log",
+            "info",
+            "warn",
+            "error"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "at": {
+          "type": "number"
+        }
+      }
+    },
+    "rawError": {
+      "type": "object",
+      "required": [
+        "message",
+        "stack"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "stack": {
+          "type": "string"
+        }
+      },
+      "description": "An error as the view saw it: stack positions are bundle.js:line:col, mapped by the builder."
+    },
+    "capabilityError": {
+      "type": "object",
+      "required": [
+        "code",
+        "capability",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "undeclared",
+            "denied",
+            "revoked",
+            "os_denied"
+          ]
+        },
+        "capability": {
+          "$ref": "#/$defs/capability"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "bridgeFailure": {
+      "type": "object",
+      "required": [
+        "ok",
+        "error"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "const": false
+        },
+        "error": {
+          "$ref": "#/$defs/capabilityError"
+        }
+      }
+    },
+    "grantState": {
+      "enum": [
+        "ask",
+        "granted",
+        "denied"
+      ],
+      "description": "ask: prompt at the next call (never asked, or Not now)."
+    },
+    "smsMessage": {
+      "type": "object",
+      "required": [
+        "id",
+        "from",
+        "date",
+        "body"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "date": {
+          "type": "number"
+        },
+        "body": {
+          "type": "string"
+        }
+      }
+    },
+    "motionReading": {
+      "type": "object",
+      "required": [
+        "x",
+        "y",
+        "z",
+        "timestamp"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "timestamp": {
+          "type": "number"
+        }
+      }
+    },
+    "lightReading": {
+      "type": "object",
+      "required": [
+        "lux",
+        "timestamp"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "lux": {
+          "type": "number",
+          "minimum": 0
+        },
+        "timestamp": {
+          "type": "number"
+        }
+      }
+    },
+    "locationFix": {
+      "type": "object",
+      "required": [
+        "latitude",
+        "longitude",
+        "accuracy",
+        "altitude",
+        "timestamp",
+        "precise"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "accuracy": {
+          "type": "number",
+          "minimum": 0
+        },
+        "altitude": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "timestamp": {
+          "type": "number"
+        },
+        "precise": {
+          "type": "boolean"
+        }
+      }
+    },
+    "watchId": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "messages": {
+    "host.ping": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Proves the Host's JS reaches Kotlin.",
+      "request": {
+        "type": "null"
+      },
+      "reply": {
+        "type": "object",
+        "required": [
+          "pong",
+          "shell"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "pong": {
+            "const": true
+          },
+          "shell": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "shell.openCustomTab": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Opens an https URL in a Custom Tab (the device-code page).",
+      "request": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": "string",
+            "pattern": "^https://"
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "shell.openAppInfo": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Opens Morph0's App info (Android 15+ 'Allow restricted settings' for SMS).",
+      "request": {
+        "type": "null"
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "shell.turnService": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Starts (running) or stops the foreground service with the 'Morph0 is working\u2026' notification while a turn is in flight.",
+      "request": {
+        "type": "object",
+        "required": [
+          "running"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "running": {
+            "type": "boolean"
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "shell.statusBar": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Status-bar icon colour: dark icons on a light UI, light icons on a dark one.",
+      "request": {
+        "type": "object",
+        "required": [
+          "style"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "style": {
+            "enum": [
+              "dark",
+              "light"
+            ]
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "files.read": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "A file's UTF-8 text, or null when it doesn't exist.",
+      "request": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/hostPath"
+          }
+        }
+      },
+      "reply": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "files.write": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Creates or atomically replaces a file, creating directories.",
+      "request": {
+        "type": "object",
+        "required": [
+          "path",
+          "content"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/hostPath"
+          },
+          "content": {
+            "type": "string"
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "files.append": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Appends to a file, creating it.",
+      "request": {
+        "type": "object",
+        "required": [
+          "path",
+          "content"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/hostPath"
+          },
+          "content": {
+            "type": "string"
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "files.list": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Names directly in a directory, sorted; directories end with /. [] when missing.",
+      "request": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/hostPath"
+          }
+        }
+      },
+      "reply": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "files.exists": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Whether a file or directory exists.",
+      "request": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/hostPath"
+          }
+        }
+      },
+      "reply": {
+        "type": "boolean"
+      }
+    },
+    "files.remove": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Removes a file or directory tree. Removing nothing succeeds.",
+      "request": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/hostPath"
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "files.copy": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Copies a file or directory tree, replacing the target. Rejects when from is missing.",
+      "request": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "$ref": "#/$defs/hostPath"
+          },
+          "to": {
+            "$ref": "#/$defs/hostPath"
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "files.move": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Moves a file or directory tree, replacing the target. Rejects when from is missing.",
+      "request": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "$ref": "#/$defs/hostPath"
+          },
+          "to": {
+            "$ref": "#/$defs/hostPath"
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "auth.tokens.load": {
+      "kind": "call",
+      "from": "host",
+      "owner": "tokenstore",
+      "description": "The saved opaque token string, or null.",
+      "request": {
+        "type": "null"
+      },
+      "reply": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "auth.tokens.save": {
+      "kind": "call",
+      "from": "host",
+      "owner": "tokenstore",
+      "description": "Encrypts (Keystore AES-256-GCM) and atomically replaces the opaque token string.",
+      "request": {
+        "type": "string",
+        "minLength": 1
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "auth.tokens.clear": {
+      "kind": "call",
+      "from": "host",
+      "owner": "tokenstore",
+      "description": "Deletes the saved tokens.",
+      "request": {
+        "type": "null"
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "compiler.compile": {
+      "kind": "call",
+      "from": "host",
+      "owner": "runtime",
+      "description": "Compiles one Mini App file (NSH compile_module_with_map). Syntax errors come back as diagnostics, never a rejection.",
+      "request": {
+        "type": "object",
+        "required": [
+          "path",
+          "source"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/sourcePath"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "code",
+              "map"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "code": {
+                "type": "string"
+              },
+              "map": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "errors"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false
+              },
+              "errors": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/diagnostic"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "compiler.link": {
+      "kind": "call",
+      "from": "host",
+      "owner": "runtime",
+      "description": "Links compiled modules (entry App.tsx) into one bundle with a joined source map. Linker limits come back as diagnostics.",
+      "request": {
+        "type": "object",
+        "required": [
+          "modules"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "modules": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "code",
+                "map"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "$ref": "#/$defs/sourcePath"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "map": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "bundle",
+              "map",
+              "warnings"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "bundle": {
+                "type": "string"
+              },
+              "map": {
+                "type": "string"
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/diagnostic"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "errors"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false
+              },
+              "errors": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/diagnostic"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "runtime.open": {
+      "kind": "call",
+      "from": "host",
+      "owner": "runtime",
+      "description": "Shows a Mini App full screen in its own NshView, from bundleDir/bundle.js, with its storage in dataDir.",
+      "request": {
+        "type": "object",
+        "required": [
+          "app",
+          "version",
+          "bundleDir",
+          "dataDir",
+          "capabilities"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/appId"
+          },
+          "version": {
+            "$ref": "#/$defs/version"
+          },
+          "bundleDir": {
+            "$ref": "#/$defs/hostPath"
+          },
+          "dataDir": {
+            "$ref": "#/$defs/hostPath"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/capability"
+            },
+            "description": "Declared in app.json; Kotlin grants the view only the matching morph0.* calls."
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "runtime.close": {
+      "kind": "call",
+      "from": "host",
+      "owner": "runtime",
+      "description": "Destroys a Mini App's view.",
+      "request": {
+        "type": "object",
+        "required": [
+          "app"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/appId"
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "runtime.restart": {
+      "kind": "call",
+      "from": "host",
+      "owner": "runtime",
+      "description": "Reloads a crashed view from its bundle (loadBundleFile).",
+      "request": {
+        "type": "object",
+        "required": [
+          "app"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/appId"
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "runtime.runHidden": {
+      "kind": "call",
+      "from": "host",
+      "owner": "runtime",
+      "description": "run_draft: loads a bundle in a hidden screen-sized view for durationMs, then destroys it and reports.",
+      "request": {
+        "type": "object",
+        "required": [
+          "app",
+          "version",
+          "bundleDir",
+          "dataDir",
+          "capabilities",
+          "durationMs"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/appId"
+          },
+          "version": {
+            "$ref": "#/$defs/version"
+          },
+          "bundleDir": {
+            "$ref": "#/$defs/hostPath"
+          },
+          "dataDir": {
+            "$ref": "#/$defs/hostPath"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/capability"
+            },
+            "description": "Declared in app.json; Kotlin grants the view only the matching morph0.* calls."
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 30000
+          }
+        }
+      },
+      "reply": {
+        "type": "object",
+        "required": [
+          "runtimeError",
+          "console"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "runtimeError": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/rawError"
+              }
+            ]
+          },
+          "console": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/consoleLine"
+            }
+          }
+        }
+      }
+    },
+    "runtime.crashed": {
+      "kind": "event",
+      "from": "kotlin",
+      "to": "host",
+      "owner": "runtime",
+      "description": "A shown Mini App threw. Kotlin shows the crash screen; the Host maps the stack and keeps the report.",
+      "data": {
+        "type": "object",
+        "required": [
+          "app",
+          "version",
+          "error",
+          "console"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/appId"
+          },
+          "version": {
+            "$ref": "#/$defs/version"
+          },
+          "error": {
+            "$ref": "#/$defs/rawError"
+          },
+          "console": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/$defs/consoleLine"
+            }
+          }
+        }
+      }
+    },
+    "runtime.console": {
+      "kind": "event",
+      "from": "kotlin",
+      "to": "host",
+      "owner": "runtime",
+      "description": "Console lines of a shown Mini App, batched, for its logs.",
+      "data": {
+        "type": "object",
+        "required": [
+          "app",
+          "version",
+          "lines"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/appId"
+          },
+          "version": {
+            "$ref": "#/$defs/version"
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/consoleLine"
+            }
+          }
+        }
+      }
+    },
+    "runtime.action": {
+      "kind": "event",
+      "from": "kotlin",
+      "to": "host",
+      "owner": "runtime",
+      "description": "The user pressed a Host control drawn over a Mini App view.",
+      "data": {
+        "type": "object",
+        "required": [
+          "app",
+          "version",
+          "action"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/appId"
+          },
+          "version": {
+            "$ref": "#/$defs/version"
+          },
+          "action": {
+            "enum": [
+              "edit_with_chat",
+              "ask_agent_to_fix",
+              "back"
+            ]
+          }
+        }
+      }
+    },
+    "bridge.consent.request": {
+      "kind": "event",
+      "from": "kotlin",
+      "to": "host",
+      "owner": "bridge",
+      "description": "A Mini App's first call of a Capability: the Host shows Allow / Not now / Deny. The call waits for the answer.",
+      "data": {
+        "type": "object",
+        "required": [
+          "requestId",
+          "app",
+          "capability"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "app": {
+            "$ref": "#/$defs/appId"
+          },
+          "capability": {
+            "$ref": "#/$defs/capability"
+          }
+        }
+      }
+    },
+    "bridge.consent.answer": {
+      "kind": "call",
+      "from": "host",
+      "owner": "bridge",
+      "description": "The user's answer to a consent request. Allow is followed by Android's own dialog when needed.",
+      "request": {
+        "type": "object",
+        "required": [
+          "requestId",
+          "answer"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "answer": {
+            "enum": [
+              "allow",
+              "not_now",
+              "deny"
+            ]
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "bridge.osDenied": {
+      "kind": "event",
+      "from": "kotlin",
+      "to": "host",
+      "owner": "bridge",
+      "description": "Android refused a Capability (e.g. restricted settings for SMS): the Host shows its onboarding.",
+      "data": {
+        "type": "object",
+        "required": [
+          "app",
+          "capability"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/appId"
+          },
+          "capability": {
+            "$ref": "#/$defs/capability"
+          }
+        }
+      }
+    },
+    "bridge.grants.get": {
+      "kind": "call",
+      "from": "host",
+      "owner": "bridge",
+      "description": "A Mini App's consent state per prompting Capability (storage is always granted).",
+      "request": {
+        "type": "object",
+        "required": [
+          "app"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/appId"
+          }
+        }
+      },
+      "reply": {
+        "type": "object",
+        "required": [
+          "grants"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "grants": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "network": {
+                "$ref": "#/$defs/grantState"
+              },
+              "sms.read": {
+                "$ref": "#/$defs/grantState"
+              },
+              "sensors": {
+                "$ref": "#/$defs/grantState"
+              },
+              "location": {
+                "$ref": "#/$defs/grantState"
+              }
+            }
+          }
+        }
+      }
+    },
+    "bridge.grants.set": {
+      "kind": "call",
+      "from": "host",
+      "owner": "bridge",
+      "description": "Settings toggle. Takes effect at once: revoking ends in-flight calls and watches with revoked; Android permissions are never revoked.",
+      "request": {
+        "type": "object",
+        "required": [
+          "app",
+          "capability",
+          "state"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/appId"
+          },
+          "capability": {
+            "enum": [
+              "network",
+              "sms.read",
+              "sensors",
+              "location"
+            ]
+          },
+          "state": {
+            "$ref": "#/$defs/grantState"
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "bridge.forget": {
+      "kind": "call",
+      "from": "host",
+      "owner": "bridge",
+      "description": "Drops a deleted Mini App's consent records.",
+      "request": {
+        "type": "object",
+        "required": [
+          "app"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/appId"
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "morph0.storage.load": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "Every localStorage key of this view's data (Draft data for a Draft), preloaded at start.",
+      "request": {
+        "type": "null"
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/bridgeFailure"
+          }
+        ]
+      }
+    },
+    "morph0.storage.set": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "Persists one key in the background (one file per key). The 5 MB quota is checked in JS first.",
+      "request": {
+        "type": "object",
+        "required": [
+          "key",
+          "value"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/bridgeFailure"
+          }
+        ]
+      }
+    },
+    "morph0.storage.remove": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "Deletes one key.",
+      "request": {
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/bridgeFailure"
+          }
+        ]
+      }
+    },
+    "morph0.storage.clear": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "Deletes every key.",
+      "request": {
+        "type": "null"
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/bridgeFailure"
+          }
+        ]
+      }
+    },
+    "morph0.sms.query": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "Inbox SMS, newest first. Dates in ms since epoch; limit defaults to 100 in JS.",
+      "request": {
+        "type": "object",
+        "required": [
+          "limit"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "since": {
+            "type": "number"
+          },
+          "until": {
+            "type": "number"
+          },
+          "contains": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/smsMessage"
+                }
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/bridgeFailure"
+          }
+        ]
+      }
+    },
+    "morph0.sensors.watch": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "Starts a sensor watch; readings arrive as morph0.sensors.reading while the view is shown.",
+      "request": {
+        "type": "object",
+        "required": [
+          "watchId",
+          "sensor"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "watchId": {
+            "$ref": "#/$defs/watchId"
+          },
+          "sensor": {
+            "enum": [
+              "accelerometer",
+              "gyroscope",
+              "light"
+            ]
+          },
+          "hz": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 200
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/bridgeFailure"
+          }
+        ]
+      }
+    },
+    "morph0.sensors.unwatch": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "Ends a sensor watch. Unknown ids are ignored.",
+      "request": {
+        "type": "object",
+        "required": [
+          "watchId"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "watchId": {
+            "$ref": "#/$defs/watchId"
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "morph0.sensors.steps": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "Steps since boot (needs ACTIVITY_RECOGNITION).",
+      "request": {
+        "type": "null"
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/bridgeFailure"
+          }
+        ]
+      }
+    },
+    "morph0.location.current": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "One fix; approximate when only coarse location is granted.",
+      "request": {
+        "type": "object",
+        "required": [
+          "precise"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "precise": {
+            "type": "boolean"
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "$ref": "#/$defs/locationFix"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/bridgeFailure"
+          }
+        ]
+      }
+    },
+    "morph0.location.watch": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "Starts a location watch; fixes arrive as morph0.location.fix while the view is shown.",
+      "request": {
+        "type": "object",
+        "required": [
+          "watchId"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "watchId": {
+            "$ref": "#/$defs/watchId"
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/bridgeFailure"
+          }
+        ]
+      }
+    },
+    "morph0.location.unwatch": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "Ends a location watch. Unknown ids are ignored.",
+      "request": {
+        "type": "object",
+        "required": [
+          "watchId"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "watchId": {
+            "$ref": "#/$defs/watchId"
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "morph0.sensors.reading": {
+      "kind": "event",
+      "from": "kotlin",
+      "to": "miniapp",
+      "owner": "bridge",
+      "description": "One reading of a sensor watch.",
+      "data": {
+        "type": "object",
+        "required": [
+          "watchId",
+          "reading"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "watchId": {
+            "$ref": "#/$defs/watchId"
+          },
+          "reading": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/motionReading"
+              },
+              {
+                "$ref": "#/$defs/lightReading"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "morph0.location.fix": {
+      "kind": "event",
+      "from": "kotlin",
+      "to": "miniapp",
+      "owner": "bridge",
+      "description": "One fix of a location watch.",
+      "data": {
+        "type": "object",
+        "required": [
+          "watchId",
+          "fix"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "watchId": {
+            "$ref": "#/$defs/watchId"
+          },
+          "fix": {
+            "$ref": "#/$defs/locationFix"
+          }
+        }
+      }
+    },
+    "morph0.watch.ended": {
+      "kind": "event",
+      "from": "kotlin",
+      "to": "miniapp",
+      "owner": "bridge",
+      "description": "A watch ended by the Bridge (revoked, os_denied). The JS side writes the error to the console.",
+      "data": {
+        "type": "object",
+        "required": [
+          "watchId",
+          "error"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "watchId": {
+            "$ref": "#/$defs/watchId"
+          },
+          "error": {
+            "$ref": "#/$defs/capabilityError"
+          }
+        }
+      }
+    }
+  }
+}

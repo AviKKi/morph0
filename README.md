@@ -10,7 +10,8 @@ A personal, sideloaded app: not on the Play Store.
 |---|---|
 | `host/` | The Host UI: NSH TSX, prebuilt into the APK at build time (`@morph0/host`) |
 | `packages/*` | TS components (contracts, auth, turn-runner, …), one pnpm package each |
-| `android/` | Gradle multi-module: `app` (android-shell), `runtime`, `bridge`, `tokenstore` |
+| `packages/contracts/` | Every seam between components: TS interfaces, `host.call` JSON schemas, the Bridge `.d.ts`, a fake and a contract test suite per interface. Built first; changes go through their own PR |
+| `android/` | Gradle multi-module: `app` (android-shell), `runtime`, `bridge`, `tokenstore`, and `contracts` (the `host.call` schemas and validator for JVM tests) |
 | `native/compiler/` | `libmorph0_compiler.so`: NSH's TSX compiler for Mini Apps, on device |
 | `third_party/nsh/` | The NSH pin (v0.7.2, `0c29b5e`) and the patches Morph0 carries |
 | `scripts/` | Fetch/build/test scripts; downloads and builds are cached in `.cache/` (gitignored) |
@@ -43,11 +44,21 @@ Gradle prebuilds `host/` with the pinned NSH CLI into the APK's assets on every 
 pnpm typecheck                              # nsh check (TypeScript) on every TS package
 pnpm test                                   # headless `nsh test` on every TS package
 scripts/build-compiler.sh --test            # the compiler crate's tests on this machine
-(cd android && ./gradlew testDebugUnitTest) # Kotlin JVM tests, no emulator (needs scripts/fetch-nsh-aar.sh once)
+(cd android && ./gradlew testDebugUnitTest :contracts:test) # Kotlin JVM tests, no emulator (needs scripts/fetch-nsh-aar.sh once)
 ANDROID_SERIAL=emulator-5554 scripts/e2e.sh # build, install and check on an emulator
 ```
 
 CI (`.github/workflows/ci.yml`) runs everything except `e2e.sh` on every PR. Emulator integration runs locally.
+
+## Contracts
+
+Components depend only on `@morph0/contracts` (`packages/contracts`) and are built and tested alone against it:
+
+- `@morph0/contracts`: the seam interfaces (`ProviderAuth`/`TokenStore`, `TurnRunner`, `AppStore`, `Builder`, `Runtime`, `ConversationStore`, `HostFiles`, the `AgentTool` set), their error types and limits, and `validateHostMessage`.
+- `@morph0/contracts/fakes`: an in-memory fake per interface, `createFakeHost` (plays Kotlin's side of `host.call`, validating both ways), and `scriptedCodex`/`codexReplies` (replays Codex SSE: text, reasoning, streamed tool calls, aborts, 401, 429, silent stalls).
+- `@morph0/contracts/contract`: a contract suite per interface. A real implementation's test file runs it (`appStoreContract("AppStore", () => world)`); `test/fakes.test.ts` runs every suite against the fakes, so fakes and real implementations keep the same promises.
+- `schemas/host-calls.json`: every `host.call` message between the Host's JS, Mini App views and Kotlin, with shared valid/invalid examples. Kotlin tests validate against the same file through `android/contracts` (`HostCallSchemas.assertValid`).
+- `bridge/morph0.d.ts`: the Bridge API Mini Apps see, type checked against a sample Mini App (`bridge/App.tsx`).
 
 ## Install
 

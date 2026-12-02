@@ -1,0 +1,70 @@
+// Every host.call message has a schema, and the validator agrees with the shared examples Kotlin's
+// validator also runs (android/contracts). A validating fake host fails tests that break the schemas.
+import { describe, expect, test } from "nsh/test";
+import examples from "../schemas/host-calls.examples.json";
+import { createFakeHost, HOST_MESSAGES, hostMessage, validateHostMessage } from "../src/host-calls";
+import type { HostMessagePart } from "../src/host-calls";
+
+const shared = (examples as any).examples as Record<string, Record<HostMessagePart, { valid: unknown[]; invalid: unknown[] }>>;
+
+describe("host.call schemas", () => {
+  test("every message has examples, and every example names a known message", () => {
+    expect(Object.keys(shared).sort()).toEqual([...HOST_MESSAGES].sort());
+  });
+
+  for (const name of HOST_MESSAGES) {
+    test(`${name}: valid examples pass, invalid ones fail`, () => {
+      const parts = hostMessage(name).kind === "call" ? (["request", "reply"] as const) : (["data"] as const);
+      expect(Object.keys(shared[name]).sort()).toEqual([...parts].sort());
+      for (const part of parts) {
+        const { valid, invalid } = shared[name][part];
+        expect(valid.length > 0 && invalid.length > 0).toBe(true);
+        for (const value of valid) expect([part, validateHostMessage(name, part, value)]).toEqual([part, []]);
+        for (const value of invalid) expect([part, validateHostMessage(name, part, value).length > 0]).toEqual([part, true]);
+      }
+    });
+  }
+
+  test("the namespaces stay apart: Mini App views send only morph0.*, never host.*/auth.*", () => {
+    for (const name of HOST_MESSAGES) {
+      const message = hostMessage(name);
+      if (message.from === "miniapp") expect(name.startsWith("morph0.")).toBe(true);
+      if (name.startsWith("morph0.")) expect(message.from === "miniapp" || (message.kind === "event" && message.to === "miniapp")).toBe(true);
+    }
+  });
+
+  test("an unknown message name is an error, not a pass", () => {
+    expect(() => validateHostMessage("host.nope", "request", null)).toThrow("unknown host.call message host.nope");
+  });
+});
+
+describe("createFakeHost", () => {
+  test("answers calls with the handlers and records them", async () => {
+    const host = createFakeHost({ "files.read": ({ path }) => (path === "a.txt" ? "hi" : null) });
+    expect(await host.call("files.read", { path: "a.txt" })).toBe("hi");
+    expect(host.calls()).toEqual([{ name: "files.read", data: { path: "a.txt" } }]);
+  });
+
+  test("rejects a request that breaks its schema before the handler sees it", async () => {
+    let seen = false;
+    const host = createFakeHost({ "files.read": () => ((seen = true), null) });
+    await expect(host.call("files.read", { path: "../etc" })).rejects.toThrow("files.read request: $.path: does not match");
+    expect(seen).toBe(false);
+  });
+
+  test("rejects when the fake's own reply breaks the schema, so fakes can't drift", async () => {
+    const host = createFakeHost({ "files.exists": () => "yes" as any });
+    await expect(host.call("files.exists", { path: "a" })).rejects.toThrow("files.exists reply: $: expected boolean");
+  });
+
+  test("a call with no handler, or of an event, fails as on a device", async () => {
+    const host = createFakeHost({});
+    await expect(host.call("host.ping")).rejects.toThrow("host.ping failed");
+    await expect(host.call("runtime.crashed", {})).rejects.toThrow("runtime.crashed is an event, not a call");
+  });
+
+  test("a handler that throws rejects with only the call's name, like the android-shell router", async () => {
+    const host = createFakeHost({ "auth.tokens.load": () => { throw new Error("secret detail"); } });
+    await expect(host.call("auth.tokens.load")).rejects.toThrow("auth.tokens.load failed");
+  });
+});
