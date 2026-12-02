@@ -329,3 +329,50 @@ fn too_many_files_or_too_much_source_is_refused() {
     let e = errors(&build(&with(&ok_app(), "lib/big.ts", &huge)));
     assert!(e.iter().any(|(p, _, _, m)| p == "App.tsx" && m.contains("bytes of source")), "{e:?}");
 }
+
+#[test]
+fn morph0_imports_become_reads_of_the_bridge_module_in_every_file() {
+    let app = "import { mount, Text } from \"nsh\";\nimport { sensors, CapabilityError } from \"morph0\";\nimport { where } from \"./lib/where\";\nmount(() => <Text>{String(sensors) + where() + CapabilityError}</Text>);\n";
+    let lib = "import * as m from \"morph0\";\nexport { location } from \"morph0\";\nexport const where = () => typeof m.location;\n";
+    let (code, map) = bundle(&build(&files(&[("App.tsx", app), ("lib/where.ts", lib)])));
+    assert!(!code.contains("\"morph0\""), "NSH has no morph0 module: {code}");
+    assert!(code.contains("const sensors = __morph0_bridge.module[\"sensors\"];"), "{code}");
+    assert!(code.contains("const m = __morph0_bridge.module;"), "{code}");
+    // The entry keeps its NSH import, and its lines: the map still finds mount's line.
+    assert!(code.contains("from \"nsh\""), "{code}");
+    let (index, line) = code.lines().enumerate().find(|(_, l)| l.contains("mount(")).unwrap();
+    let (source, src_line, _) = map_back(&map, index as u32 + 1, line.find("mount(").unwrap() as u32 + 1);
+    assert_eq!((source.as_str(), src_line), ("App.tsx", 4));
+}
+
+#[test]
+fn a_name_morph0_does_not_export_is_an_error_at_the_import() {
+    let app = "import { sensors, camera } from \"morph0\";\nconsole.log(sensors, camera);\n";
+    let e = errors(&build(&files(&[("App.tsx", app)])));
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert_eq!((e[0].0.as_str(), e[0].1, e[0].2), ("App.tsx", 1, 19));
+    assert_eq!(e[0].3, "'morph0' has no export named 'camera' (it exports: CapabilityError, location, sensors, sms)");
+    let lib = "export { camera } from \"morph0\";\n";
+    let e = errors(&build(&files(&[("App.tsx", "import { camera } from \"./lib\";\nconsole.log(camera);\n"), ("lib.ts", lib)])));
+    assert!(e.iter().any(|(p, l, _, m)| p == "lib.ts" && *l == 1 && m.contains("no export named 'camera'")), "{e:?}");
+}
+
+/// What the Bridge's prelude provides, the linked bundle reads, in the entry and in a module, when it
+/// runs (in Node). Skipped without Node.
+#[test]
+fn a_linked_morph0_import_reads_the_prelude_module_when_it_runs() {
+    if std::process::Command::new("node").arg("--version").output().is_err() {
+        eprintln!("node not found, skipped");
+        return;
+    }
+    let app = "import { sensors } from \"morph0\";\nimport { kind, location } from \"./lib\";\nconsole.log(JSON.stringify([sensors.name, kind(), location.name]));\n";
+    let lib = "import * as m from \"morph0\";\nexport { location } from \"morph0\";\nexport const kind = () => typeof m.CapabilityError;\n";
+    let (code, _) = bundle(&build(&files(&[("App.tsx", app), ("lib.ts", lib)])));
+    let prelude = "Object.defineProperty(globalThis, \"__morph0_bridge\", { value: Object.freeze({ module: Object.freeze({ CapabilityError: class {}, sensors: { name: \"s\" }, location: { name: \"l\" } }) }) });\n";
+    let dir: PathBuf = std::env::temp_dir().join(format!("morph0-link-morph0-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("bundle.mjs"), format!("{prelude}{code}")).unwrap();
+    let out = std::process::Command::new("node").arg(dir.join("bundle.mjs")).output().unwrap();
+    assert!(out.status.success(), "{}\n{code}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "[\"s\",\"function\",\"l\"]");
+}

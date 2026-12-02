@@ -8,6 +8,7 @@ import { AlertDialog } from "nsh/base";
 import type { AppSummary } from "@morph0/contracts";
 import { DEMO_APP, DEMO_FILES } from "./demo-app";
 import { NET_DEMO_APP, NET_DEMO_FILES } from "./net-demo";
+import { SENSORS_DEMO_APP, SENSORS_DEMO_FILES } from "./sensors-demo";
 import type { Services } from "../services";
 
 export function Launcher(props: { services: Services }) {
@@ -111,6 +112,20 @@ export function Launcher(props: { services: Services }) {
     await refresh();
   };
 
+  // The sensors and location demo (#34): watches behind their Capabilities' consent.
+  const installSensorsDemo = async () => {
+    status.set("Installing the sensors demo…");
+    try {
+      const { id } = await apps.create(SENSORS_DEMO_APP);
+      for (const [path, source] of Object.entries(SENSORS_DEMO_FILES)) await apps.writeFile(id, path, source);
+      await apps.keep(id);
+      status.set("");
+    } catch (e) {
+      status.set(`Couldn't install the sensors demo: ${messageOf(e)}`);
+    }
+    await refresh();
+  };
+
   // Again whenever a Mini App changes.
   effect(() => {
     props.services.appsChanged();
@@ -132,6 +147,9 @@ export function Launcher(props: { services: Services }) {
       </View>
       <View testID="install-net-demo" onPress={installNetDemo} style={{ alignSelf: "flex-start", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, backgroundColor: "#cffafe" }} activeStyle={{ opacity: 0.6 }}>
         <Text style={{ fontSize: 15, color: "#164e63", fontWeight: "600" }}>Install network demo</Text>
+      </View>
+      <View testID="install-sensors-demo" onPress={installSensorsDemo} style={{ alignSelf: "flex-start", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, backgroundColor: "#dcfce7" }} activeStyle={{ opacity: 0.6 }}>
+        <Text style={{ fontSize: 15, color: "#14532d", fontWeight: "600" }}>Install sensors demo</Text>
       </View>
       <If when={status() !== ""}>
         <Text testID="launcher-status" class="text-sm text-muted-foreground">{status()}</Text>

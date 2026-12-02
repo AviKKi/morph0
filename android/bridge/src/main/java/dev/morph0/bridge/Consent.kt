@@ -121,6 +121,10 @@ class ConsentStore(private val file: File) {
 /**
  * Android's own permissions behind a Capability: the Activity in the app, a fake in tests. Morph0 never
  * revokes one (that kills the whole Host process); it only checks and asks.
+ *
+ * Each method takes a Capability's name, or the key of one call's own permission when the call needs
+ * more than its Capability does ([STEPS_PERMISSION]: `sensors.steps` needs Physical activity, a sensor
+ * watch needs nothing).
  */
 interface OsPermissions {
     /** Whether [capability] needs an Android runtime permission at all (`network` doesn't). */
@@ -164,7 +168,7 @@ class CapabilityGate(
     /** An event to the Host's view (`bridge.consent.request`, `bridge.osDenied`). */
     private val send: (String, Map<String, Any?>) -> Unit,
 ) {
-    private class Waiter(val session: MiniAppSession, val done: (CapabilityFailure?) -> Unit)
+    private class Waiter(val session: MiniAppSession, val permission: String, val done: (CapabilityFailure?) -> Unit)
     private class Prompt(val id: String, val app: String, val capability: String) {
         val waiters = mutableListOf<Waiter>()
     }
@@ -195,7 +199,7 @@ class CapabilityGate(
             prompt to prompt.waiters.toList()
         }
         when (answer) {
-            "allow" -> withOs(prompt.app, prompt.capability) { failure -> waiters.forEach { it.done(failure) } }
+            "allow" -> allowed(prompt.app, prompt.capability, waiters)
             "not_now" -> waiters.forEach { it.done(CapabilityFailure.notNow(prompt.capability)) }
             else -> waiters.forEach { it.done(CapabilityFailure.denied(prompt.capability)) }
         }
@@ -217,7 +221,7 @@ class CapabilityGate(
         }
         ended.forEach { it.onRevoked(CapabilityFailure.revoked(capability)) }
         prompt?.let { (_, waiters) ->
-            if (state == GrantState.GRANTED) withOs(app, capability) { failure -> waiters.forEach { it.done(failure) } }
+            if (state == GrantState.GRANTED) allowed(app, capability, waiters)
             else waiters.forEach { it.done(CapabilityFailure.denied(capability)) }
         }
     }
@@ -225,7 +229,7 @@ class CapabilityGate(
     /** `bridge.forget`: a deleted Mini App's consent goes with it. */
     fun forget(app: String) = store.forget(app)
 
-    internal fun check(session: MiniAppSession, capability: String, done: (CapabilityFailure?) -> Unit) {
+    internal fun check(session: MiniAppSession, capability: String, permission: String, done: (CapabilityFailure?) -> Unit) {
         if (capability == "storage") return done(null)
         if (capability !in session.declared || capability !in PROMPTING) return done(CapabilityFailure.undeclared(capability))
         // Decided under the lock, so a call racing an answer never opens a second prompt.
@@ -234,12 +238,12 @@ class CapabilityGate(
             if (state != GrantState.ASK || session.saidNotNow(capability)) return@synchronized state to null
             val open = prompts.values.firstOrNull { it.app == session.app && it.capability == capability }
             val prompt = open ?: Prompt("c${++nextId}", session.app, capability).also { prompts[it.id] = it }
-            prompt.waiters += Waiter(session, done)
+            prompt.waiters += Waiter(session, permission, done)
             state to prompt.takeIf { open == null }
         }
         when (state) {
             GrantState.DENIED -> done(CapabilityFailure.denied(capability))
-            GrantState.GRANTED -> withOs(session.app, capability, done)
+            GrantState.GRANTED -> withOs(session.app, capability, permission, done)
             GrantState.ASK -> {
                 if (prompt != null) send("bridge.consent.request", mapOf("requestId" to prompt.id, "app" to prompt.app, "capability" to capability))
                 else if (session.saidNotNow(capability)) done(CapabilityFailure.notNow(capability))
@@ -260,10 +264,17 @@ class CapabilityGate(
         }
     }
 
-    /** Android's permission for a granted Capability: checked, asked for when missing. */
-    private fun withOs(app: String, capability: String, done: (CapabilityFailure?) -> Unit) {
-        if (!os.needs(capability) || os.granted(capability)) return done(null)
-        os.request(capability) { granted ->
+    /** A prompt's waiters after Allow: each call's Android permission, one dialog per permission. */
+    private fun allowed(app: String, capability: String, waiters: List<Waiter>) {
+        for ((permission, group) in waiters.groupBy { it.permission }) {
+            withOs(app, capability, permission) { failure -> group.forEach { it.done(failure) } }
+        }
+    }
+
+    /** Android's [permission] for a call of a granted Capability: checked, asked for when missing. */
+    private fun withOs(app: String, capability: String, permission: String, done: (CapabilityFailure?) -> Unit) {
+        if (!os.needs(permission) || os.granted(permission)) return done(null)
+        os.request(permission) { granted ->
             if (granted) done(null)
             else {
                 send("bridge.osDenied", mapOf("app" to app, "capability" to capability))
@@ -281,10 +292,14 @@ class MiniAppSession internal constructor(private val gate: CapabilityGate, val 
     private val notNow = mutableSetOf<String>()
     @Volatile private var closed = false
 
-    /** Answers [done] with null when [capability] may be used now, else why not. Possibly later (a prompt). */
-    fun check(capability: String, done: (CapabilityFailure?) -> Unit) {
+    /**
+     * Answers [done] with null when [capability] may be used now, else why not. Possibly later (a prompt).
+     * [permission] is the Android permission this call needs, when it isn't its Capability's own
+     * ([OsPermissions]); it's re-checked on every call.
+     */
+    fun check(capability: String, permission: String = capability, done: (CapabilityFailure?) -> Unit) {
         if (closed) return done(CapabilityFailure.revoked(capability))
-        gate.check(this, capability, done)
+        gate.check(this, capability, permission, done)
     }
 
     /**

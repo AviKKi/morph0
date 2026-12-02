@@ -10,7 +10,8 @@
 //!    imports are hoisted to the bundle's top as namespace imports, exports become getters on a
 //!    frozen object. Removed text becomes blanks, so each module keeps its lines and columns.
 //! 3. Modules are emitted dependencies first; the entry runs last, unwrapped, at the top level (so
-//!    its `mount(App)` and its own NSH imports stay as they are).
+//!    its `mount(App)` and its own NSH imports stay as they are). `morph0` is no NSH module: its
+//!    imports, the entry's too, become reads of the object the Bridge's prelude provides (#34).
 //! 4. The per-file source maps are joined at each module's line offset: runtime stack traces map
 //!    back to `components/Chart.tsx:12:5`.
 //!
@@ -62,6 +63,15 @@ pub struct Linked {
     pub code: String,
     pub source_map: String,
 }
+
+/// What the Bridge's `morph0` module exports (packages/contracts bridge/morph0.d.ts; its types vanish
+/// when compiled).
+pub const MORPH0_EXPORTS: &[&str] = &["CapabilityError", "location", "sensors", "sms"];
+
+/// Where `morph0` lives at run time: the Bridge's prelude (packages/bridge) puts its exports on this
+/// frozen object before any Mini App code runs. NSH has no `morph0` module, so its imports never reach
+/// NSH: they become reads of this object, in the entry too.
+const MORPH0_RUNTIME: &str = "__morph0_bridge.module";
 
 /// Modules a Mini App may import besides its own files: NSH's (`nsh`, `nsh/base`, the compiler's
 /// `nsh:rt`) and the Bridge's `morph0`.
@@ -185,6 +195,7 @@ pub fn link(modules: &[Module], entry: &str) -> Result<Linked, Vec<Diagnostic>> 
             let dep = match &c.from {
                 From::Local(d) => format!("__morph0_m[{}]", json(d)),
                 From::Native(s) => native_var(s),
+                From::Bridge => MORPH0_RUNTIME.to_owned(),
             };
             match &c.what {
                 Some(name) => out.push_str(&format!("const {} = {dep}[{}];\n", c.local, json(name))),
@@ -220,6 +231,8 @@ function __morph0_exports(getters, stars) {\n\
 enum From {
     Local(String),
     Native(String),
+    /// The Bridge's `morph0` ([`MORPH0_RUNTIME`]).
+    Bridge,
 }
 
 /// `const <local> = <dep>[<what>]` (or `= <dep>` for a namespace).
@@ -270,6 +283,9 @@ fn plan(path: &str, js: &str, at: &Positions, paths: &BTreeSet<&str>, is_entry: 
     // A module specifier at `offset`: a local file (resolved) or a platform module; else an error.
     let from = |spec: &str, offset: u32, p: &mut Plan, errors: &mut Vec<Diagnostic>| -> Option<From> {
         let (line, col) = at.source(offset);
+        if spec == "morph0" {
+            return Some(From::Bridge);
+        }
         if is_platform_module(spec) {
             if !is_entry && !p.natives.iter().any(|n| n == spec) {
                 p.natives.push(spec.to_owned());
@@ -315,6 +331,9 @@ fn plan(path: &str, js: &str, at: &Positions, paths: &BTreeSet<&str>, is_entry: 
                     };
                     if let (From::Local(dep), Some(name)) = (&f, &what) {
                         p.needs.push(Need { dep: dep.clone(), spec: spec.to_owned(), name: name.clone(), at: at.source(s.span().start) });
+                    }
+                    if let (From::Bridge, Some(name)) = (&f, &what) {
+                        check_morph0_export(path, name, at.source(s.span().start), &mut errors);
                     }
                     p.consts.push(Const { local, from: same(&f), what });
                 }
@@ -379,6 +398,9 @@ fn plan(path: &str, js: &str, at: &Positions, paths: &BTreeSet<&str>, is_entry: 
                     if let From::Local(dep) = &f {
                         p.needs.push(Need { dep: dep.clone(), spec: spec.to_owned(), name: name.clone(), at: at.source(s.span.start) });
                     }
+                    if let From::Bridge = &f {
+                        check_morph0_export(path, &name, at.source(s.span.start), &mut errors);
+                    }
                     p.exports.insert(s.exported.name().to_string(), format!("{var}[{}]", json(&name)));
                 }
                 p.consts.push(Const { local: var, from: f, what: None });
@@ -433,6 +455,13 @@ fn plan(path: &str, js: &str, at: &Positions, paths: &BTreeSet<&str>, is_entry: 
         }
     }
     if errors.is_empty() { Ok(p) } else { Err(errors) }
+}
+
+/// An imported name `morph0` doesn't export is an error at the import, listing what it does.
+fn check_morph0_export(path: &str, name: &str, (line, col): (u32, u32), errors: &mut Vec<Diagnostic>) {
+    if !MORPH0_EXPORTS.contains(&name) {
+        errors.push(diag(path, line, col, format!("'morph0' has no export named '{name}' (it exports: {})", MORPH0_EXPORTS.join(", "))));
+    }
 }
 
 fn not_available(spec: &str) -> String {
@@ -533,6 +562,7 @@ fn same(f: &From) -> From {
     match f {
         From::Local(p) => From::Local(p.clone()),
         From::Native(s) => From::Native(s.clone()),
+        From::Bridge => From::Bridge,
     }
 }
 

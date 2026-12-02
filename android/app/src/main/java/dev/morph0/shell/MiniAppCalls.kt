@@ -1,7 +1,9 @@
 package dev.morph0.shell
 
 import dev.morph0.bridge.LocalStorageFiles
+import dev.morph0.bridge.LocationCalls
 import dev.morph0.bridge.NetworkCalls
+import dev.morph0.bridge.SensorCalls
 import dev.morph0.bridge.StorageCalls
 import java.io.File
 import java.util.concurrent.Executor
@@ -16,9 +18,16 @@ import java.util.concurrent.Executor
  * them, and before any later Host file operation on the same folder (Keep, Discard, delete).
  *
  * [network] is the view's `fetch` (#33), behind its consent: answered when the user and the network
- * have, on whatever thread that is (NSH takes a reply from any thread).
+ * have, on whatever thread that is (NSH takes a reply from any thread). [sensors] and [location] (#34)
+ * likewise, their readings and fixes coming as events.
  */
-fun miniAppRouter(storageDir: File, io: Executor, network: NetworkCalls?): HostCallRouter {
+fun miniAppRouter(
+    storageDir: File,
+    io: Executor,
+    network: NetworkCalls?,
+    sensors: SensorCalls? = null,
+    location: LocationCalls? = null,
+): HostCallRouter {
     val router = HostCallRouter()
     val storage = StorageCalls(LocalStorageFiles(storageDir))
     router.registerOffThread("morph0.storage.load", io, storage::load)
@@ -28,6 +37,16 @@ fun miniAppRouter(storageDir: File, io: Executor, network: NetworkCalls?): HostC
     if (network != null) {
         router.register("morph0.network.fetch") { data, reply -> network.fetch(data) { reply.resolve(it) } }
         router.register("morph0.network.abort") { data, reply -> reply.resolve(network.abort(data)) }
+    }
+    if (sensors != null) {
+        router.register("morph0.sensors.watch") { data, reply -> sensors.watch(data) { reply.resolve(it) } }
+        router.register("morph0.sensors.unwatch") { data, reply -> reply.resolve(sensors.unwatch(data)) }
+        router.register("morph0.sensors.steps") { data, reply -> sensors.steps(data) { reply.resolve(it) } }
+    }
+    if (location != null) {
+        router.register("morph0.location.current") { data, reply -> location.current(data) { reply.resolve(it) } }
+        router.register("morph0.location.watch") { data, reply -> location.watch(data) { reply.resolve(it) } }
+        router.register("morph0.location.unwatch") { data, reply -> reply.resolve(location.unwatch(data)) }
     }
     return router
 }

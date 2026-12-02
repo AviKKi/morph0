@@ -163,3 +163,13 @@ test("the network demo installs, declares network, builds and opens", async () =
   await app.waitUntil(() => k.calls("runtime.open").length === 1);
   expect(k.calls("runtime.open")[0]).toMatchObject({ app: "net-demo", version: "stable", capabilities: ["storage", "network"] });
 });
+
+test("the sensors demo installs, declares sensors and location, builds and opens", async () => {
+  const k = kotlin(await installed());
+  const app = await home(k);
+  await app.press("id:install-sensors-demo");
+  await app.waitFor("id:app-sensors-demo");
+  await app.press("id:app-sensors-demo");
+  await app.waitUntil(() => k.calls("runtime.open").length === 1);
+  expect(k.calls("runtime.open")[0]).toMatchObject({ app: "sensors-demo", version: "stable", capabilities: ["storage", "sensors", "location"] });
+});
