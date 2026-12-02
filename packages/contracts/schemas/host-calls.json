@@ -974,6 +974,26 @@
         }
       }
     },
+    "morph0.console": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "runtime",
+      "description": "A Mini App's console lines, sent by the console shim the runtime puts before every bundle. Kotlin stamps the view's app and version, keeps the last 200 per version for crash reports and forwards them as runtime.console. Always granted.",
+      "request": {
+        "type": "object",
+        "required": ["lines"],
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": { "$ref": "#/$defs/consoleLine" }
+          }
+        }
+      },
+      "reply": { "type": "null" }
+    },
     "runtime.action": {
       "kind": "event",
       "from": "kotlin",
