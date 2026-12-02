@@ -30,6 +30,8 @@ const services = createServices();
         openCustomTab: (url) => call("shell.openCustomTab", { url }).then(() => {}),
         // "Morph0 is working…" while a turn is in flight (#26).
         turnService: (running) => call("shell.turnService", { running }).then(() => {}),
+        // The SMS onboarding's deep link (#35).
+        openAppInfo: () => call("shell.openAppInfo").then(() => {}),
       }}
       agent={{ runner, userMessage, tools: (id) => agentTurn(services, id) }}
     />

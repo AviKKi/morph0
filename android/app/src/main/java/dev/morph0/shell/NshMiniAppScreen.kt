@@ -81,6 +81,9 @@ class NshMiniAppScreen(
 
     val isCovered: Boolean get() = covered && shown.isNotEmpty()
 
+    /** Whether a Mini App is shown (covered or not). */
+    val isShowing: Boolean get() = shown.isNotEmpty()
+
     override fun create(spec: ViewSpec, onError: (String) -> Unit): MiniAppView {
         val nsh = NshView(container.context)
         nsh.setErrorListener { message ->
@@ -93,7 +96,7 @@ class NshMiniAppScreen(
         // Its own router, over its own data folder: localStorage (#28), fetch behind consent (#33), and
         // nothing of the Host's.
         val viewBridge = bridge?.open(spec.app, spec.capabilities) { name, data -> nsh.send(name, data) }
-        miniAppRouter(spec.storageDir, io, viewBridge?.network, viewBridge?.sensors, viewBridge?.location).installOn(NshViewTarget(nsh))
+        miniAppRouter(spec.storageDir, io, viewBridge?.network, viewBridge?.sensors, viewBridge?.location, viewBridge?.sms).installOn(NshViewTarget(nsh))
         return View(nsh, viewBridge)
     }
 

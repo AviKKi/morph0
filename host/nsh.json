@@ -4,7 +4,7 @@
   "version": "0.0.1",
   "build": 1,
   "capabilities": {
-    "host": ["host.*", "shell.openCustomTab", "shell.turnService", "auth.tokens.*", "files.*", "compiler.*", "runtime.*", "bridge.*"],
+    "host": ["host.*", "shell.openCustomTab", "shell.turnService", "shell.openAppInfo", "auth.tokens.*", "files.*", "compiler.*", "runtime.*", "bridge.*"],
     "network": { "hosts": ["auth.openai.com", "chatgpt.com"] },
     "clipboard": true
   }

@@ -10,6 +10,7 @@ import org.junit.Test
 class HostCallRouterTest {
     private object NoShellActions : ShellActions {
         override fun openCustomTab(url: String) = error("unexpected")
+        override fun openAppInfo() = error("unexpected")
     }
 
     @Test

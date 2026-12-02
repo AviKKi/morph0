@@ -14,6 +14,8 @@ import dev.morph0.bridge.OsPermissions
 import dev.morph0.bridge.STEPS_PERMISSION
 import dev.morph0.bridge.SensorCalls
 import dev.morph0.bridge.SensorSource
+import dev.morph0.bridge.SmsCalls
+import dev.morph0.bridge.SmsSource
 import java.util.concurrent.Executor
 
 /**
@@ -37,14 +39,15 @@ fun registerConsentCalls(router: HostCallRouter, consent: ConsentCalls, onAnswer
 }
 
 /**
- * What one Mini App view gets of the Bridge: its run's consent, its `fetch`, and its sensors and
- * location (#34), which run only while the view is [shown].
+ * What one Mini App view gets of the Bridge: its run's consent, its `fetch`, its sensors and location
+ * (#34), which run only while the view is [shown], and its `sms.query` (#35).
  */
 class ViewBridge(
     val session: MiniAppSession,
     val network: NetworkCalls,
     val sensors: SensorCalls? = null,
     val location: LocationCalls? = null,
+    val sms: SmsCalls? = null,
 ) {
     /** Whether the view is on screen (shown, not covered, the Activity started): sensors and location pause while it isn't. */
     fun shown(shown: Boolean) {
@@ -52,24 +55,26 @@ class ViewBridge(
         location?.shown(shown)
     }
 
-    /** The view is gone: its fetches and watches end and its waits are dropped. */
+    /** The view is gone: its fetches, queries and watches end and its waits are dropped. */
     fun close() {
         network.close()
         sensors?.close()
         location?.close()
+        sms?.close()
         session.close()
     }
 }
 
 /**
- * The Bridge for every Mini App view: one consent gate, one transport, fetches on [executor], and the
- * device's [sensors] and [location] when the Host has them.
+ * The Bridge for every Mini App view: one consent gate, one transport, fetches and SMS queries on
+ * [executor], and the device's [sensors], [location] and SMS inbox ([sms], #35) when the Host has them.
  */
 class MiniAppBridge(
     val gate: CapabilityGate,
     private val transport: HttpTransport,
     private val sensors: SensorSource? = null,
     private val location: LocationSource? = null,
+    private val sms: SmsSource? = null,
     private val executor: Executor,
 ) {
     /** [send] is an event to the view (sensor readings, location fixes, a watch ended). */
@@ -80,6 +85,7 @@ class MiniAppBridge(
             NetworkCalls(session, transport, executor),
             sensors?.let { SensorCalls(session, it, send) },
             location?.let { LocationCalls(session, it, send) },
+            sms?.let { SmsCalls(session, it, executor) },
         )
     }
 }

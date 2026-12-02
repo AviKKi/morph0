@@ -11,6 +11,8 @@ import dev.morph0.bridge.LocationSource
 import dev.morph0.bridge.NoOsPermissions
 import dev.morph0.bridge.SensorSample
 import dev.morph0.bridge.SensorSource
+import dev.morph0.bridge.Sms
+import dev.morph0.bridge.SmsSource
 import dev.morph0.contracts.HostCallSchemas
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -35,7 +37,11 @@ class BridgeCallsTest {
         }
     }
     private val transport = HttpTransport { hop, _ -> HttpHopResponse(200, "OK", mapOf("content-type" to "text/plain"), "hi from ${hop.url}".toByteArray()) }
-    private val bridge by lazy { MiniAppBridge(gate, transport) { it.run() } }
+    private val inbox = object : SmsSource {
+        override fun <T> inbox(since: Long?, until: Long?, read: (Sequence<Sms>) -> T): T =
+            read(sequenceOf(Sms("2", "HDFCBK", 1_760_000_100_000, "Rs 90 debited"), Sms("1", "+15550001111", 1_760_000_000_000, "hi")))
+    }
+    private val bridge by lazy { MiniAppBridge(gate, transport, sms = inbox) { it.run() } }
 
     /** One accelerometer and a location, faked: what's running, and a way to move. */
     private val sensors = object : SensorSource {
@@ -69,7 +75,7 @@ class BridgeCallsTest {
     }
 
     private fun miniApp(app: String, capabilities: List<String>) =
-        FakeHostView().also { miniAppRouter(tmp.newFolder(), { it.run() }, bridge.open(app, capabilities).network).installOn(it) }
+        FakeHostView().also { view -> bridge.open(app, capabilities).let { miniAppRouter(tmp.newFolder(), { it.run() }, it.network, sms = it.sms) }.installOn(view) }
 
     private fun host(onAnswered: () -> Unit = {}) = FakeHostView().also { val r = HostCallRouter(); registerConsentCalls(r, ConsentCalls(gate), onAnswered); r.installOn(it) }
 
@@ -79,7 +85,10 @@ class BridgeCallsTest {
     fun `a Mini App view answers fetch and abort, still nothing of the Host's`() {
         val handlers = miniApp("rates", listOf("network")).handlers.keys
         assertEquals(
-            setOf("morph0.storage.load", "morph0.storage.set", "morph0.storage.remove", "morph0.storage.clear", "morph0.network.fetch", "morph0.network.abort"),
+            setOf(
+                "morph0.storage.load", "morph0.storage.set", "morph0.storage.remove", "morph0.storage.clear",
+                "morph0.network.fetch", "morph0.network.abort", "morph0.sms.query",
+            ),
             handlers,
         )
         for (name in handlers) assertEquals(name, "bridge", HostCallSchemas.owner(name))
@@ -172,5 +181,23 @@ class BridgeCallsTest {
         host.ask("bridge.grants.set", mapOf("app" to "rates", "capability" to "network", "state" to "denied"))
         assertEquals(1, heard)
         assertEquals(false, gate.prompting())
+    }
+
+    @Test
+    fun `a Mini App view answers sms query behind consent (#35), the Host's grants follow`() {
+        val view = miniApp("spend", listOf("storage", "sms.read"))
+        val host = host()
+        val reply = view.call("morph0.sms.query", mapOf("limit" to 1))
+        assertNull("waiting for the user", reply.resolved)
+        val request = events.single()
+        assertEquals(mapOf("requestId" to request.second["requestId"], "app" to "spend", "capability" to "sms.read"), request.second)
+        host.ask("bridge.consent.answer", mapOf("requestId" to request.second["requestId"], "answer" to "allow"))
+        HostCallSchemas.assertValid("morph0.sms.query", "reply", reply.resolved)
+        assertEquals(mapOf("ok" to true, "value" to listOf(mapOf("id" to "2", "from" to "HDFCBK", "date" to 1_760_000_100_000, "body" to "Rs 90 debited"))), reply.resolved)
+        assertEquals("granted", ((host.ask("bridge.grants.get", mapOf("app" to "spend")).resolved as Map<*, *>)["grants"] as Map<*, *>)["sms.read"])
+
+        val undeclared = miniApp("rates", listOf("network")).ask("morph0.sms.query", mapOf("limit" to 1)).resolved as Map<*, *>
+        assertEquals("undeclared", (undeclared["error"] as Map<*, *>)["code"])
+        assertEquals("morph0.sms.query failed", view.call("morph0.sms.query", mapOf("limit" to 0)).rejected)
     }
 }

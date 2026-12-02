@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
+    <!-- sms.read (#35): Mini Apps query the inbox. Never RECEIVE_SMS or SEND_SMS: no listening, no sending. -->
+    <uses-permission android:name="android.permission.READ_SMS" />
 
     <!-- Conversations, tokens and Mini App data stay on this device: no cloud backup and no
          device-to-device transfer (dataExtractionRules covers Android 12+, the rest the older ones). -->

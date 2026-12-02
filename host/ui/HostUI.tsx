@@ -1,6 +1,7 @@
 // The Host UI's screens and how they connect: sign-in (first run, and whenever chat needs it), home
 // (the Mini App launcher, which opens signed out too), settings (sign out), and the crash screen over a
-// Mini App that crashed, and the consent dialog a Mini App's first use of a Capability waits on (#33).
+// Mini App that crashed, the consent dialog a Mini App's first use of a Capability waits on (#33), and
+// the SMS onboarding when Android refuses a Mini App's sms.read (#35).
 import type { AuthState, CrashReport, ProviderAuth } from "@morph0/contracts";
 import type { Services } from "../services";
 import { cleanup, signal } from "nsh";
@@ -16,6 +17,7 @@ import type { ConsentRequest } from "../services";
 import { CrashScreen } from "./CrashScreen";
 import { Home } from "./Home";
 import { Settings } from "./Settings";
+import { SmsOnboarding } from "./SmsOnboarding";
 import { SignIn } from "./SignIn";
 import { createWorking } from "./working";
 
@@ -27,10 +29,12 @@ export type Shell = {
   openCustomTab(url: string): Promise<void>;
   /** Starts (true) or stops (false) the "Morph0 is working…" foreground service (#26). */
   turnService?(running: boolean): Promise<void>;
+  /** Opens Morph0's App info in Android's settings: the SMS onboarding's deep link (#35). */
+  openAppInfo?(): Promise<void>;
 };
 
 type Route = { name: "loading" } | { name: "signIn" } | { name: "home" } | { name: "settings" } | { name: "crash"; report: CrashReport; problem?: string }
-  | { name: "consent"; request: ConsentRequest };
+  | { name: "consent"; request: ConsentRequest } | { name: "smsOnboarding"; app: string };
 
 export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Services; agent: AgentDeps }) {
   const { auth, shell, services } = props;
@@ -78,6 +82,12 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
 
   // A Mini App's call waits on the user's answer (#33): the dialog over whatever is shown.
   cleanup(services.consent.onRequest((request) => nav.push({ name: "consent", request })));
+  // Android refused a Mini App's sms.read (#35): the restricted-settings onboarding, once per app at a time.
+  cleanup(services.consent.onOsDenied(({ app, capability }) => {
+    if (capability !== "sms.read") return;
+    if (nav.routes().some((r) => r.name === "smsOnboarding" && r.app === app)) return;
+    nav.push({ name: "smsOnboarding", app });
+  }));
 
   const goHome = () => nav.setRoutes([{ name: "home" }]);
   const goSignIn = () => nav.setRoutes([{ name: "signIn" }]);
@@ -188,6 +198,19 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
             return (
               <NavPage headerVisible={false} class="flex-1 bg-background">
                 <ConsentScreen services={services} request={route.request} onDone={() => nav.remove(route)} />
+              </NavPage>
+            );
+          case "smsOnboarding":
+            return (
+              <NavPage headerVisible={false} class="flex-1 bg-background">
+                <SmsOnboarding
+                  services={services}
+                  app={route.app}
+                  onOpenAppInfo={() => {
+                    nav.remove(route);
+                    shell.openAppInfo?.().catch((e) => console.warn(`Couldn't open App info: ${e instanceof Error ? e.message : String(e)}`));
+                  }}
+                />
               </NavPage>
             );
           case "settings":

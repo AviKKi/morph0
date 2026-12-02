@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import android.view.WindowInsetsController
 import android.window.OnBackInvokedCallback
@@ -50,6 +51,11 @@ class MainActivity : Activity() {
     private lateinit var screen: NshMiniAppScreen
     private lateinit var osPermissions: ActivityOsPermissions
     private lateinit var gate: CapabilityGate
+    /**
+     * The Host's SMS onboarding is up over a shown Mini App (#35), which steps aside for it until the user
+     * opens App info or goes Back. UI thread only.
+     */
+    private var onboarding = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -73,11 +79,16 @@ class MainActivity : Activity() {
         gate = CapabilityGate(ConsentStore(File(filesDir, "bridge/grants.tsv")), osPermissions) { name, data ->
             view.send(name, data)
             if (name == "bridge.consent.request") ui.post(::syncCover)
+            // Android refused READ_SMS: the Host shows its onboarding, so the Mini App steps aside (#35).
+            if (name == "bridge.osDenied" && data["capability"] == "sms.read") ui.post { if (screen.isShowing) onboarding = true; syncCover() }
         }
         val deviceHandler = Handler(devices.looper)
         screen = NshMiniAppScreen(
             root, io, ::miniAppShown,
-            MiniAppBridge(gate, UrlConnectionTransport(), AndroidSensorSource(this, deviceHandler), AndroidLocationSource(this, deviceHandler), network),
+            MiniAppBridge(
+                gate, UrlConnectionTransport(), AndroidSensorSource(this, deviceHandler), AndroidLocationSource(this, deviceHandler),
+                TelephonySmsSource(contentResolver), network,
+            ),
         )
         miniApps = MiniAppViews(screen, store::resolve, { name, data -> view.send(name, data) }, schedule = { ui.postDelayed(it, 100) })
         // run_draft's hidden runs (#30): set up as runtime.open sets a view up, timed on the UI thread.
@@ -86,7 +97,7 @@ class MainActivity : Activity() {
 
         // Installed on the Host's view only: no Mini App view ever gets these handlers (auth.tokens.* above all).
         val router = HostCallRouter()
-        registerShellCalls(router, BuildConfig.VERSION_NAME, ActivityShellActions(this))
+        registerShellCalls(router, BuildConfig.VERSION_NAME, ActivityShellActions(this) { ui.post(::endOnboarding) })
         registerTokenStoreCalls(router, keystoreTokenStore(applicationContext))
         registerFileCalls(router, store, io)
         registerRuntimeCalls(router, compiler, miniApps, compile, hiddenRuns)
@@ -121,19 +132,33 @@ class MainActivity : Activity() {
      */
     private val miniAppBack: Any? = if (Build.VERSION.SDK_INT >= 33) OnBackInvokedCallback { back() } else null
 
-    /** The shown Mini App steps aside exactly while a consent prompt waits (an answer, or a settings toggle, ends it). */
-    private fun syncCover() = screen.cover(gate.prompting())
+    /**
+     * The shown Mini App steps aside exactly while a consent prompt waits (an answer, or a settings toggle,
+     * ends it) or the SMS onboarding is up.
+     */
+    private fun syncCover() = screen.cover(gate.prompting() || onboarding)
 
-    /** Back with a Mini App shown: to the Host while it asks for consent (Back there is Not now), else to the Mini App. */
+    /** The SMS onboarding went (Back, or off to App info): the Mini App is back. */
+    private fun endOnboarding() {
+        onboarding = false
+        syncCover()
+    }
+
+    /**
+     * Back with a Mini App shown: to the Host while it asks for consent (Back there is Not now) or shows
+     * the SMS onboarding (Back there leaves it), else to the Mini App.
+     */
     private fun back(): Boolean {
         if (screen.isCovered) {
             view.handleBack()
+            if (onboarding) endOnboarding()
             return true
         }
         return miniApps.back()
     }
 
     private fun miniAppShown(shown: Boolean) {
+        if (!shown && onboarding) endOnboarding()
         if (Build.VERSION.SDK_INT < 33) return
         val callback = miniAppBack as OnBackInvokedCallback
         if (shown) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
@@ -176,8 +201,8 @@ class MainActivity : Activity() {
     }
 }
 
-/** The shell's calls, done by the Activity. */
-private class ActivityShellActions(private val activity: Activity) : ShellActions {
+/** The shell's calls, done by the Activity. [onAppInfo] hears App info opened (the SMS onboarding is done). */
+private class ActivityShellActions(private val activity: Activity, private val onAppInfo: () -> Unit) : ShellActions {
     /**
      * A Custom Tab through the Custom Tabs intent protocol (the session extra), without the androidx
      * library: browsers that support it show a tab over the Host, others open as a normal browser.
@@ -187,6 +212,12 @@ private class ActivityShellActions(private val activity: Activity) : ShellAction
             putExtras(Bundle().apply { putBinder(EXTRA_CUSTOM_TABS_SESSION, null) })
         }
         activity.startActivity(intent)
+    }
+
+    /** Where Android 15+ offers "Allow restricted settings" (its ⋮ menu) and the SMS permission. */
+    override fun openAppInfo() {
+        onAppInfo()
+        activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)))
     }
 
     private companion object {
