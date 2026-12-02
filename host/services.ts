@@ -1,17 +1,60 @@
 // The Host's components, wired over NSH's host channel to Kotlin (android-shell's files.*, the runtime's
 // compiler.* and runtime.*; Mini App views reach the Bridge's morph0.* themselves). Made once, when the
 // Host starts.
-import { appInfo, host } from "nsh";
+import { appInfo, host, signal } from "nsh";
 import { appPaths, createAppStore } from "@morph0/app-store";
 import { bridgePrelude } from "@morph0/bridge";
 import { createBuilder } from "@morph0/builder";
-import type { AppStore, Capability, ConversationStore, HostCall, Runtime } from "@morph0/contracts";
+import type { AppStore, Builder, Capability, ConversationStore, HostCall, Runtime } from "@morph0/contracts";
 import { createConversationStore } from "@morph0/conversations";
 import { createHostFiles } from "@morph0/host-files";
 import { createRuntime } from "@morph0/runtime";
 import { DEFAULT_CHOICE } from "./ui/chat-state";
 
-export type Services = { apps: AppStore; runtime: Runtime; conversations: ConversationStore; consent: Consent };
+export type Services = {
+  apps: AppStore;
+  runtime: Runtime;
+  conversations: ConversationStore;
+  /** The Builder the runtime uses; the Agent's write_file/edit_file compile with it too (#30). */
+  builder: Builder;
+  /** Changes after every change to a Mini App (the Agent's or the user's): the launcher reads it. */
+  appsChanged: () => number;
+  consent: Consent;
+};
+
+/**
+ * The AppStore, telling `changed` after each call that changes a Mini App, whoever made it (the Agent's
+ * tools, Keep, the launcher), so the launcher and the chat's Mini App cards show it.
+ */
+export function watchApps(store: AppStore): { apps: AppStore; changed: () => number } {
+  const version = signal(0);
+  const bump = <A extends unknown[], R>(f: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
+    try {
+      return await f(...args);
+    } finally {
+      version.update((v) => v + 1);
+    }
+  };
+  const apps: AppStore = {
+    list: () => store.list(),
+    get: (id) => store.get(id),
+    create: bump((app) => store.create(app)),
+    updateInfo: bump((id, patch) => store.updateInfo(id, patch)),
+    listFiles: (id, version) => store.listFiles(id, version),
+    readFile: (id, version, path) => store.readFile(id, version, path),
+    writeFile: bump((id, path, content) => store.writeFile(id, path, content)),
+    deleteFile: bump((id, path) => store.deleteFile(id, path)),
+    keep: bump((id) => store.keep(id)),
+    discard: bump((id) => store.discard(id)),
+    resetDraftData: bump((id) => store.resetDraftData(id)),
+    deleteApp: bump((id) => store.deleteApp(id)),
+    readData: (id, version, key) => store.readData(id, version, key),
+    readLogs: (id, version, lines) => store.readLogs(id, version, lines),
+    appendLogs: (id, version, lines) => store.appendLogs(id, version, lines),
+    lockForEdit: (id, owner) => store.lockForEdit(id, owner),
+  };
+  return { apps, changed: version };
+}
 
 /** A Capability that asks before its first use (all but storage). */
 export type PromptingCapability = Exclude<Capability, "storage">;
@@ -47,7 +90,7 @@ export function createConsent(call: HostCall, on: (event: string, listener: (dat
 export function createServices(): Services {
   const call: HostCall = (name, data) => host.call(name, data ?? null);
   const files = createHostFiles(call);
-  const apps = createAppStore(files);
+  const { apps, changed } = watchApps(createAppStore(files));
   const builder = createBuilder(call);
   const info = appInfo();
   const runtime = createRuntime({
@@ -70,5 +113,5 @@ export function createServices(): Services {
   const conversations = createConversationStore(files, { defaultChoice: DEFAULT_CHOICE });
   // Capability consent (#33): the dialog and the settings toggles.
   const consent = createConsent(call, (event, listener) => host.on(event, listener));
-  return { apps, runtime, conversations, consent };
+  return { apps, runtime, conversations, consent, builder, appsChanged: changed };
 }

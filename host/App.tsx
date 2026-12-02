@@ -1,29 +1,37 @@
 // The Host's UI entry. Prebuilt into the APK (scripts/build-host.sh) and loaded by the android-shell
 // into its own NshView. Wires the real components to Kotlin (host.call) and the network, then mounts.
 import { createCodexAuth, createHostTokenStore } from "@morph0/auth";
+import { createHostFiles } from "@morph0/host-files";
 import { createTurnRunner, userMessage } from "@morph0/turn-runner";
 import { host, mount } from "nsh";
+import { agentTurn } from "./agent";
+import { scriptedAgent } from "./scripted-agent";
 import { createServices } from "./services";
 import { HostUI } from "./ui/HostUI";
 
 const call = (name: string, data?: unknown) => host.call(name, data ?? null);
 
-const auth = createCodexAuth({ store: createHostTokenStore(call) });
 // Mini Apps: their files, builder and views (#27).
 const services = createServices();
-// The Agent's turns (#23).
-const runner = createTurnRunner({ auth });
 
-mount(() => (
-  <HostUI
-    auth={auth}
-    services={services}
-    shell={{
-      ping: () => call("host.ping").then((reply) => (reply as { shell: string }).shell),
-      openCustomTab: (url) => call("shell.openCustomTab", { url }).then(() => {}),
-      // "Morph0 is working…" while a turn is in flight (#26).
-      turnService: (running) => call("shell.turnService", { running }).then(() => {}),
-    }}
-    agent={{ runner, userMessage }}
-  />
-));
+(async () => {
+  // A device check's scripted Agent when its script is in the Host's files (#30); otherwise ChatGPT.
+  const scripted = await scriptedAgent(createHostFiles(call));
+  const auth = scripted?.auth ?? createCodexAuth({ store: createHostTokenStore(call) });
+  // The Agent's turns (#23), with its tools and instructions (#30).
+  const runner = createTurnRunner({ auth, fetch: scripted?.fetch });
+
+  mount(() => (
+    <HostUI
+      auth={auth}
+      services={services}
+      shell={{
+        ping: () => call("host.ping").then((reply) => (reply as { shell: string }).shell),
+        openCustomTab: (url) => call("shell.openCustomTab", { url }).then(() => {}),
+        // "Morph0 is working…" while a turn is in flight (#26).
+        turnService: (running) => call("shell.turnService", { running }).then(() => {}),
+      }}
+      agent={{ runner, userMessage, tools: (id) => agentTurn(services, id) }}
+    />
+  ));
+})();

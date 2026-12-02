@@ -48,10 +48,15 @@ scripts/build-compiler.sh --test            # the compiler crate's tests on this
 ANDROID_SERIAL=emulator-5554 scripts/e2e.sh # build, install and check on an emulator
 ANDROID_SERIAL=emulator-5554 scripts/e2e-turns.sh # a turn finishes in the background; a killed one offers "Continue?" (scripted Codex, no login)
 ANDROID_SERIAL=emulator-5554 scripts/e2e-controls.sh # Regenerate, edit-and-resend, the model sheet, thinking, the nearly-full banner (scripted Codex, no login)
+ANDROID_SERIAL=emulator-5554 scripts/e2e-agent.sh # the Agent builds a Mini App from chat, with a scripted Codex (debug APK)
 ANDROID_SERIAL=emulator-5554 packages/turn-runner/live/run.sh # live Codex turns on the device (uses the Pi CLI's ChatGPT login, never refreshes it)
 ```
 
 The turn runner bundles Pi (`pi-agent-core` + `pi-ai` 1.7.0, unpatched) into `packages/turn-runner/pi/pi.bundle.js`, committed so the Host build needs no Node step. `pnpm typecheck` fails when it is stale; `pnpm --filter @morph0/turn-runner bundle-pi` makes it again.
+
+The Agent's tools (`packages/agent-tools`) serve NSH's docs at the pinned version from `packages/agent-tools/docs/vendored.json`, made from the pinned NSH source (`.cache/nsh-src`, fetched by `scripts/build-compiler.sh`) with the Bridge `.d.ts`; it is committed too. `pnpm typecheck` fails when it is stale (it skips the check without the NSH source); `pnpm --filter @morph0/agent-tools vendor-docs` makes it again.
+
+`e2e-agent.sh` installs the debug APK, puts a scripted Agent's script into the Host's private files with `run-as` (`host/scripted-agent.ts`: a fake session, and scripted Codex replies instead of chatgpt.com), asks "Build me a budget tracker" from home and checks the tool cards, `run_draft`'s hidden run, the Mini App card, the launcher's Draft label and Keep, then a Draft that throws.
 
 CI (`.github/workflows/ci.yml`) runs everything except `e2e.sh` on every PR. Emulator integration runs locally. `e2e.sh` clears Morph0's data on the device, installs the launcher's ten-file demo Mini App (`host/ui/demo-app.ts`), opens, closes, reopens and deletes it, checks that its `localStorage` counter survives a force-stop and that a second install keeps data of its own, and prints the on-device build timings.
 

@@ -33,6 +33,9 @@ interface MiniAppScreen {
     fun create(spec: ViewSpec, onError: (String) -> Unit): MiniAppView
     fun show(view: MiniAppView)
     fun hide(view: MiniAppView)
+    /** run_draft (#30, [HiddenRuns]): lays a view out screen-sized where the user never sees it. */
+    fun showHidden(view: MiniAppView) {}
+    fun hideHidden(view: MiniAppView) {}
 }
 
 /**
@@ -168,7 +171,8 @@ class MiniAppViews(
         }
     }
 
-    private fun spec(request: Map<*, *>): ViewSpec {
+    /** A view request's spec (`runtime.open`, and `runtime.runHidden` through [HiddenRuns]). Throws for a bad one. */
+    fun spec(request: Map<*, *>): ViewSpec {
         val app = appOf(request)
         val version = request["version"] as? String
         require(version == "stable" || version == "draft") { "bad version" }

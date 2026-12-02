@@ -10,6 +10,9 @@ importers:
 
   host:
     dependencies:
+      '@morph0/agent-tools':
+        specifier: workspace:*
+        version: link:../packages/agent-tools
       '@morph0/app-store':
         specifier: workspace:*
         version: link:../packages/app-store
@@ -37,6 +40,16 @@ importers:
       '@morph0/turn-runner':
         specifier: workspace:*
         version: link:../packages/turn-runner
+
+  packages/agent-tools:
+    dependencies:
+      '@morph0/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+    devDependencies:
+      '@morph0/turn-runner':
+        specifier: workspace:*
+        version: link:../turn-runner
 
   packages/app-store:
     dependencies:

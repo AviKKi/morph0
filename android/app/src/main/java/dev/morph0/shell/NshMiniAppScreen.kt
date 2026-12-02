@@ -96,4 +96,19 @@ class NshMiniAppScreen(
         shown -= view.nsh
         onShown(false)
     }
+
+    /**
+     * run_draft's view (#30): full size, under the Host's view (whose opaque background covers it), out of
+     * the accessibility tree and never touched. It lays out and draws as a shown one does.
+     */
+    override fun showHidden(view: MiniAppView) {
+        val nsh = (view as View).nsh
+        nsh.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        nsh.isFocusable = false
+        container.addView(nsh, 0, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    }
+
+    override fun hideHidden(view: MiniAppView) {
+        container.removeView((view as View).nsh)
+    }
 }

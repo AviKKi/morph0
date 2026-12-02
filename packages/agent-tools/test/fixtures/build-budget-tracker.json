@@ -1,0 +1,60 @@
+{
+  "ask": "Build me a budget tracker",
+  "steps": [
+    {
+      "tool": "create_app",
+      "args": {
+        "name": "Budget Tracker",
+        "description": "Track what you spend.",
+        "icon": {
+          "emoji": "💰",
+          "color": "#16a34a"
+        },
+        "capabilities": [
+          "storage"
+        ]
+      }
+    },
+    {
+      "tool": "write_file",
+      "args": {
+        "app": "budget-tracker",
+        "path": "lib/money.ts",
+        "content": "// Entries and totals, kept in localStorage as one JSON array under \"entries\".\nexport type Entry = { label: string; amount: number; at: number };\n\nexport function loadEntries(): Entry[] {\n  try {\n    const saved = JSON.parse(localStorage.getItem(\"entries\") ?? \"[]\");\n    return Array.isArray(saved) ? saved : [];\n  } catch {\n    return [];\n  }\n}\n\nexport function saveEntries(entries: Entry[]) {\n  localStorage.setItem(\"entries\", JSON.stringify(entries));\n}\n\nexport function total(entries: Entry[]): number {\n  return entries.reduce((sum, e) => sum + e.amount, 0);\n}\n\nexport function formatMoney(amount: number): string {\n  return \"$\" + amount.toFixed(2);\n}\n"
+      }
+    },
+    {
+      "tool": "write_file",
+      "args": {
+        "app": "budget-tracker",
+        "path": "components/EntryRow.tsx",
+        "content": "import { Text, View } from \"nsh\";\nimport { formatMoney } from \"../lib/money\";\nimport type { Entry } from \"../lib/money\";\n\nexport function EntryRow(props: { entry: Entry }) {\n  return (\n    <View style={{ flexDirection: \"row\", justifyContent: \"space-between\", padding: 12, borderRadius: 12, backgroundColor: \"#ffffff\" }}>\n      <Text style={{ fontSize: 16, color: \"#0f172a\" }}>{props.entry.label}</Text>\n      <Text style={{ fontSize: 16, color: \"#334155\" }}>{formatMoney(props.entry.amount)}</Text>\n    </View>\n  );\n}\n"
+      }
+    },
+    {
+      "tool": "write_file",
+      "args": {
+        "app": "budget-tracker",
+        "path": "components/AddButton.tsx",
+        "content": "import { Text, View } from \"nsh\";\n\nexport function AddButton(props: { label: string; amount: number; onAdd: (label: string, amount: number) => void }) {\n  return (\n    <View\n      role=\"button\"\n      onPress={() => props.onAdd(props.label, props.amount)}\n      style={{ paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, backgroundColor: \"#16a34a\" }}\n    >\n      <Text style={{ color: \"#ffffff\", fontWeight: \"600\" }}>{\"Add \" + props.label}</Text>\n    </View>\n  );\n}\n"
+      }
+    },
+    {
+      "tool": "write_file",
+      "args": {
+        "app": "budget-tracker",
+        "path": "App.tsx",
+        "content": "import { mount, signal, Text, View } from \"nsh\";\nimport { AddButton } from \"./components/AddButton\";\nimport { EntryRow } from \"./components/EntryRow\";\nimport { formatMoney, loadEntries, saveEntries, total } from \"./lib/money\";\nimport type { Entry } from \"./lib/money\";\n\nfunction App() {\n  const entries = signal<Entry[]>(loadEntries());\n  const add = (label: string, amount: number) => {\n    entries.update((list) => [...list, { label, amount, at: Date.now() }]);\n    saveEntries(entries());\n  };\n  return (\n    <View style={{ flex: 1, backgroundColor: \"#f1f5f9\", paddingTop: \"env(safe-area-inset-top)\", paddingBottom: \"env(safe-area-inset-bottom)\" }}>\n      <View style={{ flex: 1, padding: 20, gap: 16 }}>\n        <Text style={{ fontSize: 28, fontWeight: \"700\", color: \"#0f172a\" }}>Budget Tracker</Text>\n        <Text style={{ fontSize: 17, color: \"#334155\" }}>{\"Spent \" + formatMoney(total(entries()))}</Text>\n        <View style={{ flexDirection: \"row\", gap: 12 }}>\n          <AddButton label=\"Coffee\" amount={4.5} onAdd={add} />\n          <AddButton label=\"Lunch\" amount={12} onAdd={add} />\n        </View>\n        <View style={{ gap: 8 }}>{entries().map((entry) => <EntryRow entry={entry} />)}</View>\n      </View>\n    </View>\n  );\n}\n\nmount(App);\n"
+      }
+    },
+    {
+      "tool": "run_draft",
+      "args": {
+        "app": "budget-tracker"
+      }
+    },
+    {
+      "text": "I built **Budget Tracker**: tap **Add Coffee** or **Add Lunch** to log spending, and the total updates. Your entries are kept on the phone. Open it from the card below, and tap **Keep** when you are happy with it."
+    }
+  ]
+}
