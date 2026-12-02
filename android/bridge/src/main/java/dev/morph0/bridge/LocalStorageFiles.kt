@@ -14,29 +14,24 @@ import java.util.Base64
  * own `storage.json`) are left alone.
  *
  * [quota] bytes (UTF-8, keys and values) per folder. The Mini App's JS checks it first and throws
- * `QuotaExceededError`; this checks again for a Mini App that calls `host.call` itself.
+ * `QuotaExceededError`; this checks again for a Mini App that calls `host.call` itself. Usage is
+ * measured on disk at each write, so views sharing a folder, and the Host copying Draft data into it,
+ * never leave it stale.
  *
- * Not thread-safe on its own terms beyond `@Synchronized`: the shell runs every call on one I/O thread.
+ * [dir] is made by the runtime when it opens the view. Once it is gone (Keep or Discard threw the Draft
+ * data away, the Mini App was deleted), writes are refused rather than bringing it back.
+ *
+ * The shell runs every call on its one I/O thread; `@Synchronized` covers any other caller.
  */
 class LocalStorageFiles(private val dir: File, private val quota: Long = QUOTA_BYTES) {
-    /** A write refused: past the quota, or a key too long to name a file. */
+    /** A write refused: past the quota, a key too long to name a file, or the folder gone. */
     class Refused(message: String) : IOException(message)
-
-    /** Bytes in use, from disk on first need and after every [load]. */
-    private var used: Long? = null
 
     /** Every key and its value. */
     @Synchronized
     fun load(): Map<String, String> {
         val items = linkedMapOf<String, String>()
-        var bytes = 0L
-        for (file in keyFiles()) {
-            val key = keyOf(file.name) ?: continue
-            val value = file.readText()
-            items[key] = value
-            bytes += utf8(key) + file.length()
-        }
-        used = bytes
+        for ((key, file) in keyFiles()) items[key] = file.readText()
         return items
     }
 
@@ -44,12 +39,12 @@ class LocalStorageFiles(private val dir: File, private val quota: Long = QUOTA_B
     fun set(key: String, value: String) {
         val keyBytes = utf8(key)
         if (keyBytes > MAX_KEY_BYTES) throw Refused("localStorage keys are at most $MAX_KEY_BYTES bytes")
+        if (!dir.isDirectory) throw Refused("this view's data folder is gone")
         val file = File(dir, fileName(key))
         val bytes = value.toByteArray(Charsets.UTF_8)
-        val before = used()
+        val before = keyFiles().sumOf { (k, f) -> utf8(k) + f.length() }
         val next = before - (if (file.isFile) keyBytes + file.length() else 0L) + keyBytes + bytes.size
         if (next > quota && next > before) throw Refused("past this Mini App's $quota byte localStorage quota")
-        dir.mkdirs()
         // Written beside it, then renamed over it: a crash leaves the old value or the new, never half.
         val tmp = File(dir, ".${file.name.take(32)}.${System.nanoTime()}.tmp")
         try {
@@ -58,27 +53,22 @@ class LocalStorageFiles(private val dir: File, private val quota: Long = QUOTA_B
         } finally {
             tmp.delete()
         }
-        used = next
     }
 
     @Synchronized
     fun remove(key: String) {
         val file = File(dir, fileName(key))
-        if (!file.isFile) return
-        val freed = utf8(key) + file.length()
-        if (!file.delete()) throw IOException("could not remove a localStorage key")
-        used = used?.minus(freed)
+        if (file.isFile && !file.delete()) throw IOException("could not remove a localStorage key")
     }
 
     @Synchronized
     fun clear() {
-        for (file in keyFiles()) if (keyOf(file.name) != null && !file.delete()) throw IOException("could not clear localStorage")
-        used = 0
+        for ((_, file) in keyFiles()) if (!file.delete()) throw IOException("could not clear localStorage")
     }
 
-    private fun used(): Long = used ?: run { load(); used!! }
-
-    private fun keyFiles(): List<File> = dir.listFiles()?.filter { it.isFile && it.name.startsWith("k") }?.sortedBy { it.name }.orEmpty()
+    /** The key files in [dir], by key; other files (NSH's `storage.json`, temp files) left out. */
+    private fun keyFiles(): List<Pair<String, File>> =
+        dir.listFiles().orEmpty().filter { it.isFile }.mapNotNull { f -> keyOf(f.name)?.let { it to f } }.sortedBy { it.second.name }
 
     companion object {
         /** packages/contracts `STORAGE_QUOTA_BYTES`. */
@@ -136,9 +126,4 @@ class StorageCalls(private val files: LocalStorageFiles) {
     private fun request(data: Any?, name: String) = data as? Map<*, *> ?: throw IllegalArgumentException("$name takes an object")
 
     private fun Map<*, *>.str(key: String): String = this[key] as? String ?: throw IllegalArgumentException("missing $key")
-
-    companion object {
-        /** Every call this answers: what a Mini App view's router installs. */
-        val NAMES = listOf("morph0.storage.load", "morph0.storage.set", "morph0.storage.remove", "morph0.storage.clear")
-    }
 }

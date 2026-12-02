@@ -22,7 +22,7 @@ export async function startLocalStorage(scope: object, call: HostCall, quota: nu
   /** The longest key (in UTF-8 bytes) whose file name (`k` + base64url) fits in 255 bytes. */
   const MAX_KEY_BYTES = 190;
 
-  /** UTF-8 bytes of a string, as Kotlin writes it (a lone surrogate becomes U+FFFD: 3 bytes). */
+  /** UTF-8 bytes of a string. A lone surrogate counts 3 (U+FFFD); Kotlin stores it as `?`, so never less. */
   const utf8 = (text: string): number => {
     // ASCII is one byte a character: count only what's left once it's gone (fast for typical data).
     const rest = text.replace(/[\x00-\x7f]+/g, "");
@@ -158,6 +158,8 @@ export async function startLocalStorage(scope: object, call: HostCall, quota: nu
     },
     defineProperty: (t, prop, descriptor) => {
       if (typeof prop === "symbol") return Reflect.defineProperty(t, prop, descriptor);
+      // Only a value can be stored: a getter or setter is refused (a TypeError in strict code).
+      if (!("value" in descriptor)) return false;
       storage.setItem(prop, descriptor.value);
       return true;
     },

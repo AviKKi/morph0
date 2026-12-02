@@ -127,6 +127,10 @@ describe("localStorage: Web Storage semantics, synchronously", () => {
     expect(Object.keys(s).sort()).toEqual(["count", "saved"]);
     delete s.count;
     expect(localStorage.getItem("count")).toBe(null);
+    Object.defineProperty(s, "defined", { value: 7 });
+    expect(localStorage.getItem("defined")).toBe("7");
+    expect(() => Object.defineProperty(s, "getter", { get: () => "no" })).toThrow(TypeError);
+    expect(localStorage.getItem("getter")).toBe(null);
     // The methods win over a key of the same name.
     localStorage.setItem("getItem", "shadow?");
     expect(typeof s.getItem).toBe("function");

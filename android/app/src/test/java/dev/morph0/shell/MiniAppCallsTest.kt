@@ -18,8 +18,8 @@ class MiniAppCallsTest {
 
     private val root by lazy { tmp.newFolder("store") }
 
-    /** A Mini App view over `root/[dataDir]`, its calls answered at once (the I/O thread, inline). */
-    private fun view(dataDir: String) = FakeHostView().also { miniAppRouter(File(root, dataDir)) { it.run() }.installOn(it) }
+    /** A Mini App view over `root/[dataDir]` (made by runtime.open), its calls answered at once (the I/O thread, inline). */
+    private fun view(dataDir: String) = FakeHostView().also { File(root, dataDir).mkdirs(); miniAppRouter(File(root, dataDir)) { it.run() }.installOn(it) }
 
     private fun FakeHostView.ask(name: String, data: Any? = null): FakeReply {
         HostCallSchemas.assertValid(name, "request", data)

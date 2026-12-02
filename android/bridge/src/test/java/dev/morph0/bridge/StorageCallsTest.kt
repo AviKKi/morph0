@@ -9,6 +9,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 
 /**
  * A Mini App's localStorage on disk, through the `morph0.storage.*` calls as its view makes them. Every
@@ -42,7 +43,11 @@ class StorageCallsTest {
     private fun StorageCalls.removeKey(key: String) = call("morph0.storage.remove", mapOf("key" to key))
     private fun StorageCalls.clear() = call("morph0.storage.clear")
 
-    private fun open(path: String = "apps/budget/data", quota: Long = LocalStorageFiles.QUOTA_BYTES) = StorageCalls(LocalStorageFiles(dir(path), quota))
+    /** A view over [path], which the runtime creates when it opens the view. */
+    private fun open(path: String = "apps/budget/data", quota: Long = LocalStorageFiles.QUOTA_BYTES): StorageCalls {
+        dir(path).mkdirs()
+        return StorageCalls(LocalStorageFiles(dir(path), quota))
+    }
 
     @Test
     fun `a new folder loads empty`() {
@@ -152,6 +157,29 @@ class StorageCallsTest {
         assertThrows(LocalStorageFiles.Refused::class.java) { calls.set("chunk4", mb) }
         calls.set("chunk4", mb.substring(100))
         assertEquals(5, (open().load() as Map<*, *>).size)
+    }
+
+    @Test
+    fun `two views on one folder share one quota`() {
+        val a = open(quota = 100)
+        val b = open(quota = 100)
+        a.load()
+        b.load()
+        a.set("a", "x".repeat(60)) // 61
+        assertThrows(LocalStorageFiles.Refused::class.java) { b.set("b", "x".repeat(60)) } // 122
+        b.set("b", "x".repeat(38)) // 100
+    }
+
+    @Test
+    fun `a write after the folder is gone (Keep, Discard, delete) is refused and recreates nothing`() {
+        val draft = open("apps/budget/draft-data")
+        draft.set("a", "1")
+        dir("apps/budget/draft-data").deleteRecursively()
+        assertThrows(IOException::class.java) { draft.set("b", "2") }
+        draft.removeKey("a")
+        draft.clear()
+        assertFalse(dir("apps/budget/draft-data").exists())
+        assertEquals(emptyMap<String, String>(), StorageCalls(LocalStorageFiles(dir("apps/budget/draft-data"))).load())
     }
 
     @Test
