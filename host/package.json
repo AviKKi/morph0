@@ -9,6 +9,7 @@
     "@morph0/bridge": "workspace:*",
     "@morph0/builder": "workspace:*",
     "@morph0/contracts": "workspace:*",
+    "@morph0/conversations": "workspace:*",
     "@morph0/host-files": "workspace:*",
     "@morph0/runtime": "workspace:*",
     "@morph0/turn-runner": "workspace:*"

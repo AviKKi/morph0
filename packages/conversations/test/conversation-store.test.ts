@@ -1,0 +1,123 @@
+// Conversations over the Host's file storage: the ConversationStore contract, plus the on-disk layout
+// (one append-only JSONL log per Conversation and an index) and what a crash mid-write leaves behind.
+import { describe, expect, test } from "nsh/test";
+import { conversationStoreContract } from "@morph0/contracts/contract";
+import { FakeHostFiles } from "@morph0/contracts/fakes";
+import type { ConversationEntry, ModelChoice } from "@morph0/contracts";
+import { conversationPaths, createConversationStore } from "../index";
+
+const defaultChoice: ModelChoice = { model: "gpt-6.2-sol", effort: "medium" };
+
+conversationStoreContract("createConversationStore over HostFiles", () => {
+  const backing = FakeHostFiles.backing();
+  return { open: () => createConversationStore(new FakeHostFiles(backing), { defaultChoice }), defaultChoice };
+});
+
+const user = (text: string, at = 1764633600000): ConversationEntry => ({ type: "user", input: { text }, at });
+const reply = (text: string): ConversationEntry => ({
+  type: "message",
+  at: 1764633601000,
+  message: {
+    role: "assistant",
+    content: [
+      { type: "thinking", thinking: "", thinkingSignature: '{"id":"rs_1","encrypted_content":"gAAAAB…==","summary":[]}' },
+      { type: "text", text },
+    ],
+    stopReason: "stop",
+  },
+});
+
+function lines(text: string | null) {
+  return (text ?? "").split("\n").filter((l) => l !== "");
+}
+
+describe("on disk", () => {
+  test("each Conversation is one JSONL log, one line per entry, appended to and never rewritten", async () => {
+    const files = new FakeHostFiles();
+    const store = createConversationStore(files, { defaultChoice });
+    const { id } = await store.create();
+    const log = conversationPaths(id).log;
+    expect(log).toBe(`conversations/${id}.jsonl`);
+    await store.append(id, [user("Build me a budget tracker")]);
+    const first = await files.read(log);
+    await store.append(id, [reply("Done."), user("Add a chart")]);
+    const after = (await files.read(log))!;
+    expect(after.startsWith(first!)).toBe(true);
+    expect(lines(after).map((l) => JSON.parse(l))).toEqual([user("Build me a budget tracker"), reply("Done."), user("Add a chart")]);
+  });
+
+  test("the index holds each Conversation's title, updated time and linked Mini App", async () => {
+    const files = new FakeHostFiles();
+    const store = createConversationStore(files, { defaultChoice });
+    const a = await store.create({ app: "budget-tracker" });
+    await store.append(a.id, [user("Make the totals bold")]);
+    const b = await store.create();
+    await store.rename(b.id, "Scratch");
+    const index = JSON.parse((await files.read(conversationPaths(a.id).index))!) as { conversations: Record<string, unknown>[] };
+    const byId = Object.fromEntries(index.conversations.map((c) => [c.id, c]));
+    expect(byId[a.id]).toMatchObject({ title: "Make the totals bold", app: "budget-tracker", updatedAt: (await store.get(a.id)).updatedAt });
+    expect(byId[b.id]).toMatchObject({ title: "Scratch", app: null });
+    // b has no messages yet, so no log.
+    expect(await files.list("conversations")).toEqual([`${a.id}.jsonl`, "index.json"].sort());
+  });
+
+  test("delete removes the log and the index entry", async () => {
+    const files = new FakeHostFiles();
+    const store = createConversationStore(files, { defaultChoice });
+    const keep = await store.create();
+    const gone = await store.create();
+    await store.append(gone.id, [user("bye")]);
+    await store.delete(gone.id);
+    expect(await files.exists(conversationPaths(gone.id).log)).toBe(false);
+    expect((await createConversationStore(files, { defaultChoice }).list()).map((c) => c.id)).toEqual([keep.id]);
+  });
+
+  test("a torn last line (killed mid-append) is dropped, and the next append starts on a clean line", async () => {
+    const files = new FakeHostFiles();
+    const { id } = await createConversationStore(files, { defaultChoice }).create();
+    const store = createConversationStore(files, { defaultChoice });
+    await store.append(id, [user("one"), reply("first")]);
+    const log = conversationPaths(id).log;
+    // Android killed the Host halfway through writing the next line.
+    await files.append(log, JSON.stringify(user("two")).slice(0, 20));
+
+    const restarted = createConversationStore(files, { defaultChoice });
+    expect(await restarted.read(id)).toEqual([user("one"), reply("first")]);
+    await restarted.append(id, [user("two, again")]);
+    expect(await restarted.read(id)).toEqual([user("one"), reply("first"), user("two, again")]);
+    expect(await createConversationStore(files, { defaultChoice }).read(id)).toEqual([user("one"), reply("first"), user("two, again")]);
+  });
+
+  test("a whole last line that isn't JSON is torn too", async () => {
+    const files = new FakeHostFiles();
+    const store = createConversationStore(files, { defaultChoice });
+    const { id } = await store.create();
+    await store.append(id, [user("one")]);
+    await files.append(conversationPaths(id).log, '{"type":"user","inp\n');
+    expect(await createConversationStore(files, { defaultChoice }).read(id)).toEqual([user("one")]);
+  });
+
+  test("concurrent writes all land: appends, a rename and a new Conversation at once", async () => {
+    const files = new FakeHostFiles();
+    const store = createConversationStore(files, { defaultChoice });
+    const { id } = await store.create();
+    const [, , , other] = await Promise.all([
+      store.append(id, [user("one")]),
+      store.append(id, [reply("two")]),
+      store.rename(id, "Renamed"),
+      store.create({ app: "notes" }),
+    ]);
+    const restarted = createConversationStore(files, { defaultChoice });
+    expect(await restarted.read(id)).toEqual([user("one"), reply("two")]);
+    expect((await restarted.get(id)).title).toBe("Renamed");
+    expect((await restarted.get(other.id)).app).toBe("notes");
+  });
+
+  test("an id that isn't a Conversation never reaches the files", async () => {
+    const files = new FakeHostFiles();
+    const store = createConversationStore(files, { defaultChoice });
+    await expect(store.read("../apps/budget/app")).rejects.toThrow();
+    await expect(store.append("index", [user("x")])).rejects.toThrow();
+    expect(await files.list("conversations")).toEqual([]);
+  });
+});

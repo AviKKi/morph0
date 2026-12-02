@@ -5,11 +5,13 @@ import { appInfo, host } from "nsh";
 import { appPaths, createAppStore } from "@morph0/app-store";
 import { bridgePrelude } from "@morph0/bridge";
 import { createBuilder } from "@morph0/builder";
-import type { AppStore, HostCall, Runtime } from "@morph0/contracts";
+import type { AppStore, ConversationStore, HostCall, Runtime } from "@morph0/contracts";
+import { createConversationStore } from "@morph0/conversations";
 import { createHostFiles } from "@morph0/host-files";
 import { createRuntime } from "@morph0/runtime";
+import { DEFAULT_CHOICE } from "./ui/chat-state";
 
-export type Services = { apps: AppStore; runtime: Runtime };
+export type Services = { apps: AppStore; runtime: Runtime; conversations: ConversationStore };
 
 export function createServices(): Services {
   const call: HostCall = (name, data) => host.call(name, data ?? null);
@@ -29,5 +31,7 @@ export function createServices(): Services {
     // Before every Mini App's code: localStorage, loaded from the view's data (#28).
     prelude: bridgePrelude(),
   });
-  return { apps, runtime };
+  // Conversations (#24): a JSONL log each, plus an index, beside the Mini Apps.
+  const conversations = createConversationStore(files, { defaultChoice: DEFAULT_CHOICE });
+  return { apps, runtime, conversations };
 }
