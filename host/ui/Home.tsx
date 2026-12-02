@@ -6,11 +6,14 @@ import type { Services } from "../services";
 import { Launcher } from "./Launcher";
 import { PrimaryButton, QuietButton, SafeArea } from "./parts";
 
-export function Home(props: { services: Services; signedIn: () => boolean; onSignIn: () => void; onSettings: () => void; composer: JSX.Element }) {
+export function Home(props: { services: Services; signedIn: () => boolean; onSignIn: () => void; onSettings: () => void; composer: JSX.Element; leading?: JSX.Element }) {
   return (
     <SafeArea>
       <View class="flex-row items-center justify-between px-4 py-2">
-        <Text class="text-2xl font-semibold text-foreground">Morph0</Text>
+        <View class="flex-row items-center gap-1">
+          {props.leading}
+          <Text class="text-2xl font-semibold text-foreground">Morph0</Text>
+        </View>
         <QuietButton label="Settings" onPress={props.onSettings} />
       </View>
       <View class="flex-1 gap-2 px-4 pt-4">

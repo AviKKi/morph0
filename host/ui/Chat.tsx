@@ -14,9 +14,10 @@ const ICONS = {
   send: "M12 19V5M6 11l6-6 6 6",
   down: "M6 9l6 6 6-6",
   spark: "M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z",
+  history: "M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7v5l3 2",
 } as const;
 
-function Icon(props: { name: keyof typeof ICONS; size?: number; class?: string }) {
+export function Icon(props: { name: keyof typeof ICONS; size?: number; class?: string }) {
   const src = `data:image/svg+xml,${encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="${ICONS[props.name]}" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   )}`;
@@ -102,7 +103,9 @@ export function ChatCard(props: { chat: Chat; open: () => boolean; onClose: () =
           <Button accessibilityLabel="Back to home" onPress={props.onClose} class="h-11 w-11 items-center justify-center rounded-full active:bg-muted">
             <Icon name="down" />
           </Button>
-          <Text class="flex-1 text-center text-base font-semibold text-foreground">Chat</Text>
+          <Text testID="chat-title" class="flex-1 truncate text-center text-base font-semibold text-foreground">
+            {chat.title()}
+          </Text>
           <View class="w-11" />
         </View>
         <List

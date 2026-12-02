@@ -5,8 +5,9 @@ import type { Services } from "../services";
 import { cleanup, signal } from "nsh";
 import { createNavStack, NavPage, NavStack } from "nsh/base";
 import { AskBar, ChatCard } from "./Chat";
-import { createChat } from "./chat-state";
+import { createChats } from "./chat-state";
 import type { AgentDeps } from "./chat-state";
+import { ConversationDrawer, HistoryButton } from "./Conversations";
 import { Home } from "./Home";
 import { Settings } from "./Settings";
 import { SignIn } from "./SignIn";
@@ -44,9 +45,10 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
   const goHome = () => nav.setRoutes([{ name: "home" }]);
   const goSignIn = () => nav.setRoutes([{ name: "signIn" }]);
 
-  // One in-memory Conversation, kept while the Host runs (persistence comes with the conversations component).
-  const chat = createChat(props.agent);
+  // Conversations (#24): saved as they go; home's composer starts a new one, the drawer resumes one.
+  const chats = createChats({ ...props.agent, conversations: services.conversations });
   const chatOpen = signal(false);
+  const drawerOpen = signal(false);
 
   return (
     <NavStack state={nav} class="flex-1 bg-background">
@@ -68,25 +70,51 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
                   signedIn={() => session() === "signedIn"}
                   onSignIn={goSignIn}
                   onSettings={() => nav.push({ name: "settings" })}
+                  leading={<HistoryButton onPress={() => drawerOpen.set(true)} />}
                   composer={
                     <AskBar
                       onAsk={(text) => {
-                        chat.send(text);
+                        chats.start(text);
                         chatOpen.set(true);
                       }}
-                      busy={chat.busy}
-                      hasChat={() => chat.rows().length > 0}
+                      busy={() => false}
+                      hasChat={() => (chats.current()?.rows().length ?? 0) > 0}
                       onOpenChat={() => chatOpen.set(true)}
                     />
                   }
                 />
-                <ChatCard
-                  chat={chat}
-                  open={chatOpen}
-                  onClose={() => chatOpen.set(false)}
-                  onSignInAgain={() => {
-                    chatOpen.set(false);
-                    goSignIn();
+                {/* Keyed by the chat: another Conversation gets a card of its own. */}
+                <Each of={chats.current() ? [chats.current()!] : []}>
+                  {(chat) => (
+                    <ChatCard
+                      chat={chat()}
+                      open={chatOpen}
+                      onClose={() => chatOpen.set(false)}
+                      onSignInAgain={() => {
+                        chatOpen.set(false);
+                        goSignIn();
+                      }}
+                    />
+                  )}
+                </Each>
+                <ConversationDrawer
+                  conversations={services.conversations}
+                  open={drawerOpen}
+                  onClose={() => drawerOpen.set(false)}
+                  current={() => chats.current()?.id() ?? null}
+                  onOpen={async (id) => {
+                    drawerOpen.set(false);
+                    try {
+                      await chats.resume(id);
+                      chatOpen.set(true);
+                    } catch (e) {
+                      console.warn(`Couldn't open Conversation ${id}: ${e instanceof Error ? e.message : String(e)}`);
+                    }
+                  }}
+                  onRenamed={(id, title) => chats.renamed(id, title)}
+                  onDelete={(id) => {
+                    if (chats.current()?.id() === id) chatOpen.set(false);
+                    chats.forget(id);
                   }}
                 />
               </NavPage>

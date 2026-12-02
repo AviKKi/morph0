@@ -1,17 +1,35 @@
-// The chat (#23) headless: the Host UI with its real turn runner (Pi 1.7.0) over scripted Codex SSE
-// (test/chat-harness.tsx), driven from home's "Ask or build…".
+// The chat (#23) and its Conversations (#24) headless: the Host UI with its real turn runner (Pi 1.7.0)
+// over scripted Codex SSE and its real Conversation store over a fake Kotlin files.* (test/chat-harness.tsx),
+// driven from home's "Ask or build…" and the Conversations drawer.
 import { describe, expect, open, test } from "nsh/test";
-import type { App } from "nsh/test";
-import { codexReplies } from "@morph0/contracts/fakes";
+import type { App, OpenOptions } from "nsh/test";
+import { codexReplies, createFakeHost, FakeHostFiles } from "@morph0/contracts/fakes";
 import type { ScriptedReply } from "@morph0/contracts/fakes";
+import type { Json } from "@morph0/contracts";
 import { formatReset } from "./ui/chat-state";
 
 const HARNESS = "./test/chat-harness.tsx";
 
 type Params = { replies?: ScriptedReply[]; signedIn?: boolean; stallTimeoutMs?: number; failNextRefresh?: "permanent" | "transient" };
 
-async function harness(params: Params) {
-  const app = await open(HARNESS, { host: { params, handlers: {} } });
+/** Kotlin's files.* over in-memory storage, every call checked against the host.call schemas. */
+function kotlinFiles(backing: Map<string, string>) {
+  const files = new FakeHostFiles(backing);
+  const fake = createFakeHost({
+    "files.read": ({ path }) => files.read(path),
+    "files.write": ({ path, content }) => files.write(path, content),
+    "files.append": ({ path, content }) => files.append(path, content),
+    "files.list": ({ path }) => files.list(path),
+    "files.exists": ({ path }) => files.exists(path),
+    "files.remove": ({ path }) => files.remove(path),
+  });
+  const names = ["files.read", "files.write", "files.append", "files.list", "files.exists", "files.remove"];
+  return Object.fromEntries(names.map((name) => [name, (data: Json) => fake.call(name, data)]));
+}
+
+/** The Host UI on home. Opening it again over the same `files` is a restart. */
+async function harness(params: Params, files: Map<string, string> = FakeHostFiles.backing(), options: Partial<OpenOptions> = {}) {
+  const app = await open(HARNESS, { ...options, host: { params, handlers: kotlinFiles(files) } });
   await app.waitFor("id:composer");
   return app;
 }
@@ -102,7 +120,7 @@ describe("the chat card", () => {
     const app = await harness({ replies: [codexReplies.text("Hello there.")] });
     await ask(app, "Hi");
     await app.waitFor("text:Hello there.", { timeout: 10_000 });
-    await app.drag("text:Chat", { x: 0, y: 700 });
+    await app.drag("id:chat-title", { x: 0, y: 700 });
     await app.waitFor("text:Hello there.", { state: "gone" });
     expect(app.shows("id:composer")).toBe(true);
   });
@@ -154,7 +172,8 @@ describe("when a turn fails", () => {
     await app.press("text:Retry");
     await app.waitFor("text:Full answer.", { timeout: 10_000 });
     expect(app.shows("text:/No reply from ChatGPT/")).toBe(false);
-    expect(app.count("text:Hello")).toBe(1);
+    // Once in its bubble, once as the card's title: the message wasn't repeated.
+    expect(app.count("text:Hello")).toBe(2);
   });
 
   test("a message left unanswered (stalled, then something else asked) still reaches the model next turn", async () => {
@@ -168,5 +187,124 @@ describe("when a turn fails", () => {
     expect(lastBody).toContain("First question");
     expect(lastBody).toContain("Second question");
     expect(app.shows("text:Retry")).toBe(false);
+  });
+});
+
+describe("Conversations", () => {
+  test("survive a restart: the drawer lists them, one opens with every message, and continuing it sends the reasoning back", async () => {
+    const files = FakeHostFiles.backing();
+    const first = await harness({ replies: [codexReplies.reasoning("Think it over.", "Answer one.")] }, files);
+    await ask(first, "First question");
+    await first.waitFor("text:Answer one.", { timeout: 10_000 });
+    await first.waitFor("label:Stop", { state: "gone", timeout: 10_000 });
+
+    // A restart: a new Host over the same files.
+    const app = await harness({ replies: [codexReplies.text("Answer two.", { id: "2" })] }, files);
+    expect(app.shows("text:Answer one.")).toBe(false);
+    await app.press("id:history");
+    await app.press("text:First question");
+    await app.waitFor("text:Answer one.");
+    expect(app.shows("text:First question")).toBe(true);
+    await app.type("id:chat-input", "Second question");
+    await app.press("id:chat-send");
+    await app.waitFor("text:Answer two.", { timeout: 10_000 });
+    const { lastBody } = await stats(app);
+    expect(lastBody).toContain("First question");
+    expect(lastBody).toContain("Answer one.");
+    // The first reply's encrypted reasoning item goes back verbatim.
+    expect(lastBody).toContain("enc-1");
+    expect(lastBody).toContain("Second question");
+  });
+
+  test("a message from home starts a new Conversation, titled by its first message; the drawer lists them newest first", async () => {
+    const app = await harness({ replies: [codexReplies.text("One.", { id: "1" }), codexReplies.text("Two.", { id: "2" })] });
+    await ask(app, "  Plan a  trip   to Lisbon ");
+    await app.waitFor("text:One.", { timeout: 10_000 });
+    await app.waitFor("id:chat-title");
+    await app.waitUntil(() => app.texts().includes("Plan a trip to Lisbon"));
+    await app.back();
+    await ask(app, "Budget for groceries");
+    await app.waitFor("text:Two.", { timeout: 10_000 });
+    // A new Conversation: the first one's messages aren't in it.
+    expect(app.shows("text:One.")).toBe(false);
+    await app.back();
+    await app.press("id:history");
+    await app.waitFor("text:Plan a trip to Lisbon");
+    const titles = app.texts().filter((t) => t === "Budget for groceries" || t === "Plan a trip to Lisbon");
+    expect(titles).toEqual(["Budget for groceries", "Plan a trip to Lisbon"]);
+    // Opening the older one resumes it.
+    await app.press("text:Plan a trip to Lisbon");
+    await app.waitFor("text:One.");
+    expect(app.shows("text:Two.")).toBe(false);
+  });
+
+  test("a Conversation still answering opens from the drawer as it is, its reply still streaming", async () => {
+    const app = await harness({ replies: [slow(150), codexReplies.text("Other.", { id: "2" })] });
+    await ask(app, "Long story");
+    await app.waitUntil(() => joined(app).includes("word5"), { timeout: 10_000 });
+    await app.back();
+    await ask(app, "Something else");
+    await app.waitFor("text:Other.", { timeout: 10_000 });
+    await app.back();
+    await app.press("id:history");
+    await app.press("text:Long story");
+    await app.waitUntil(() => joined(app).includes("word149"), { timeout: 10_000 });
+    await app.waitFor("label:Stop", { state: "gone", timeout: 10_000 });
+    expect(app.count("text:Long story")).toBe(2);
+  });
+
+  test("a long press renames a Conversation, and the name sticks across a restart", async () => {
+    const files = FakeHostFiles.backing();
+    const shown: { title?: string | null; presentation?: string }[] = [];
+    const modules = {
+      "nsh/base": {
+        "AlertDialog.show": (options: { title?: string | null; presentation?: string; input?: unknown }) => {
+          shown.push({ title: options.title, presentation: options.presentation });
+          if (options.presentation === "actionSheet") return { action: "rename", value: null };
+          return { action: "rename", value: "  Lisbon   trip " };
+        },
+      },
+    };
+    const app = await harness({ replies: [codexReplies.text("Sure.")] }, files, { modules });
+    await ask(app, "Plan a trip to Lisbon");
+    await app.waitFor("text:Sure.", { timeout: 10_000 });
+    await app.back();
+    await app.press("id:history");
+    await app.longPress("text:Plan a trip to Lisbon");
+    await app.waitFor("text:Lisbon trip");
+    expect(shown).toEqual([
+      { title: "Plan a trip to Lisbon", presentation: "actionSheet" },
+      { title: "Rename Conversation", presentation: undefined },
+    ]);
+    // The open chat takes the new title too.
+    await app.press("text:Lisbon trip");
+    await app.waitFor("text:Sure.");
+    expect(app.texts().filter((t) => t === "Lisbon trip" || t === "Plan a trip to Lisbon")).toEqual(["Lisbon trip", "Plan a trip to Lisbon"]);
+
+    const restarted = await harness({}, files);
+    await restarted.press("id:history");
+    await restarted.waitFor("text:Lisbon trip");
+    expect(restarted.shows("text:Plan a trip to Lisbon")).toBe(false);
+  });
+
+  test("a long press deletes a Conversation after asking; Cancel keeps it", async () => {
+    const files = FakeHostFiles.backing();
+    const app = await harness({ replies: [codexReplies.text("Sure.")] }, files);
+    await ask(app, "Delete me later");
+    await app.waitFor("text:Sure.", { timeout: 10_000 });
+    await app.press("id:history");
+    let answer = "Cancel";
+    app.onDialog((dialog) => (dialog.sheet ? "Delete" : answer));
+    await app.longPress("text:Delete me later");
+    expect(app.dialogs().map((d) => d.title)).toEqual(["Delete me later", "Delete “Delete me later”?"]);
+    expect(app.shows("text:Delete me later")).toBe(true);
+    answer = "Delete";
+    await app.longPress("text:Delete me later");
+    await app.waitFor("text:/No Conversations yet/");
+
+    const restarted = await harness({}, files);
+    await restarted.press("id:history");
+    await restarted.waitFor("text:/No Conversations yet/");
+    expect([...files.keys()].filter((path) => path.endsWith(".jsonl"))).toEqual([]);
   });
 });

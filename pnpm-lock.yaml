@@ -25,6 +25,9 @@ importers:
       '@morph0/contracts':
         specifier: workspace:*
         version: link:../packages/contracts
+      '@morph0/conversations':
+        specifier: workspace:*
+        version: link:../packages/conversations
       '@morph0/host-files':
         specifier: workspace:*
         version: link:../packages/host-files
@@ -60,6 +63,12 @@ importers:
         version: link:../contracts
 
   packages/contracts: {}
+
+  packages/conversations:
+    dependencies:
+      '@morph0/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/host-files:
     dependencies:

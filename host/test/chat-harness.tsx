@@ -1,11 +1,15 @@
 // The Host UI with its real turn runner over the scripted Codex backend and a FakeProviderAuth, for
 // Chat.test.tsx. The test sets the backend's replies in host.params, approves device codes with
 // host.send("test.approve"), and reads what happened with host.send("test.stats") then app.storage().
+// Conversations are the real store over files.* host.calls, so the test's files outlive a restart.
 import { FakeAppStore, FakeProviderAuth, FakeRuntime, scriptedCodex } from "@morph0/contracts/fakes";
 import type { ScriptedReply } from "@morph0/contracts/fakes";
+import { createConversationStore } from "@morph0/conversations";
+import { createHostFiles } from "@morph0/host-files";
 import { createTurnRunner, userMessage } from "@morph0/turn-runner";
 import { host, mount, Storage } from "nsh";
 import { chatStats } from "../ui/Chat";
+import { DEFAULT_CHOICE } from "../ui/chat-state";
 import { HostUI } from "../ui/HostUI";
 
 type Params = { replies?: ScriptedReply[]; signedIn?: boolean; stallTimeoutMs?: number; failNextRefresh?: "permanent" | "transient" };
@@ -15,7 +19,8 @@ const codex = scriptedCodex(params.replies ?? []);
 const auth = new FakeProviderAuth();
 // No Mini Apps: the launcher is empty, the chat is what's under test.
 const apps = new FakeAppStore();
-const services = { apps, runtime: new FakeRuntime(apps) };
+const files = createHostFiles((name, data) => host.call(name, data ?? null));
+const services = { apps, runtime: new FakeRuntime(apps), conversations: createConversationStore(files, { defaultChoice: DEFAULT_CHOICE }) };
 const runner = createTurnRunner({ auth, fetch: codex.fetch, stallTimeoutMs: params.stallTimeoutMs ?? 400 });
 
 host.on("test.approve", () => auth.approve());

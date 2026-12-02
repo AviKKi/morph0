@@ -1,8 +1,11 @@
-// One in-memory Conversation in the Host UI (#23): the rows the chat shows and the turn in flight. The turn
+// One Conversation in the Host UI (#23, #24): the rows the chat shows and the turn in flight. The turn
 // runner's events go into each reply row's own signals, so the list keeps its rows and a streaming reply
-// updates its text in place. Persistence is the conversations component's (a later ticket).
-import { DEFAULT_EFFORT } from "@morph0/contracts";
-import type { Json, ModelChoice, TurnError, TurnEvent, TurnOutcome, TurnRunner, UserInput } from "@morph0/contracts";
+// updates its text in place. Every user message and every turn's messages go to the ConversationStore as
+// they happen, so a Conversation reopened after a restart (`openChat`) shows them and sends them back.
+import { DEFAULT_EFFORT, UNTITLED } from "@morph0/contracts";
+import type {
+  ConversationEntry, ConversationMeta, ConversationStore, Json, ModelChoice, TurnError, TurnEvent, TurnOutcome, TurnRunner, UserInput,
+} from "@morph0/contracts";
 import { signal } from "nsh";
 import type { Signal } from "nsh";
 
@@ -47,6 +50,10 @@ export type ReplyRow = {
 export type ChatRow = UserRow | ReplyRow;
 
 export type Chat = {
+  /** The Conversation's id; null until the first message creates it. */
+  id: () => string | null;
+  /** The Conversation's title ("New conversation" until its first message). */
+  title: () => string;
   rows: () => readonly ChatRow[];
   /** A turn is in flight. */
   busy: () => boolean;
@@ -56,26 +63,80 @@ export type Chat = {
   stop(): void;
   /** Runs the last failed turn again (stalled, network, server errors). */
   retry(): void;
+  /** Resolves once everything sent so far is written to the ConversationStore. */
+  saved(): Promise<void>;
+  /** Shows a new title (the Conversation was renamed). */
+  retitle(title: string): void;
 };
 
 /** The Agent's side of a chat: the turn runner, and what a user's message is in a Conversation's history. */
-export type AgentDeps = { runner: TurnRunner; userMessage: (input: UserInput) => Json };
+export type AgentDeps = { runner: TurnRunner; userMessage: (input: UserInput, at?: number) => Json };
 
-export function createChat(agent: AgentDeps): Chat {
-  const rows = signal<readonly ChatRow[]>([]);
+/** What a chat needs: the Agent, and where its Conversation is kept. */
+export type ChatDeps = AgentDeps & { conversations: ConversationStore };
+
+/** Row ids are unique across chats, so a list that shows another chat never mistakes one row for another. */
+let nextRow = 0;
+const rowId = (prefix: string) => `${prefix}${nextRow++}`;
+
+/** A Conversation saved earlier, opened again: its rows as they ended, ready for the next message. */
+export async function openChat(deps: ChatDeps, id: string): Promise<Chat> {
+  const [meta, entries] = await Promise.all([deps.conversations.get(id), deps.conversations.read(id)]);
+  return createChat(deps, { meta, entries });
+}
+
+/** A new Conversation (created in the store with its first message), or `restored` one. */
+export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; entries: readonly ConversationEntry[] }): Chat {
+  const { conversations } = deps;
+  const rows = signal<readonly ChatRow[]>(restored ? rowsOf(restored.entries) : []);
   const busy = signal(false);
-  /** What the next turn sends back: the user's messages and each turn's messages, verbatim. */
-  const history: Json[] = [];
-  let next = 0;
+  const id = signal<string | null>(restored?.meta.id ?? null);
+  const title = signal(restored?.meta.title ?? UNTITLED);
+  let choice: ModelChoice = restored?.meta.choice ?? DEFAULT_CHOICE;
+  /** The Conversation's log as it is in the store: what the next turn sends back, verbatim. */
+  const entries: ConversationEntry[] = restored ? [...restored.entries] : [];
   let inFlight: AbortController | null = null;
-  /** The last turn's input while that turn failed: Retry runs it again; a new message keeps it in history. */
+  /** The last turn's input while that turn failed, and whether Retry may run it again. */
   let unanswered: { input: UserInput; retryable: boolean } | null = null;
 
-  function newReply(): ReplyRow {
-    return { kind: "reply", id: `r${next++}`, phase: signal<ReplyPhase>("waiting"), thinking: signal(""), text: signal(""), ending: signal<ReplyEnding | null>(null) };
+  /** Writes run in order, after the Conversation exists; a failed write never stops the chat. */
+  let writes: Promise<void> = Promise.resolve();
+  let created: Promise<string | null> | null = restored ? Promise.resolve(restored.meta.id) : null;
+  function ensureCreated(): Promise<string | null> {
+    created ??= conversations.create().then(
+      (meta) => {
+        id.set(meta.id);
+        choice = meta.choice;
+        return meta.id;
+      },
+      (error) => {
+        console.warn(`Couldn't save the Conversation: ${messageOf(error)}`);
+        return null;
+      },
+    );
+    return created;
+  }
+  function save(added: ConversationEntry[]) {
+    entries.push(...added);
+    writes = writes.then(async () => {
+      const at = await ensureCreated();
+      if (at === null) return;
+      try {
+        await conversations.append(at, added);
+        if (title() === UNTITLED) title.set((await conversations.get(at)).title);
+      } catch (error) {
+        console.warn(`Couldn't save to Conversation ${at}: ${messageOf(error)}`);
+      }
+    });
   }
 
-  async function run(input: UserInput) {
+  function newReply(): ReplyRow {
+    return { kind: "reply", id: rowId("r"), phase: signal<ReplyPhase>("waiting"), thinking: signal(""), text: signal(""), ending: signal<ReplyEnding | null>(null) };
+  }
+
+  /** Runs a turn for the user's message at `entries[at]`, sending back everything before it. */
+  async function run(at: number) {
+    const input = (entries[at] as Extract<ConversationEntry, { type: "user" }>).input;
     const reply = newReply();
     rows.update((r) => [...r, reply]);
     busy.set(true);
@@ -96,13 +157,16 @@ export function createChat(agent: AgentDeps): Chat {
     };
     let outcome: TurnOutcome;
     try {
-      outcome = await agent.runner.run({ messages: [...history], input, choice: DEFAULT_CHOICE, systemPrompt: SYSTEM_PROMPT, tools: [], signal: controller.signal }, onEvent);
+      // A new Conversation takes its choice from the store (the last one made) before its first turn.
+      await ensureCreated();
+      const messages = entries.slice(0, at).map((e) => historyOf(e, deps));
+      outcome = await deps.runner.run({ messages, input, choice, systemPrompt: SYSTEM_PROMPT, tools: [], signal: controller.signal }, onEvent);
     } catch (error) {
       // TurnRunner.run never rejects; this keeps the chat usable if one ever did.
-      outcome = { status: "failed", messages: [], error: { kind: "provider", message: error instanceof Error ? error.message : String(error), retryable: true }, usage: null };
+      outcome = { status: "failed", messages: [], error: { kind: "provider", message: messageOf(error), retryable: true }, usage: null };
     }
-    // A failed turn's messages are dropped (Retry asks again); its user message waits in `unanswered`.
-    if (outcome.status !== "failed") history.push(agent.userMessage(input), ...outcome.messages);
+    // A failed turn's messages are dropped (Retry asks again); its user message stays in the Conversation.
+    if (outcome.status !== "failed") save(outcome.messages.map((message): ConversationEntry => ({ type: "message", message, at: Date.now() })));
     else unanswered = { input, retryable: outcome.error !== null && retryableError(outcome.error) };
     reply.ending.set(endingOf(outcome));
     reply.phase.set("done");
@@ -111,30 +175,75 @@ export function createChat(agent: AgentDeps): Chat {
   }
 
   return {
+    id,
+    title,
     rows,
     busy,
     send(text) {
       const trimmed = text.trim();
       if (trimmed === "" || busy()) return;
-      rows.update((r) => [...r, { kind: "user", id: `u${next++}`, text: trimmed }]);
+      rows.update((r) => [...r, { kind: "user", id: rowId("u"), text: trimmed }]);
       // Asked something else instead of Retry: the unanswered message stays part of the Conversation.
-      if (unanswered) history.push(agent.userMessage(unanswered.input));
       unanswered = null;
-      void run({ text: trimmed });
+      save([{ type: "user", input: { text: trimmed }, at: Date.now() }]);
+      void run(entries.length - 1);
     },
     stop() {
       inFlight?.abort();
     },
     retry() {
       if (!unanswered?.retryable || busy()) return;
-      const { input } = unanswered;
       unanswered = null;
       // The failed reply goes; the user's message stays and is answered again.
       const last = rows()[rows().length - 1];
       if (last?.kind === "reply") rows.update((r) => r.slice(0, -1));
-      void run(input);
+      void run(entries.length - 1);
     },
+    saved: () => writes,
+    retitle: (next) => title.set(next),
   };
+}
+
+/** A log entry as the model is sent it: the user's message as the runner makes it, turn messages verbatim. */
+function historyOf(entry: ConversationEntry, agent: AgentDeps): Json {
+  return entry.type === "user" ? agent.userMessage(entry.input, entry.at) : entry.message;
+}
+
+/** A saved Conversation's rows: each user message, and one finished reply for the messages its turn added. */
+function rowsOf(entries: readonly ConversationEntry[]): ChatRow[] {
+  const rows: ChatRow[] = [];
+  let reply: { text: string[]; stopped: boolean } | null = null;
+  const flush = () => {
+    if (!reply) return;
+    rows.push({
+      kind: "reply",
+      id: rowId("r"),
+      phase: signal<ReplyPhase>("done"),
+      thinking: signal(""),
+      text: signal(reply.text.join("\n\n")),
+      ending: signal<ReplyEnding | null>(reply.stopped ? { kind: "stopped" } : null),
+    });
+    reply = null;
+  };
+  for (const entry of entries) {
+    if (entry.type === "user") {
+      flush();
+      rows.push({ kind: "user", id: rowId("u"), text: entry.input.text });
+      continue;
+    }
+    reply ??= { text: [], stopped: false };
+    const message = entry.message as { role?: string; content?: { type?: string; text?: string }[]; stopReason?: string } | null;
+    if (message?.role !== "assistant") continue;
+    const text = (message.content ?? []).flatMap((c) => (c.type === "text" && typeof c.text === "string" && c.text !== "" ? [c.text] : [])).join("");
+    if (text !== "") reply.text.push(text);
+    reply.stopped = message.stopReason === "aborted";
+  }
+  flush();
+  return rows;
+}
+
+function messageOf(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function retryableError(error: TurnError) {
@@ -164,4 +273,58 @@ export function formatReset(resetsAt: number | null, now: number = Date.now()): 
   const time = at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const sameDay = new Date(now).toDateString() === at.toDateString();
   return sameDay ? `resets at ${time}` : `resets ${at.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}, ${time}`;
+}
+
+/**
+ * The chat card's Conversation, and every chat made or opened this run. A message from home starts a new
+ * Conversation; one opened from the drawer resumes, as its chat from earlier in this run when there is one
+ * (its turn may still be running and its last writes still queued), else read back from the store.
+ */
+export type Chats = {
+  current: () => Chat | null;
+  start(text: string): Chat;
+  /** Opens a Conversation; when another open was asked for meanwhile, that one stays current. */
+  resume(id: string): Promise<Chat>;
+  /** A Conversation was renamed: its chat shows the new title. */
+  renamed(id: string, title: string): void;
+  /** Stops and drops the chat of a Conversation about to be deleted. */
+  forget(id: string): void;
+};
+
+export function createChats(deps: ChatDeps): Chats {
+  const current = signal<Chat | null>(null);
+  let chats: Chat[] = [];
+  let latest = 0;
+  const of = (id: string) => chats.find((c) => c.id() === id);
+  return {
+    current,
+    start(text) {
+      latest++;
+      const chat = createChat(deps);
+      chat.send(text);
+      chats.push(chat);
+      current.set(chat);
+      return chat;
+    },
+    async resume(id) {
+      const request = ++latest;
+      let chat = of(id);
+      if (!chat) {
+        const opened = await openChat(deps, id);
+        // Another open of the same Conversation may have finished first.
+        chat = of(id) ?? opened;
+        if (chat === opened) chats.push(opened);
+      }
+      if (request === latest) current.set(chat);
+      return chat;
+    },
+    renamed(id, title) {
+      of(id)?.retitle(title);
+    },
+    forget(id) {
+      for (const chat of chats) if (chat.id() === id) chat.stop();
+      chats = chats.filter((c) => c.id() !== id);
+      if (current()?.id() === id) current.set(null);
+    },
+  };
 }
