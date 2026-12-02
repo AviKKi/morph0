@@ -1,7 +1,7 @@
 // The Host UI's screens and how they connect: sign-in (first run, and whenever chat needs it), home
 // (the launcher, which opens signed out too), and settings (sign out).
 import type { AuthState, ProviderAuth } from "@morph0/contracts";
-import { signal } from "nsh";
+import { cleanup, signal } from "nsh";
 import { createNavStack, NavPage, NavStack } from "nsh/base";
 import { Home } from "./Home";
 import { Settings } from "./Settings";
@@ -24,7 +24,7 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell }) {
   const nav = createNavStack<Route>([{ name: "loading" }]);
 
   shell.ping().then((name) => shellName.set(name), () => shellName.set("unreachable"));
-  auth.subscribe((state) => session.set(state));
+  cleanup(auth.subscribe((state) => session.set(state)));
   auth.state().then(
     (state) => {
       session.set(state);

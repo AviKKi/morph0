@@ -26,7 +26,7 @@ const REDIRECT_URI = `${AUTH}/deviceauth/callback`;
 const VERIFICATION_URI = `${AUTH}/codex/device`;
 
 /** The client's own limit on one device code, whatever the server says. */
-export const CODE_TIMEOUT_MS = 15 * 60 * 1000;
+const CODE_TIMEOUT_MS = 15 * 60 * 1000;
 /** `slow_down` adds this to the poll interval (RFC 8628 §3.5). */
 const SLOW_DOWN_MS = 5000;
 const PERMANENT_CODES = ["invalid_grant", "refresh_token_expired", "refresh_token_reused", "refresh_token_invalidated"];
@@ -72,24 +72,15 @@ export function createCodexAuth(options: CodexAuthOptions): ProviderAuth {
   async function doRefresh() {
     const current = await tokens();
     if (!current) throw new AuthError("Not signed in", true);
-    let response: Response;
-    try {
-      response = await fetch(TOKEN_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: form({ grant_type: "refresh_token", client_id: CLIENT_ID, refresh_token: current.refresh }),
-      });
-    } catch {
-      throw new AuthError("refresh failed: network error", false);
-    }
-    const json = parseJson(await response.text().catch(() => ""));
-    if (!response.ok) {
-      const code = errorCode(json);
-      const permanent = response.status === 401 || (code !== null && PERMANENT_CODES.includes(code));
+    const answer = await post(fetch, TOKEN_URL, { grant_type: "refresh_token", client_id: CLIENT_ID, refresh_token: current.refresh });
+    if (!answer) throw new AuthError("refresh failed: network error", false);
+    if (!answer.ok) {
+      const code = errorCode(answer.json);
+      const permanent = answer.status === 401 || (code !== null && PERMANENT_CODES.includes(code));
       if (permanent) await forget(); // "Sign in again": the stale tokens are useless
-      throw new AuthError(`refresh failed: HTTP ${response.status}${code ? ` ${code}` : ""}`, permanent);
+      throw new AuthError(failure("refresh failed", answer), permanent);
     }
-    const next = tokensFrom(json, now(), current);
+    const next = tokensFrom(answer.json, now(), current);
     if (!next) throw new AuthError("refresh failed: malformed token response", false);
     await persist(next);
   }
@@ -99,20 +90,10 @@ export function createCodexAuth(options: CodexAuthOptions): ProviderAuth {
     for (;;) {
       if (now() + interval > deadline) throw codeExpired();
       await sleep(interval, signal);
-      let response: Response;
-      try {
-        response = await fetch(DEVICE_TOKEN_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ device_auth_id: device.id, user_code: device.userCode }),
-          signal,
-        });
-      } catch (error) {
-        signal?.throwIfAborted();
-        continue; // a network blip mid-wait: keep polling until the deadline
-      }
-      const json = parseJson(await response.text().catch(() => ""));
-      if (response.ok && isObject(json) && typeof json.authorization_code === "string" && typeof json.code_verifier === "string") {
+      const answer = await post(fetch, DEVICE_TOKEN_URL, { device_auth_id: device.id, user_code: device.userCode }, signal);
+      if (!answer) continue; // a network blip mid-wait: keep polling until the deadline
+      const { json } = answer;
+      if (answer.ok && isObject(json) && typeof json.authorization_code === "string" && typeof json.code_verifier === "string") {
         return { code: json.authorization_code, verifier: json.code_verifier };
       }
       const code = errorCode(json);
@@ -122,9 +103,9 @@ export function createCodexAuth(options: CodexAuthOptions): ProviderAuth {
         interval += SLOW_DOWN_MS;
         continue;
       }
-      if (response.status === 403 || response.status === 404 || code === "deviceauth_authorization_pending" || code === "authorization_pending") continue;
-      if (response.status >= 500) continue;
-      throw new AuthError(`sign-in failed: HTTP ${response.status}${code ? ` ${code}` : ""}`, false);
+      if (answer.status === 403 || answer.status === 404 || code === "deviceauth_authorization_pending" || code === "authorization_pending") continue;
+      if (answer.status >= 500) continue;
+      throw new AuthError(failure("sign-in failed", answer), false);
     }
   }
 
@@ -148,21 +129,15 @@ export function createCodexAuth(options: CodexAuthOptions): ProviderAuth {
       const deadline = device.expiresAt !== null && device.expiresAt > now() ? Math.min(device.expiresAt, limit) : limit;
       onCode({ userCode: device.userCode, verificationUri: VERIFICATION_URI, expiresAt: deadline } satisfies DeviceCode);
       const grant = await poll(device, deadline, signal);
-      let response: Response;
-      try {
-        response = await fetch(TOKEN_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: form({ grant_type: "authorization_code", client_id: CLIENT_ID, code: grant.code, code_verifier: grant.verifier, redirect_uri: REDIRECT_URI }),
-          signal,
-        });
-      } catch (error) {
-        signal?.throwIfAborted();
-        throw new AuthError("sign-in failed: network error", false);
-      }
-      const json = parseJson(await response.text().catch(() => ""));
-      const next = response.ok ? tokensFrom(json, now(), null) : null;
-      if (!next) throw new AuthError(`sign-in failed: HTTP ${response.status}${errorCode(json) ? ` ${errorCode(json)}` : ""}`, false);
+      const answer = await post(
+        fetch,
+        TOKEN_URL,
+        { grant_type: "authorization_code", client_id: CLIENT_ID, code: grant.code, code_verifier: grant.verifier, redirect_uri: REDIRECT_URI },
+        signal,
+      );
+      if (!answer) throw new AuthError("sign-in failed: network error", false);
+      const next = answer.ok ? tokensFrom(answer.json, now(), null) : null;
+      if (!next) throw new AuthError(failure("sign-in failed", answer), false);
       signal?.throwIfAborted();
       await persist(next);
       emit("signedIn");
@@ -197,21 +172,11 @@ export function createCodexAuth(options: CodexAuthOptions): ProviderAuth {
 type Device = { id: string; userCode: string; intervalMs: number; /** ms since epoch, from `expires_at` */ expiresAt: number | null };
 
 async function requestCode(fetch: typeof globalThis.fetch, signal?: AbortSignal): Promise<Device> {
-  let response: Response;
-  try {
-    response = await fetch(USER_CODE_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ client_id: CLIENT_ID }),
-      signal,
-    });
-  } catch (error) {
-    signal?.throwIfAborted();
-    throw new AuthError("couldn't get a sign-in code: network error", false);
-  }
-  const json = parseJson(await response.text().catch(() => ""));
-  if (!response.ok || !isObject(json) || typeof json.device_auth_id !== "string" || typeof json.user_code !== "string") {
-    throw new AuthError(`couldn't get a sign-in code: HTTP ${response.status}${errorCode(json) ? ` ${errorCode(json)}` : ""}`, false);
+  const answer = await post(fetch, USER_CODE_URL, { client_id: CLIENT_ID }, signal);
+  if (!answer) throw new AuthError("couldn't get a sign-in code: network error", false);
+  const { json } = answer;
+  if (!answer.ok || !isObject(json) || typeof json.device_auth_id !== "string" || typeof json.user_code !== "string") {
+    throw new AuthError(failure("couldn't get a sign-in code", answer), false);
   }
   const interval = Number(json.interval);
   return {
@@ -232,6 +197,35 @@ function timeOf(value: unknown): number | null {
     return Number.isNaN(parsed) ? null : parsed;
   }
   return null;
+}
+
+type Answer = { ok: boolean; status: number; json: unknown };
+
+/**
+ * POSTs to auth.openai.com: a form to the token endpoint, JSON to the deviceauth ones. Null when the
+ * request never got an answer (offline); rethrows the abort reason when `signal` aborted.
+ */
+async function post(fetch: typeof globalThis.fetch, url: string, fields: Record<string, string>, signal?: AbortSignal): Promise<Answer | null> {
+  const isForm = url === TOKEN_URL;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": isForm ? "application/x-www-form-urlencoded" : "application/json" },
+      body: isForm ? form(fields) : JSON.stringify(fields),
+      signal,
+    });
+  } catch {
+    signal?.throwIfAborted();
+    return null;
+  }
+  return { ok: response.ok, status: response.status, json: parseJson(await response.text().catch(() => "")) };
+}
+
+/** "<what>: HTTP <status> <error code>": never the body, which may carry tokens. */
+function failure(what: string, answer: Answer) {
+  const code = errorCode(answer.json);
+  return `${what}: HTTP ${answer.status}${code ? ` ${code}` : ""}`;
 }
 
 function codeExpired() {

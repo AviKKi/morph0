@@ -2,7 +2,7 @@
 // wait for the approval. Shown on first run and whenever the user asks to sign in.
 import { AuthError } from "@morph0/contracts";
 import type { DeviceCode, ProviderAuth } from "@morph0/contracts";
-import { Clipboard, signal, Text, View } from "nsh";
+import { cleanup, Clipboard, signal, Text, View } from "nsh";
 import type { Shell } from "./HostUI";
 import { PrimaryButton, QuietButton, SafeArea } from "./parts";
 
@@ -16,6 +16,8 @@ type Step =
 export function SignIn(props: { auth: ProviderAuth; shell: Shell; onSignedIn: () => void; onNotNow: () => void }) {
   const step = signal<Step>({ kind: "start" });
   let attempt: AbortController | null = null;
+  // Leaving the screen ends its sign-in: no poll keeps running for a code nobody sees.
+  cleanup(() => attempt?.abort());
 
   async function start() {
     attempt?.abort();
