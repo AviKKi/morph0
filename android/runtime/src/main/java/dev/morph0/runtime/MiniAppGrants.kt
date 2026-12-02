@@ -17,9 +17,12 @@ object MiniAppGrants {
         "location" to listOf("morph0.location.current", "morph0.location.watch", "morph0.location.unwatch"),
     )
 
-    /** The `host` grant: `storage` always (it never prompts), plus each declared Capability's calls. */
+    /** Calls every Mini App view gets whatever it declares: the runtime's console shim (#29). */
+    val ALWAYS: List<String> = listOf("morph0.console")
+
+    /** The `host` grant: [ALWAYS] and `storage` (it never prompts), plus each declared Capability's calls. */
     fun hostCalls(capabilities: List<String>): List<String> =
-        (listOf("storage") + capabilities).distinct().flatMap { CALLS[it].orEmpty() }.distinct().sorted()
+        (ALWAYS + (listOf("storage") + capabilities).distinct().flatMap { CALLS[it].orEmpty() }).distinct().sorted()
 
     /** The JSON `setGrantedCapabilities` takes: everything off but [hostCalls]. */
     fun json(capabilities: List<String>): String {

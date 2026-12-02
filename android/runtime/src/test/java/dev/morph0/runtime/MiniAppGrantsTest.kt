@@ -22,14 +22,14 @@ class MiniAppGrantsTest {
     }
 
     @Test
-    fun `every call a Mini App can make belongs to some Capability`() {
+    fun `every call a Mini App can make belongs to some Capability or is always granted`() {
         val miniAppCalls = HostCallSchemas.names.filter { HostCallSchemas.kind(it) == "call" && it.startsWith("morph0.") }.toSet()
         assertEquals(miniAppCalls, MiniAppGrants.hostCalls(everything).toSet())
     }
 
     @Test
-    fun `storage is always granted, other Capabilities only when declared`() {
-        assertEquals(listOf("morph0.storage.clear", "morph0.storage.load", "morph0.storage.remove", "morph0.storage.set"), MiniAppGrants.hostCalls(emptyList()))
+    fun `console and storage are always granted, other Capabilities only when declared`() {
+        assertEquals(listOf("morph0.console", "morph0.storage.clear", "morph0.storage.load", "morph0.storage.remove", "morph0.storage.set"), MiniAppGrants.hostCalls(emptyList()))
         assertEquals((MiniAppGrants.hostCalls(emptyList()) + "morph0.sms.query").sorted(), MiniAppGrants.hostCalls(listOf("sms.read")))
         assertEquals(MiniAppGrants.hostCalls(emptyList()), MiniAppGrants.hostCalls(listOf("bogus", "fs", "host.*")))
     }

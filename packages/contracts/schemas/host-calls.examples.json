@@ -1755,6 +1755,13 @@
         ]
       }
     },
+    "morph0.console": {
+      "request": {
+        "valid": [{ "lines": [{ "level": "log", "text": "started", "at": 1764633600000 }] }],
+        "invalid": [{ "lines": [] }, { "app": "budget-tracker", "lines": [{ "level": "log", "text": "x", "at": 1 }] }, { "lines": [{ "level": "trace", "text": "x", "at": 1 }] }]
+      },
+      "reply": { "valid": [null], "invalid": [{}] }
+    },
     "runtime.action": {
       "data": {
         "valid": [
