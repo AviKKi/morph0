@@ -181,7 +181,7 @@ describe("the crash screen", () => {
     expect(k.calls("runtime.restart")).toEqual([]);
   });
 
-  test("a restart that fails says so and stays on the crash screen", async () => {
+  test("a restart that fails says so, stays on the crash screen and keeps the view", async () => {
     const { backing, id } = await installed(THROWING);
     const k = kotlin(backing, { "runtime.restart": () => { throw new Error("bundle refused"); } });
     const app = await opened(k, id);
@@ -190,7 +190,14 @@ describe("the crash screen", () => {
     await app.waitFor("id:crash-screen");
     await app.press("text:Restart app");
     await app.waitUntil(() => app.texts().some((t) => t.startsWith("Couldn't restart")));
+    await app.press("text:Restart app");
+    await app.waitUntil(() => k.calls("runtime.restart").length === 2);
+    await app.waitFor("id:crash-note");
     expect(app.shows("id:crash-screen")).toBe(true);
+    expect(app.texts()).toContain("Error: total-overflow");
+    expect(app.texts().filter((t) => t.includes("Couldn't restart")).length).toBe(1);
+    // The crashed view stays for another try: nothing closed it.
+    expect(k.calls("runtime.close")).toEqual([]);
   });
 
   test("Ask Agent to fix is a stub for now", async () => {

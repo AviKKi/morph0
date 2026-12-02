@@ -12,15 +12,23 @@ import { PrimaryButton, QuietButton, SafeArea } from "./parts";
 /** Console lines the screen shows; the crash record keeps up to CRASH_CONSOLE_LINES. */
 const SHOWN_CONSOLE_LINES = 20;
 
-export function CrashScreen(props: { services: Services; report: CrashReport; onRestart: () => void }) {
+export function CrashScreen(props: {
+  services: Services;
+  report: CrashReport;
+  /** Why the screen is still up, when Restart app failed. */
+  problem?: string;
+  onRestart: () => void;
+  /** The screen went any way but Restart (Back): the Host closes the crashed view. */
+  onLeave: () => void;
+}) {
   const { services, report } = props;
   const name = signal(report.app);
-  const note = signal("");
+  const note = signal(props.problem ?? "");
   let restarting = false;
 
   services.apps.get(report.app).then((app) => name.set(app.name), () => {});
   cleanup(() => {
-    if (!restarting) services.runtime.close(report.app).catch(() => {});
+    if (!restarting) props.onLeave();
   });
 
   const restart = () => {
@@ -28,6 +36,7 @@ export function CrashScreen(props: { services: Services; report: CrashReport; on
     props.onRestart();
   };
   const console = report.console.slice(-SHOWN_CONSOLE_LINES);
+  // A failed build is reported with its diagnostics as the message and no stack (packages/runtime).
   const built = report.error.stack !== "";
 
   return (

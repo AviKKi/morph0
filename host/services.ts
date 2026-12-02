@@ -28,8 +28,7 @@ export function createServices(): Services {
     layout: {
       bundleDir: (app, version) => appPaths(app).bundle(version),
       dataDir: (app, version) => appPaths(app).data(version),
-      // Beside the version's log (apps/<id>/logs/), so it goes with the Mini App.
-      crashFile: (app, version) => appPaths(app).logs(version).replace(/\.log$/, ".crash.json"),
+      crashFile: (app, version) => appPaths(app).crash(version),
     },
     // A new Host (and so a new compiler) rebuilds every Mini App on its first open.
     buildTag: `host ${info.version ?? "?"} build ${info.build ?? "?"}`,

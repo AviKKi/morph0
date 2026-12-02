@@ -22,7 +22,7 @@ export type Shell = {
   openCustomTab(url: string): Promise<void>;
 };
 
-type Route = { name: "loading" } | { name: "signIn" } | { name: "home" } | { name: "settings" } | { name: "crash"; report: CrashReport };
+type Route = { name: "loading" } | { name: "signIn" } | { name: "home" } | { name: "settings" } | { name: "crash"; report: CrashReport; problem?: string };
 
 export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Services; agent: AgentDeps }) {
   const { auth, shell, services } = props;
@@ -44,18 +44,27 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
     },
   );
 
-  // A Mini App crashed, or failed to build on open: the crash screen, over its hidden view (#29).
-  const crashed = (report: CrashReport) => {
+  // A Mini App crashed, or failed to build on open: the crash screen, over its hidden view (#29). A new
+  // crash of the app already on it replaces the screen and hands its view over (no close).
+  let handover: string | null = null;
+  const crashed = (report: CrashReport, problem?: string) => {
     const top = nav.routes()[nav.routes().length - 1];
-    if (top?.name === "crash" && top.report.app === report.app) nav.replace({ name: "crash", report });
-    else nav.push({ name: "crash", report });
+    const route: Route = { name: "crash", report, problem };
+    if (top?.name === "crash" && top.report.app === report.app) {
+      handover = report.app;
+      nav.replace(route);
+    } else nav.push(route);
   };
-  cleanup(services.runtime.onCrash(crashed));
+  cleanup(services.runtime.onCrash((report) => crashed(report)));
+  /** The crash screen went (Back, or replaced): its hidden view closes unless a new screen took it. */
+  const leftCrash = (app: string) => {
+    if (handover === app) handover = null;
+    else services.runtime.close(app).catch(() => {});
+  };
   const restartAfterCrash = (route: Route & { name: "crash" }) => {
     nav.remove(route);
     services.runtime.restart(route.report.app).catch((e) => {
-      const message = `Couldn't restart (${e instanceof Error ? e.message : String(e)}). ${route.report.error.message}`;
-      crashed({ ...route.report, error: { ...route.report.error, message } });
+      crashed(route.report, `Couldn't restart: ${e instanceof Error ? e.message : String(e)}`);
     });
   };
 
@@ -139,7 +148,13 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
           case "crash":
             return (
               <NavPage headerVisible={false} class="flex-1 bg-background">
-                <CrashScreen services={services} report={route.report} onRestart={() => restartAfterCrash(route)} />
+                <CrashScreen
+                  services={services}
+                  report={route.report}
+                  problem={route.problem}
+                  onRestart={() => restartAfterCrash(route)}
+                  onLeave={() => leftCrash(route.report.app)}
+                />
               </NavPage>
             );
           case "settings":
