@@ -19,7 +19,11 @@ const services = { apps, runtime: new FakeRuntime(apps) };
 const runner = createTurnRunner({ auth, fetch: codex.fetch, stallTimeoutMs: params.stallTimeoutMs ?? 400 });
 
 host.on("test.approve", () => auth.approve());
-host.on("test.stats", () => Storage.setItem("stats", JSON.stringify({ ...chatStats, requests: codex.requests().length, aborted: codex.requests().filter((r) => r.aborted).length })));
+host.on("test.stats", () => {
+  const requests = codex.requests();
+  const lastBody = requests.length > 0 ? JSON.stringify(requests[requests.length - 1].body) : "";
+  Storage.setItem("stats", JSON.stringify({ ...chatStats, requests: requests.length, aborted: requests.filter((r) => r.aborted).length, lastBody }));
+});
 
 (async () => {
   if (params.signedIn !== false) await auth.signIn(() => auth.approve());

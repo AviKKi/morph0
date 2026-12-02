@@ -23,7 +23,7 @@ async function ask(app: App, text: string) {
 
 async function stats(app: App) {
   await app.host.send("test.stats");
-  return JSON.parse(app.storage().stats!) as { replyTexts: number; requests: number; aborted: number };
+  return JSON.parse(app.storage().stats!) as { replyTexts: number; requests: number; aborted: number; lastBody: string };
 }
 
 /** A reply streamed slowly: `n` words a few ms apart, so a test sees it while it grows. */
@@ -155,5 +155,18 @@ describe("when a turn fails", () => {
     await app.waitFor("text:Full answer.", { timeout: 10_000 });
     expect(app.shows("text:/No reply from ChatGPT/")).toBe(false);
     expect(app.count("text:Hello")).toBe(1);
+  });
+
+  test("a message left unanswered (stalled, then something else asked) still reaches the model next turn", async () => {
+    const app = await harness({ replies: [codexReplies.stall("Par"), codexReplies.text("Both answered.", { id: "2" })], stallTimeoutMs: 300 });
+    await ask(app, "First question");
+    await app.waitFor("text:/No reply from ChatGPT/", { timeout: 10_000 });
+    await app.type("id:chat-input", "Second question");
+    await app.press("id:chat-send");
+    await app.waitFor("text:Both answered.", { timeout: 10_000 });
+    const { lastBody } = await stats(app);
+    expect(lastBody).toContain("First question");
+    expect(lastBody).toContain("Second question");
+    expect(app.shows("text:Retry")).toBe(false);
   });
 });

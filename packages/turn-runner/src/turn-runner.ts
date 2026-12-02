@@ -93,7 +93,8 @@ export function createTurnRunner(options: TurnRunnerOptions): TurnRunner {
       });
 
       let visible = false;
-      let last: { stopReason?: string; errorMessage?: string } | null = null;
+      /** The turn's last assistant message: how it ended. */
+      let last: { stopReason: string; errorMessage?: string } | null = null;
       agent.subscribe((event) => {
         switch (event.type) {
           case "message_start":
@@ -140,15 +141,16 @@ export function createTurnRunner(options: TurnRunnerOptions): TurnRunner {
       try {
         await agent.prompt(userMessage(request.input));
       } catch (error) {
-        last = { stopReason: "error", errorMessage: error instanceof Error ? error.message : String(error) };
+        last = { stopReason: "error", errorMessage: errorMessage(error) };
       } finally {
         request.signal?.removeEventListener("abort", stop);
       }
 
-      if (request.signal?.aborted) return finish("aborted", null);
-      const ending = last as { stopReason?: string; errorMessage?: string } | null;
-      if (ending?.stopReason === "error" || ending?.stopReason === "aborted") {
-        return finish("failed", failureOf(wire.failure(), ending.errorMessage ?? "The reply failed", stalled));
+      const ending: { stopReason: string; errorMessage?: string } | null = last;
+      // A Stop that came after the model's last word leaves a finished turn finished.
+      if (request.signal?.aborted && ending?.stopReason !== "stop") return finish("aborted", null);
+      if (!ending || ending.stopReason === "error" || ending.stopReason === "aborted") {
+        return finish("failed", failureOf(wire.failure(), ending?.errorMessage ?? "The reply failed", stalled));
       }
       return finish("completed", null);
     },
@@ -173,10 +175,14 @@ function failureOf(wire: WireFailure | null, piMessage: string, stalled: () => T
   }
 }
 
+/** Only a permanent AuthError means "Sign in again"; anything else (a transient refresh, the store) is worth a retry. */
 function authFailure(error: unknown): TurnError {
-  const message = error instanceof Error ? error.message : String(error);
-  if (error instanceof AuthError && !error.permanent) return { kind: "provider", message, retryable: true };
-  return { kind: "sign_in_again", message };
+  if (error instanceof AuthError && error.permanent) return { kind: "sign_in_again", message: error.message };
+  return { kind: "provider", message: errorMessage(error), retryable: true };
+}
+
+function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
 }
 
 function httpFailure(status: number, text: string, piMessage: string): TurnError {

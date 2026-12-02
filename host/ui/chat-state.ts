@@ -58,15 +58,18 @@ export type Chat = {
   retry(): void;
 };
 
-export function createChat(options: { runner: TurnRunner; userMessage: (input: UserInput) => Json; choice?: () => ModelChoice; systemPrompt?: string }): Chat {
+/** The Agent's side of a chat: the turn runner, and what a user's message is in a Conversation's history. */
+export type AgentDeps = { runner: TurnRunner; userMessage: (input: UserInput) => Json };
+
+export function createChat(agent: AgentDeps): Chat {
   const rows = signal<readonly ChatRow[]>([]);
   const busy = signal(false);
-  /** What the next turn sends back: each kept turn's user message and its messages, verbatim. */
+  /** What the next turn sends back: the user's messages and each turn's messages, verbatim. */
   const history: Json[] = [];
   let next = 0;
   let inFlight: AbortController | null = null;
-  /** The input of the last turn, while it failed and can run again. */
-  let retryable: UserInput | null = null;
+  /** The last turn's input while that turn failed: Retry runs it again; a new message keeps it in history. */
+  let unanswered: { input: UserInput; retryable: boolean } | null = null;
 
   function newReply(): ReplyRow {
     return { kind: "reply", id: `r${next++}`, phase: signal<ReplyPhase>("waiting"), thinking: signal(""), text: signal(""), ending: signal<ReplyEnding | null>(null) };
@@ -76,7 +79,6 @@ export function createChat(options: { runner: TurnRunner; userMessage: (input: U
     const reply = newReply();
     rows.update((r) => [...r, reply]);
     busy.set(true);
-    retryable = null;
     const controller = (inFlight = new AbortController());
     const onEvent = (event: TurnEvent) => {
       switch (event.type) {
@@ -94,16 +96,14 @@ export function createChat(options: { runner: TurnRunner; userMessage: (input: U
     };
     let outcome: TurnOutcome;
     try {
-      outcome = await options.runner.run(
-        { messages: [...history], input, choice: options.choice?.() ?? DEFAULT_CHOICE, systemPrompt: options.systemPrompt ?? SYSTEM_PROMPT, tools: [], signal: controller.signal },
-        onEvent,
-      );
+      outcome = await agent.runner.run({ messages: [...history], input, choice: DEFAULT_CHOICE, systemPrompt: SYSTEM_PROMPT, tools: [], signal: controller.signal }, onEvent);
     } catch (error) {
       // TurnRunner.run never rejects; this keeps the chat usable if one ever did.
       outcome = { status: "failed", messages: [], error: { kind: "provider", message: error instanceof Error ? error.message : String(error), retryable: true }, usage: null };
     }
-    if (outcome.status !== "failed") history.push(options.userMessage(input), ...outcome.messages);
-    else if (outcome.error && retryableError(outcome.error)) retryable = input;
+    // A failed turn's messages are dropped (Retry asks again); its user message waits in `unanswered`.
+    if (outcome.status !== "failed") history.push(agent.userMessage(input), ...outcome.messages);
+    else unanswered = { input, retryable: outcome.error !== null && retryableError(outcome.error) };
     reply.ending.set(endingOf(outcome));
     reply.phase.set("done");
     if (inFlight === controller) inFlight = null;
@@ -117,14 +117,18 @@ export function createChat(options: { runner: TurnRunner; userMessage: (input: U
       const trimmed = text.trim();
       if (trimmed === "" || busy()) return;
       rows.update((r) => [...r, { kind: "user", id: `u${next++}`, text: trimmed }]);
+      // Asked something else instead of Retry: the unanswered message stays part of the Conversation.
+      if (unanswered) history.push(agent.userMessage(unanswered.input));
+      unanswered = null;
       void run({ text: trimmed });
     },
     stop() {
       inFlight?.abort();
     },
     retry() {
-      const input = retryable;
-      if (!input || busy()) return;
+      if (!unanswered?.retryable || busy()) return;
+      const { input } = unanswered;
+      unanswered = null;
       // The failed reply goes; the user's message stays and is answered again.
       const last = rows()[rows().length - 1];
       if (last?.kind === "reply") rows.update((r) => r.slice(0, -1));

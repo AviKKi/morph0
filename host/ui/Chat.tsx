@@ -106,7 +106,7 @@ export function ChatCard(props: { chat: Chat; open: () => boolean; onClose: () =
           <View class="w-11" />
         </View>
         <List
-          testID="chat-thread"
+          testID="chat-list"
           each={chat.rows()}
           keyExtractor={(row) => row.id}
           alignment="bottom"
@@ -180,14 +180,17 @@ function Reply(props: { row: () => ReplyRow; last: () => boolean; chat: Chat; on
         <View testID="reply-pending" class="h-3 w-3 animate-pulse rounded-full bg-foreground" />
       </If>
       <If when={row().phase() === "reasoning"}>
-        <View class="gap-1">
-          <View class="flex-row items-center gap-1.5">
-            <Icon name="spark" size={14} class="tint-muted-foreground" />
-            <Text class="animate-pulse text-sm font-medium text-muted-foreground">Reasoning…</Text>
-          </View>
-          <TextView markdown={row().thinking()} options={{ streaming: true }} class="border-l-2 border-border pl-3 text-sm text-muted-foreground" />
+        <View class="flex-row items-center gap-1.5">
+          <Icon name="spark" size={14} class="tint-muted-foreground" />
+          <Text class="animate-pulse text-sm font-medium text-muted-foreground">Reasoning…</Text>
         </View>
       </If>
+      {/* Always there, like the reply's text: it streams the summary while reasoning, and empties after. */}
+      <TextView
+        markdown={row().phase() === "reasoning" ? row().thinking() : ""}
+        options={{ streaming: true }}
+        class={row().phase() === "reasoning" ? "border-l-2 border-border pl-3 text-sm text-muted-foreground" : ""}
+      />
       <ReplyText row={props.row} />
       <If when={row().ending()}>{(ending) => <Ending ending={ending()} last={props.last()} chat={props.chat} onSignInAgain={props.onSignInAgain} />}</If>
     </View>
@@ -214,7 +217,7 @@ function Ending(props: { ending: ReplyEnding; last: boolean; chat: Chat; onSignI
               <View class="gap-3 rounded-2xl border border-destructive px-4 py-3">
                 <Text class="text-base font-semibold text-destructive">You were signed out</Text>
                 <Text class="text-sm text-foreground">
-                  ChatGPT ended your session, so this reply stopped. Sign in again, then ask again. Your Conversations and Mini Apps are kept.
+                  ChatGPT signed you out, so this reply stopped. Sign in again, then ask again. Your Conversations and Mini Apps are kept.
                 </Text>
                 <PrimaryButton label="Sign in again" onPress={props.onSignInAgain} />
               </View>

@@ -1,11 +1,12 @@
 // The Host UI's screens and how they connect: sign-in (first run, and whenever chat needs it), home
 // (the Mini App launcher, which opens signed out too), and settings (sign out).
-import type { AuthState, Json, ProviderAuth, TurnRunner, UserInput } from "@morph0/contracts";
+import type { AuthState, ProviderAuth } from "@morph0/contracts";
 import type { Services } from "../services";
 import { cleanup, signal } from "nsh";
 import { createNavStack, NavPage, NavStack } from "nsh/base";
 import { AskBar, ChatCard } from "./Chat";
 import { createChat } from "./chat-state";
+import type { AgentDeps } from "./chat-state";
 import { Home } from "./Home";
 import { Settings } from "./Settings";
 import { SignIn } from "./SignIn";
@@ -19,9 +20,6 @@ export type Shell = {
 };
 
 type Route = { name: "loading" } | { name: "signIn" } | { name: "home" } | { name: "settings" };
-
-/** The Agent's side: one turn at a time, and how a user's message goes into a Conversation's history. */
-export type AgentDeps = { runner: TurnRunner; userMessage: (input: UserInput) => Json };
 
 export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Services; agent: AgentDeps }) {
   const { auth, shell, services } = props;
@@ -47,7 +45,7 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
   const goSignIn = () => nav.setRoutes([{ name: "signIn" }]);
 
   // One in-memory Conversation, kept while the Host runs (persistence comes with the conversations component).
-  const chat = createChat({ runner: props.agent.runner, userMessage: props.agent.userMessage });
+  const chat = createChat(props.agent);
   const chatOpen = signal(false);
 
   return (

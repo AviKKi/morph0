@@ -23,6 +23,7 @@ export type CodexWire = {
 };
 
 const ACCOUNT_CLAIM = "https://api.openai.com/auth";
+const SILENT = "No reply from ChatGPT: the stream went silent";
 
 /**
  * One turn's wire. Each request gets the current access token from `auth.getApiKey()` (whatever Pi put
@@ -65,7 +66,7 @@ export function codexWire(options: { auth: ProviderAuth; fetch: typeof globalThi
       release();
       if (watchdog.fired) {
         failure = { kind: "stalled" };
-        throw new Error("No reply from ChatGPT: the stream went silent");
+        throw new Error(SILENT);
       }
       if (!signal?.aborted) failure = { kind: "network", message: errorMessage(error) };
       throw error;
@@ -105,7 +106,7 @@ export function codexWire(options: { auth: ProviderAuth; fetch: typeof globalThi
           release();
           if (watchdog.fired) {
             failure = { kind: "stalled" };
-            controller.error(new Error("No reply from ChatGPT: the stream went silent"));
+            controller.error(new Error(SILENT));
           } else {
             if (!signal?.aborted) failure = { kind: "network", message: errorMessage(error) };
             controller.error(error);

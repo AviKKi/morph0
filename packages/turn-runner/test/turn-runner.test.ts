@@ -115,6 +115,27 @@ describe("credentials", () => {
 });
 
 describe("failures and recovery", () => {
+  test("a failure that is not an AuthError (the token store, say) is retryable, not 'Sign in again'", async () => {
+    const auth = await signedIn();
+    const broken = Object.assign(Object.create(Object.getPrototypeOf(auth)), auth, {
+      getApiKey: async () => {
+        throw new Error("host.call auth.tokens.load timed out");
+      },
+    });
+    const w = await world([codexReplies.text("never")], { auth: broken });
+    const { outcome } = await w.run(request("Hello"));
+    expect(outcome).toMatchObject({ status: "failed", error: { kind: "provider", retryable: true } });
+  });
+
+  test("a Stop that comes after the reply finished leaves the turn completed", async () => {
+    const w = await world([codexReplies.text("Done.")]);
+    const controller = new AbortController();
+    const outcome = await w.runner.run(request("Hi", [], { signal: controller.signal }), (e) => {
+      if (e.type === "usage") controller.abort();
+    });
+    expect(outcome.status).toBe("completed");
+  });
+
   test("Pi never retries by itself: a 500 is one request", async () => {
     const w = await world([codexReplies.httpError(500), codexReplies.text("never")]);
     const { outcome } = await w.run(request("Hello"));
