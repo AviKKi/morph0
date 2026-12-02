@@ -2048,6 +2048,150 @@
         ]
       }
     },
+    "morph0.network.fetch": {
+      "request": {
+        "valid": [
+          {
+            "requestId": "f1",
+            "url": "https://api.example.com/rates?base=EUR",
+            "method": "GET",
+            "headers": {}
+          },
+          {
+            "requestId": "f2",
+            "url": "https://api.example.com/items",
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json"
+            },
+            "body": "eyJhIjoxfQ=="
+          }
+        ],
+        "invalid": [
+          {
+            "requestId": "f1",
+            "url": "http://api.example.com/",
+            "method": "GET",
+            "headers": {}
+          },
+          {
+            "requestId": "f1",
+            "url": "https://api.example.com/",
+            "method": "GET /x",
+            "headers": {}
+          },
+          {
+            "requestId": "",
+            "url": "https://api.example.com/",
+            "method": "GET",
+            "headers": {}
+          },
+          {
+            "requestId": "f1",
+            "url": "https://api.example.com/",
+            "method": "GET",
+            "headers": {
+              "x-n": 1
+            }
+          },
+          {
+            "requestId": "f1",
+            "url": "https://api.example.com/",
+            "method": "GET"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": {
+              "status": 200,
+              "statusText": "OK",
+              "headers": {
+                "content-type": "application/json"
+              },
+              "body": "eyJhIjoxfQ==",
+              "url": "https://api.example.com/rates",
+              "redirected": false
+            }
+          },
+          {
+            "ok": true,
+            "value": {
+              "networkError": "Unable to resolve host api.example.com"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "revoked",
+              "capability": "network",
+              "message": "network was turned off in settings"
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": {
+              "status": 200,
+              "statusText": "OK",
+              "headers": {},
+              "body": "",
+              "url": "http://api.example.com/",
+              "redirected": true
+            }
+          },
+          {
+            "ok": true,
+            "value": {
+              "status": 42,
+              "statusText": "",
+              "headers": {},
+              "body": "",
+              "url": "https://api.example.com/",
+              "redirected": false
+            }
+          },
+          {
+            "ok": true,
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "nope",
+              "capability": "network",
+              "message": ""
+            }
+          }
+        ]
+      }
+    },
+    "morph0.network.abort": {
+      "request": {
+        "valid": [
+          {
+            "requestId": "f1"
+          }
+        ],
+        "invalid": [
+          {},
+          {
+            "requestId": ""
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          {}
+        ]
+      }
+    },
     "morph0.sms.query": {
       "request": {
         "valid": [

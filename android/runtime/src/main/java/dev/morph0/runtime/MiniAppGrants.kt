@@ -4,14 +4,15 @@ package dev.morph0.runtime
  * What a Mini App's view may do in NSH (`NshView.setGrantedCapabilities`): only the Bridge's `morph0.*`
  * calls of the Capabilities it declares, each by its exact name. Never a wildcard, never `host.*`,
  * `auth.*`, `files.*` or any other Host call, and NSH's own `fs`, `process`, network, clipboard, picker,
- * status bar and URL opening all off. `network` (fetch) is granted per view by the Bridge's consent
- * (#33), not here.
+ * status bar and URL opening all off. `network` (fetch) goes through the Bridge's `morph0.network.*`
+ * calls, granted here when declared; NSH's own network stays off, and the Bridge's consent (#33) decides
+ * each request.
  */
 object MiniAppGrants {
     /** The Bridge calls behind each Capability (packages/contracts/schemas/host-calls.json). */
     val CALLS: Map<String, List<String>> = mapOf(
         "storage" to listOf("morph0.storage.load", "morph0.storage.set", "morph0.storage.remove", "morph0.storage.clear"),
-        "network" to emptyList(),
+        "network" to listOf("morph0.network.fetch", "morph0.network.abort"),
         "sms.read" to listOf("morph0.sms.query"),
         "sensors" to listOf("morph0.sensors.watch", "morph0.sensors.unwatch", "morph0.sensors.steps"),
         "location" to listOf("morph0.location.current", "morph0.location.watch", "morph0.location.unwatch"),

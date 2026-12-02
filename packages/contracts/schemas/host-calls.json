@@ -1359,6 +1359,144 @@
         ]
       }
     },
+    "morph0.network.fetch": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "The Mini App's fetch: the Bridge's fetch shim sends each request here, and Kotlin makes it after the network consent check (prompting at the first call; the call waits for the answer). https only, redirects included; no cookie jar and no header the Mini App didn't set. Revoking network in settings ends it with revoked. Bodies are base64. A transport failure (DNS, TLS, offline, timeout) is a networkError value, which the shim throws as fetch's TypeError.",
+      "request": {
+        "type": "object",
+        "required": [
+          "requestId",
+          "url",
+          "method",
+          "headers"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^https://"
+          },
+          "method": {
+            "type": "string",
+            "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "body": {
+            "type": "string",
+            "description": "base64; absent for no body."
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "status",
+                      "statusText",
+                      "headers",
+                      "body",
+                      "url",
+                      "redirected"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "status": {
+                        "type": "integer",
+                        "minimum": 100,
+                        "maximum": 599
+                      },
+                      "statusText": {
+                        "type": "string"
+                      },
+                      "headers": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "body": {
+                        "type": "string",
+                        "description": "base64"
+                      },
+                      "url": {
+                        "type": "string",
+                        "pattern": "^https://",
+                        "description": "The final URL, after redirects."
+                      },
+                      "redirected": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "networkError"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "networkError": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/bridgeFailure"
+          }
+        ]
+      }
+    },
+    "morph0.network.abort": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "The fetch's AbortSignal fired: Kotlin drops the request. Unknown or finished ids are ignored.",
+      "request": {
+        "type": "object",
+        "required": [
+          "requestId"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
     "morph0.sms.query": {
       "kind": "call",
       "from": "miniapp",
