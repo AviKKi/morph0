@@ -8,7 +8,7 @@ export type ToolCard = {
   text: string;
   /** The tool failed, or what it reports is broken (syntax errors, a Draft that doesn't build or run). */
   problem: boolean;
-  /** The Mini App the call created or changed, for the chat's Mini App card. */
+  /** The Mini App the call created, changed or ran, for the chat's Mini App card. */
   app: string | null;
 };
 
@@ -71,8 +71,10 @@ export function doneCard(name: string, args: Json, result: { isError: boolean; t
     case "run_draft": {
       const build = Array.isArray(d.buildErrors) ? d.buildErrors.length : 0;
       const runtime = d.runtimeError as { message?: string } | null | undefined;
-      const warnings = Array.isArray(d.console) ? (d.console as { level?: string }[]).filter((l) => l.level === "warn" || l.level === "error").length : 0;
-      const note = warnings > 0 ? `, ${plural(warnings, "warning")}` : "";
+      const levels = Array.isArray(d.console) ? (d.console as { level?: string }[]).map((l) => l.level) : [];
+      const warnings = levels.filter((l) => l === "warn").length;
+      const errors = levels.filter((l) => l === "error").length;
+      const note = (warnings > 0 ? `, ${plural(warnings, "warning")}` : "") + (errors > 0 ? `, ${plural(errors, "console error")}` : "");
       if (build > 0) return { text: `Built: ${plural(build, "error")}`, problem: true, app };
       if (runtime) return { text: `Ran: ${firstLine(runtime.message ?? "it threw")}`, problem: true, app };
       return { text: `Built and ran: no errors${note}`, problem: false, app };
@@ -125,8 +127,9 @@ function code(text: string): string {
   return `\`${text.replace(/`/g, "")}\``;
 }
 
+/** Bold, with the name's Markdown characters escaped. */
 function bold(value: unknown): string {
-  return `**${String(value ?? "").replace(/\*/g, "")}**`;
+  return `**${String(value ?? "").replace(/[\\`*_[\]<>#|~]/g, (c) => `\\${c}`)}**`;
 }
 
 function plural(n: number, word: string): string {

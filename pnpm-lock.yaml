@@ -47,9 +47,6 @@ importers:
         specifier: workspace:*
         version: link:../contracts
     devDependencies:
-      '@morph0/app-store':
-        specifier: workspace:*
-        version: link:../app-store
       '@morph0/turn-runner':
         specifier: workspace:*
         version: link:../turn-runner

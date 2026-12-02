@@ -18,7 +18,15 @@ type Step = { tool: string; args: JsonObject } | { text: string };
 export async function scriptedAgent(files: HostFiles): Promise<{ auth: ProviderAuth; fetch: typeof globalThis.fetch } | null> {
   const text = await files.read(SCRIPT_PATH).catch(() => null);
   if (text === null) return null;
-  const { steps } = JSON.parse(text) as { steps: Step[] };
+  let steps: Step[];
+  try {
+    steps = (JSON.parse(text) as { steps: Step[] }).steps;
+    if (!Array.isArray(steps)) throw new Error("no steps");
+  } catch (error) {
+    // A broken script never keeps the Host from starting: it runs as if there were none.
+    console.warn(`scripted Agent: ignoring ${SCRIPT_PATH}: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
   const replies = steps.map((step, i) =>
     "tool" in step ? codexReplies.toolCall({ name: step.tool, args: step.args, callId: `call_${i}` }, { id: `${i}` }) : codexReplies.text(step.text, { id: `${i}` }),
   );

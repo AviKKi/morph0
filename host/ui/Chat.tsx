@@ -84,7 +84,7 @@ export type MiniAppActions = {
   open(app: string): Promise<void>;
   keep(app: string): Promise<void>;
   /** Changes whenever a Mini App does: cards read their app again. */
-  changed?: () => number;
+  changed: () => number;
 };
 
 /** The chat as a card over the launcher. `onNewConversation` starts an empty one linked to `app` (the nearly-full banner). */
@@ -402,11 +402,13 @@ function MiniAppCard(props: { app: string; actions: MiniAppActions }) {
   const gone = signal(false);
   const busy = signal(false);
   const note = signal("");
+  let latest = 0;
   effect(() => {
-    props.actions.changed?.();
+    props.actions.changed();
+    const request = ++latest;
     props.actions.get(props.app).then(
-      (s) => summary.set(s),
-      () => gone.set(true),
+      (s) => request === latest && summary.set(s),
+      () => request === latest && gone.set(true),
     );
   });
   const run = async (what: string, action: () => Promise<void>) => {

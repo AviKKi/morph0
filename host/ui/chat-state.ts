@@ -280,6 +280,7 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     let turn: TurnTools | null = null;
     try {
       // A new Conversation takes its choice from the store (the last one made) before its first turn.
+      // The edit locks' owner: the Conversation, or (it couldn't be saved) a name for this turn alone.
       const conversation = (await ensureCreated()) ?? `unsaved-${rowId("c")}`;
       turn = deps.tools?.(conversation) ?? null;
       const messages = entries.slice(0, at).map((e) => historyOf(e, deps));

@@ -177,4 +177,13 @@ describe("the whole Host with the device check's scripted Agent", () => {
     await app.waitFor("text:Kept");
     expect(await d.files.read("apps/budget-tracker/stable/App.tsx")).toContain("Budget Tracker");
   });
+
+  test("a broken script is ignored: the Host starts as usual, on sign-in", async () => {
+    const d = device();
+    await d.files.write(SCRIPT_PATH, "{ not json");
+    const handlers = { ...d.handlers, "auth.tokens.load": () => null };
+    const app = await open("./App.tsx", { host: { handlers: handlers as never } });
+    await app.waitFor("text:Not now");
+    expect(app.shows("id:composer")).toBe(false);
+  });
 });

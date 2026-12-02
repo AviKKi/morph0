@@ -7,7 +7,7 @@
 // There is no shell, no app deletion and no data write: the store's deleteApp and the Bridge's storage
 // are not reachable from here.
 import { AGENT_TOOLS, formatDiagnostic } from "@morph0/contracts";
-import type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, AppStore, Builder, Diagnostic, Json, ReleaseLock, Runtime, ToolResult, Version } from "@morph0/contracts";
+import type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, AppStore, Builder, Json, ReleaseLock, RunResult, Runtime, ToolResult, Version } from "@morph0/contracts";
 import { lookUpDocs, NSH_DOCS } from "./docs";
 import type { NshDocs } from "./docs";
 import { applyEdits, prepareEditArguments } from "./edit-diff";
@@ -20,7 +20,7 @@ export type AgentToolsDeps = {
   conversationId: string;
   /** Asks the user to confirm a discard (discard_draft). */
   confirmDiscard(app: string): Promise<boolean>;
-  /** propose_keep: shows the user a Keep card. */
+  /** propose_keep: shows the user a Keep card now (without it, the turn's Mini App card has Keep). */
   proposeKeep?(app: string): void;
   /** The NSH docs nsh_docs serves; the vendored ones by default. */
   docs?: NshDocs;
@@ -149,7 +149,7 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
       const summary = await apps.get(app);
       if (!summary.hasDraft) throw new Error(`${summary.name} has no Draft to keep.`);
       deps.proposeKeep?.(app);
-      return reply("Showed the user a Keep card for the Draft. Only the user can Keep: don't keep asking.", { app });
+      return reply("The user gets a Keep card for the Draft. Only the user can Keep: don't keep asking.", { app });
     },
 
     discard_draft: async ({ app }) => {
@@ -206,12 +206,12 @@ function page(content: string, path: string, offset: number, limit: number | und
   }
   const last = offset - 1 + shown.length;
   const text = shown.join("\n");
-  if (last >= lines.length || (limit !== undefined && shown.length === limit)) return text;
+  if (last >= lines.length) return text;
   return `${text}\n\n[Showing lines ${offset}-${last} of ${lines.length}. Use offset=${last + 1} to continue.]`;
 }
 
 /** run_draft's text for the Agent. */
-function runReport(result: { ok: boolean; buildErrors: Diagnostic[]; runtimeError: { message: string; stack: string } | null; console: { level: string; text: string }[] }): string {
+function runReport(result: RunResult): string {
   const parts: string[] = [];
   if (result.buildErrors.length > 0) parts.push(`The Draft doesn't build. Build errors:\n${result.buildErrors.map(formatDiagnostic).join("\n")}`);
   else if (result.runtimeError) parts.push(`The Draft threw while running:\n${result.runtimeError.message}${result.runtimeError.stack ? `\n${result.runtimeError.stack}` : ""}`);

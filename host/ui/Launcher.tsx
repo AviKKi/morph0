@@ -15,9 +15,13 @@ export function Launcher(props: { services: Services }) {
   const list = signal<AppSummary[]>([]);
   const status = signal("");
 
+  /** Lists the Mini Apps; a reply older than the latest request is dropped. */
+  let latest = 0;
   const refresh = async () => {
+    const request = ++latest;
     try {
-      list.set(await apps.list());
+      const all = await apps.list();
+      if (request === latest) list.set(all);
     } catch (e) {
       status.set(`Couldn't read Mini Apps: ${messageOf(e)}`);
     }
@@ -107,9 +111,9 @@ export function Launcher(props: { services: Services }) {
     await refresh();
   };
 
-  // Again whenever a Mini App changes (without a watcher, once).
+  // Again whenever a Mini App changes.
   effect(() => {
-    props.services.appsChanged?.();
+    props.services.appsChanged();
     void refresh();
   });
 

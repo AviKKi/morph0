@@ -64,6 +64,12 @@ describe("tool cards", () => {
     expect(run({ ok: true, buildErrors: [], runtimeError: null, console: [{ level: "warn" }] })).toEqual({ text: "Built and ran: no errors, 1 warning", problem: false, app: "a" });
   });
 
+  test("names are escaped for Markdown; console errors aren't counted as warnings", () => {
+    expect(doneCard("create_app", { name: "My_app [x]" }, { isError: false, text: "", details: { app: "my-app-x", name: "My_app [x]" } }).text).toBe("Created **My\\_app \\[x\\]**");
+    const run = doneCard("run_draft", { app: "a" }, { isError: false, text: "", details: { ok: true, buildErrors: [], runtimeError: null, console: [{ level: "warn" }, { level: "error" }, { level: "error" }] } });
+    expect(run.text).toBe("Built and ran: no errors, 1 warning, 2 console errors");
+  });
+
   test("a failed call says so with the first line of its error", () => {
     expect(doneCard("edit_file", { path: "lib/a.ts" }, { isError: true, text: "Could not find the exact text in lib/a.ts.\nmore", details: {} })).toEqual({
       text: "Couldn't edit `lib/a.ts`: Could not find the exact text in lib/a.ts.",

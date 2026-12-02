@@ -177,6 +177,13 @@ describe("read_file", () => {
     expect(rest).toContain("line 2500");
   });
 
+  test("a limit that stops before the end says where to go on", async () => {
+    const w = await withApp();
+    await w.tools.write_file.execute("t1", { app: w.id, path: "lib/abc.ts", content: "a\nb\nc\nd\n" });
+    const out = text(await w.tools.read_file.execute("t2", { app: w.id, path: "lib/abc.ts", offset: 2, limit: 2 }));
+    expect(out).toBe("b\nc\n\n[Showing lines 2-3 of 4. Use offset=4 to continue.]");
+  });
+
   test("an offset past the end says how long the file is", async () => {
     const w = await withApp();
     await expect(w.tools.read_file.execute("t1", { app: w.id, path: "App.tsx", offset: 999 })).rejects.toThrow("lines");

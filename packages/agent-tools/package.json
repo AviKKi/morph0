@@ -10,7 +10,6 @@
     "@morph0/contracts": "workspace:*"
   },
   "devDependencies": {
-    "@morph0/app-store": "workspace:*",
     "@morph0/turn-runner": "workspace:*"
   },
   "scripts": {

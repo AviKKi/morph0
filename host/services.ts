@@ -18,7 +18,7 @@ export type Services = {
   /** The Builder the runtime uses; the Agent's write_file/edit_file compile with it too (#30). */
   builder: Builder;
   /** Changes after every change to a Mini App (the Agent's or the user's): the launcher reads it. */
-  appsChanged?: () => number;
+  appsChanged: () => number;
   consent: Consent;
 };
 

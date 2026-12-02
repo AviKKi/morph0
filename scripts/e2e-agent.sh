@@ -33,6 +33,8 @@ fi
 until [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do sleep 2; done
 
 fail() { echo "✗ $*" >&2; "$ADB" logcat -d -s morph0:* nsh:* | tail -30 >&2; exit 1; }
+# Never leave the device in scripted mode.
+trap '"$ADB" shell run-as "$PKG" rm -f files/store/test/codex-script.json >/dev/null 2>&1 || true' EXIT
 log() { "$ADB" logcat -d -s "morph0:$1"; }
 screen() { "$ADB" exec-out uiautomator dump /dev/tty 2>/dev/null || true; }
 centre_of() {
@@ -155,5 +157,4 @@ grep -oE 'at [a-zA-Z<>]+ \(App\.tsx:[0-9]+:[0-9]+\)' <<<"$convo" | head -2 | sed
 echo "✓ a Draft that throws: run_draft returns the runtime error with its stack mapped to App.tsx"
 grep -q "NSH error" <<<"$(log E)" && fail "the Host's NSH reported an error"
 
-"$ADB" shell run-as "$PKG" rm -f files/store/test/codex-script.json
 echo "✓ e2e-agent passed on $ANDROID_SERIAL"

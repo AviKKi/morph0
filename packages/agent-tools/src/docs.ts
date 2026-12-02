@@ -74,7 +74,8 @@ function resolveTopic(docs: NshDocs, name: string): string | null {
   const short = slash === -1 ? name : name.slice(slash + 1);
   if (slash !== -1) {
     const group = name.slice(0, slash);
-    if (docs.pages[name.replace(/^(docs|guides)\//, "docs/")]) return name.replace(/^(docs|guides)\//, "docs/");
+    const guide = name.replace(/^(docs|guides)\//, "docs/");
+    if (docs.pages[guide]) return guide;
     if (docs.pages[short] && (docs.pages[short].group === group || group === "guides")) return short;
   }
   const asModule = name.replace(/\//g, "-");
