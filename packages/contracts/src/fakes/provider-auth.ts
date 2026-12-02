@@ -18,10 +18,10 @@ export class FakeProviderAuth implements ProviderAuth {
   refreshRequests = 0;
   private listeners = new Set<(state: AuthState) => void>();
   private inflight: Promise<void> | null = null;
-  private approval: (() => void) | null = null;
-  private approved = false;
+  /** The sign-in waiting on the user, settled by `approve` or `expireCode`. */
+  private pendingCode: { approve(): void; expire(): void } | null = null;
   private nextFailure: "permanent" | "transient" | null = null;
-  private gate: Promise<void> | null = null;
+  private refreshGate: Promise<void> | null = null;
   private issued = 0;
 
   constructor(readonly store: TokenStore = new FakeTokenStore(), private readonly now: () => number = Date.now) {}
@@ -37,17 +37,15 @@ export class FakeProviderAuth implements ProviderAuth {
 
   async signIn(onCode: (code: DeviceCode) => void, signal?: AbortSignal) {
     signal?.throwIfAborted();
-    this.approved = false;
-    const approval = new Promise<void>((resolve, reject) => {
-      this.approval = resolve;
+    const decided = new Promise<void>((resolve, reject) => {
+      this.pendingCode = { approve: resolve, expire: () => reject(new AuthError("The code expired before it was approved", false, "code_expired")) };
       signal?.addEventListener("abort", () => reject(signal.reason ?? new Error("Sign-in cancelled")), { once: true });
     });
     onCode({ userCode: `FAKE-${String(++this.issued).padStart(4, "0")}`, verificationUri: "https://auth.openai.com/codex/device", expiresAt: this.now() + CODE_LIFETIME_MS });
-    if (this.approved) this.approval?.();
     try {
-      await approval;
+      await decided;
     } finally {
-      this.approval = null;
+      this.pendingCode = null;
     }
     await this.store.save(JSON.stringify(this.mint()));
     this.emit("signedIn");
@@ -55,8 +53,12 @@ export class FakeProviderAuth implements ProviderAuth {
 
   /** The user approves the code on screen (also when called from inside `onCode`). */
   approve() {
-    this.approved = true;
-    this.approval?.();
+    this.pendingCode?.approve();
+  }
+
+  /** The code on screen expires unapproved. */
+  expireCode() {
+    this.pendingCode?.expire();
   }
 
   failNextRefresh(kind: "permanent" | "transient") {
@@ -65,9 +67,9 @@ export class FakeProviderAuth implements ProviderAuth {
 
   holdRefreshes(): () => void {
     let release!: () => void;
-    this.gate = new Promise((resolve) => (release = resolve));
+    this.refreshGate = new Promise((resolve) => (release = resolve));
     return () => {
-      this.gate = null;
+      this.refreshGate = null;
       release();
     };
   }
@@ -104,7 +106,7 @@ export class FakeProviderAuth implements ProviderAuth {
     const current = await this.tokens();
     if (!current) throw new AuthError("Not signed in", true);
     this.refreshRequests++;
-    if (this.gate) await this.gate;
+    if (this.refreshGate) await this.refreshGate;
     const failure = this.nextFailure;
     this.nextFailure = null;
     if (failure === "permanent") {
@@ -139,6 +141,7 @@ export function fakeProviderAuthWorld(): ProviderAuthWorld {
     auth,
     store,
     approve: () => auth.approve(),
+    expireCode: () => auth.expireCode(),
     failNextRefresh: (kind) => auth.failNextRefresh(kind),
     holdRefreshes: () => auth.holdRefreshes(),
     refreshRequests: () => auth.refreshRequests,

@@ -19,7 +19,7 @@ const messages = (schemas as unknown as { messages: Record<string, HostMessage> 
 /** Every message name, sorted. */
 export const HOST_MESSAGES: readonly string[] = Object.keys(messages).sort();
 
-export function hostMessage(name: string): HostMessage & { to?: string } {
+export function hostMessage(name: string): HostMessage {
   const message = messages[name];
   if (!message) throw new Error(`unknown host.call message ${name}`);
   return message;

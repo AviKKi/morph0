@@ -6,8 +6,13 @@ package dev.morph0.contracts
  * keeps the JVM tests free of Android's stubbed `org.json`.
  */
 object Json {
+    /** Throws [IllegalArgumentException] for anything that isn't one whole JSON value. */
     fun parse(text: String): Any? = Parser(text).run {
-        val value = value()
+        val value = try {
+            value()
+        } catch (e: IndexOutOfBoundsException) {
+            throw IllegalArgumentException("unexpected end of JSON", e)
+        }
         skipSpace()
         require(at == text.length) { "trailing characters at $at" }
         value

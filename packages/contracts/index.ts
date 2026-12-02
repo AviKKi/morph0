@@ -14,7 +14,7 @@ export { DEFAULT_EFFORT } from "./src/turn";
 export type { ModelChoice, ReasoningEffort, TurnError, TurnEvent, TurnOutcome, TurnRequest, TurnRunner, TurnStatus, Usage, UserInput } from "./src/turn";
 
 export {
-  APP_ID, AppStoreError, CAPABILITIES, ENTRY_FILE, MAX_APP_ID_LENGTH, MAX_FILES, MAX_SOURCE_BYTES, SOURCE_PATH, STARTER_APP_TSX, STORAGE_QUOTA_BYTES,
+  APP_ID, AppStoreError, CAPABILITIES, ENTRY_FILE, ICON_COLOR, MAX_APP_ID_LENGTH, MAX_FILES, MAX_SOURCE_BYTES, SOURCE_PATH, STARTER_APP_TSX, STORAGE_QUOTA_BYTES,
 } from "./src/apps";
 export type { AppIcon, AppInfo, AppInfoPatch, AppStore, AppStoreErrorCode, AppSummary, Capability, NewApp, ReleaseLock, Version } from "./src/apps";
 

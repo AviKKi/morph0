@@ -1,5 +1,5 @@
 import { formatDiagnostic } from "../builder";
-import { CRASH_CONSOLE_LINES, RUN_DRAFT_MS } from "../runtime";
+import { CRASH_CONSOLE_LINES } from "../runtime";
 import type { AppStore, Version } from "../apps";
 import type { Builder, LinkResult } from "../builder";
 import type { ConsoleLine, CrashReport, RunResult, Runtime, RuntimeError } from "../runtime";
@@ -48,8 +48,8 @@ export class FakeRuntime implements Runtime {
     if (!this.shown.has(app)) throw new Error(`${app} is not open`);
   }
 
-  async runDraft(app: string, options: { durationMs?: number; signal?: AbortSignal } = {}): Promise<RunResult> {
-    void (options.durationMs ?? RUN_DRAFT_MS);
+  /** Runs no clock: the script says what the Draft did, whatever `durationMs` is. */
+  async runDraft(app: string, _options?: { durationMs?: number; signal?: AbortSignal }): Promise<RunResult> {
     const built = await this.build(app, "draft");
     if (!built.ok) return { ok: false, buildErrors: built.errors, runtimeError: null, console: [] };
     const script = this.scripts.get(app) ?? {};
@@ -80,7 +80,8 @@ export class FakeRuntime implements Runtime {
   private throwAt(built: Built, { message, marker }: { message: string; marker: string }): RuntimeError {
     const lines = built.bundle.split("\n");
     const index = lines.findIndex((l) => l.includes(marker));
-    const raw = `Error: ${message}\n    at <anonymous> (bundle.js:${index + 1}:${lines[index]?.indexOf(marker) + 1})`;
+    if (index === -1) throw new Error(`scriptView: marker ${JSON.stringify(marker)} is not in the bundle`);
+    const raw = `Error: ${message}\n    at <anonymous> (bundle.js:${index + 1}:${lines[index].indexOf(marker) + 1})`;
     return { message, stack: this.builder.mapStack(raw, built.sourceMap) };
   }
 

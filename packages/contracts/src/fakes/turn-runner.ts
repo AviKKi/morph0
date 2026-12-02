@@ -35,8 +35,10 @@ export class FakeTurnRunner implements TurnRunner {
       } catch (e) {
         return finish("failed", authFailure(e));
       }
-      const watchdog = new AbortController();
-      const abortRequest = () => watchdog.abort();
+      if (request.signal?.aborted) return finish("aborted", null);
+      // One controller ends the request on Stop or on silence; the watchdog runs from the request on.
+      const watchdog = new Watchdog(this.stallMs);
+      const abortRequest = () => watchdog.controller.abort();
       request.signal?.addEventListener("abort", abortRequest, { once: true });
       const body = {
         model: request.choice.model,
@@ -54,15 +56,18 @@ export class FakeTurnRunner implements TurnRunner {
           method: "POST",
           headers: { authorization: `Bearer ${key}`, "content-type": "application/json", accept: "text/event-stream" },
           body: JSON.stringify(body),
-          signal: watchdog.signal,
+          signal: watchdog.controller.signal,
         });
       } catch (e) {
+        watchdog.stop();
         request.signal?.removeEventListener("abort", abortRequest);
         if (request.signal?.aborted) return finish("aborted", null);
+        if (watchdog.fired) return finish("failed", this.stalled());
         return finish("failed", { kind: "provider", message: errorMessage(e), retryable: true });
       }
 
       if (response.status === 401) {
+        watchdog.stop();
         request.signal?.removeEventListener("abort", abortRequest);
         if (refreshed) return finish("failed", { kind: "sign_in_again", message: "ChatGPT rejected the session twice" });
         refreshed = true;
@@ -75,6 +80,7 @@ export class FakeTurnRunner implements TurnRunner {
         continue;
       }
       if (!response.ok) {
+        watchdog.stop();
         request.signal?.removeEventListener("abort", abortRequest);
         return finish("failed", httpFailure(response.status, await response.text().catch(() => "")));
       }
@@ -89,9 +95,7 @@ export class FakeTurnRunner implements TurnRunner {
         onEvent({ type: "usage", usage });
       }
       if (turn.ended === "aborted") return finish("aborted", null);
-      if (turn.ended === "stalled") {
-        return finish("failed", { kind: "stalled", message: `No reply from ChatGPT for ${this.stallMs / 1000} s` });
-      }
+      if (turn.ended === "stalled") return finish("failed", this.stalled());
       if (turn.ended === "error") return finish("failed", { kind: "provider", message: turn.error, retryable: true });
 
       input.push(...turn.items);
@@ -112,30 +116,24 @@ export class FakeTurnRunner implements TurnRunner {
     return this.options.stallTimeoutMs ?? 60_000;
   }
 
-  private async readStream(response: Response, watchdog: AbortController, signal: AbortSignal | undefined, onEvent: (e: TurnEvent) => void) {
+  private stalled(): TurnError {
+    return { kind: "stalled", message: `No reply from ChatGPT for ${this.stallMs / 1000} s` };
+  }
+
+  private async readStream(response: Response, watchdog: Watchdog, signal: AbortSignal | undefined, onEvent: (e: TurnEvent) => void) {
     const items: Json[] = [];
     let usage: Usage | null = null;
     let partialText = "";
     let visible = false;
-    let stalled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const arm = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        stalled = true;
-        watchdog.abort();
-      }, this.stallMs);
-    };
     const reader = response.body!.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
     let ended: "completed" | "aborted" | "stalled" | "error" | null = null;
     let error = "";
-    arm();
     try {
       while (ended === null) {
         const { done, value } = await reader.read();
-        arm();
+        watchdog.arm();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const cut = buffer.lastIndexOf("\n\n");
@@ -176,10 +174,10 @@ export class FakeTurnRunner implements TurnRunner {
         error = "The stream ended before the response completed";
       }
     } catch (e) {
-      ended = signal?.aborted ? "aborted" : stalled ? "stalled" : "error";
+      ended = signal?.aborted ? "aborted" : watchdog.fired ? "stalled" : "error";
       error = errorMessage(e);
     } finally {
-      clearTimeout(timer);
+      watchdog.stop();
       reader.cancel().catch(() => {});
     }
     return { items, usage, partialText, ended, error };
@@ -210,6 +208,29 @@ export class FakeTurnRunner implements TurnRunner {
     }
     onEvent({ type: "tool_end", toolCallId, name, isError, text, details });
     return { text, isError };
+  }
+}
+
+/** Aborts its controller when `arm` isn't called again within `ms`. Armed from construction. */
+class Watchdog {
+  readonly controller = new AbortController();
+  fired = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(private readonly ms: number) {
+    this.arm();
+  }
+
+  arm() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.fired = true;
+      this.controller.abort();
+    }, this.ms);
+  }
+
+  stop() {
+    clearTimeout(this.timer);
   }
 }
 

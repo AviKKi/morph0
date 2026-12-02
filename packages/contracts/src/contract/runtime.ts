@@ -100,6 +100,20 @@ export function runtimeContract(name: string, makeWorld: () => RuntimeWorld | Pr
       expect(reports.length).toBe(1);
     });
 
+    test("Restart app reloads a crashed view, which keeps reporting crashes", async () => {
+      const world = await makeWorld();
+      const id = await draftApp(world, { "App.tsx": GOOD, "lib/risky.ts": "export const risky = () => \"fine\";\n" });
+      const reports: CrashReport[] = [];
+      world.runtime.onCrash((r) => reports.push(r));
+      await world.runtime.open(id, "draft");
+      await world.crash(id, "first", 1);
+      await world.runtime.restart(id);
+      await world.crash(id, "second", 1);
+      expect(reports.map((r) => [r.version, r.error.message])).toEqual([["draft", "first"], ["draft", "second"]]);
+      await world.runtime.close(id);
+      await expect(world.runtime.restart(id)).rejects.toThrow();
+    });
+
     test("opening a version that never built shows its build errors as a crash", async () => {
       const world = await makeWorld();
       const id = await draftApp(world, { "App.tsx": GOOD, "lib/risky.ts": "export function risky( {\n" });

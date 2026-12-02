@@ -35,6 +35,10 @@ export type TurnOutcome = {
    */
   messages: Json[];
   error: TurnError | null;
+  /**
+   * The last model call's token counts. Its input is the whole Conversation so far, so this is what the
+   * token display and the ~80%-of-context banner read (summing calls would count history twice).
+   */
   usage: Usage | null;
 };
 

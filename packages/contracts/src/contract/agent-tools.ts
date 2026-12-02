@@ -96,13 +96,29 @@ export function agentToolsContract(name: string, makeWorld: () => AgentToolsWorl
       expect(await world.apps.readData(id, "draft")).toEqual({ entries: '[{"amount":5}]' });
     });
 
-    test("another Conversation can't edit a Mini App this one is editing", async () => {
+    test("another Conversation can't change a Mini App this one is editing", async () => {
       const { world, tools, id } = await setup();
       await tools.write_file.execute("t1", { app: id, path: "lib/a.ts", content: "export {};\n" });
       const other = world.toolsFor("conversation-2");
-      await expect(other.write_file.execute("t2", { app: id, path: "lib/b.ts", content: "export {};\n" })).rejects.toThrow(
-        "Budget Tracker is being edited in another Conversation",
-      );
+      const busy = "Budget Tracker is being edited in another Conversation";
+      await expect(other.write_file.execute("t2", { app: id, path: "lib/b.ts", content: "export {};\n" })).rejects.toThrow(busy);
+      await expect(other.edit_file.execute("t3", { app: id, path: "lib/a.ts", edits: [{ oldText: "export", newText: "x" }] })).rejects.toThrow(busy);
+      await expect(other.delete_file.execute("t4", { app: id, path: "lib/a.ts" })).rejects.toThrow(busy);
+      await expect(other.update_app_info.execute("t5", { app: id, name: "Mine" })).rejects.toThrow(busy);
+      await expect(other.discard_draft.execute("t6", { app: id })).rejects.toThrow(busy);
+      expect(await world.apps.get(id)).toMatchObject({ name: "Budget Tracker", hasDraft: true });
+    });
+
+    test("update_app_info changes app.json but never the id", async () => {
+      const { world, tools, id } = await setup();
+      await tools.update_app_info.execute("t1", { app: id, name: "Money", capabilities: ["storage", "sms.read"] });
+      expect(await world.apps.get(id)).toMatchObject({ id, name: "Money", capabilities: ["storage", "sms.read"] });
+    });
+
+    test("read_logs reads a version's console lines", async () => {
+      const { world, tools, id } = await setup();
+      await world.apps.appendLogs(id, "draft", ["warn: total is NaN"]);
+      expect(text(await tools.read_logs.execute("t1", { app: id, version: "draft" }))).toContain("total is NaN");
     });
 
     test("propose_keep never keeps: only the user does", async () => {

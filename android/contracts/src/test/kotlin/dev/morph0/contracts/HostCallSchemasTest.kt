@@ -62,6 +62,7 @@ class HostCallSchemasTest {
         assertTrue(e.message!!, e.message!!.startsWith("files.read request: $.path: does not match"))
         assertThrows(IllegalArgumentException::class.java) { HostCallSchemas.validate("host.nope", "request", null) }
         assertThrows(IllegalArgumentException::class.java) { SchemaValidator.validate(Json.parse("""{"format":"email"}"""), "a") }
+        assertThrows(IllegalArgumentException::class.java) { Json.parse("""{"a": [1, 2""") }
     }
 
     private fun resource(name: String) = javaClass.classLoader!!.getResource(name)!!.readText()

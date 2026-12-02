@@ -11,7 +11,9 @@ export type ScriptedReply =
   /** 200 `text/event-stream`. `stall`: after the events, the connection stays open and silent. */
   | { kind: "stream"; events: CodexEvent[]; stall?: boolean; chunkBytes?: number; delayMs?: number }
   /** Any other HTTP answer, e.g. 401 or 429. */
-  | { kind: "http"; status: number; body: Json; headers?: Record<string, string> };
+  | { kind: "http"; status: number; body: Json; headers?: Record<string, string> }
+  /** No response at all, not even headers, until the request is aborted. */
+  | { kind: "silent" };
 
 export type RecordedRequest = {
   url: string;
@@ -48,6 +50,11 @@ export function scriptedCodex(replies: readonly ScriptedReply[]): ScriptedCodex 
     log.push(record);
     const reply = queue.shift();
     if (!reply) throw new Error(`scripted Codex: no reply for request ${log.length}`);
+    if (reply.kind === "silent") {
+      return new Promise<Response>((_, reject) => {
+        signal?.addEventListener("abort", () => ((record.aborted = true), reject(abortError(signal))), { once: true });
+      });
+    }
     if (reply.kind === "http") {
       return new Response(JSON.stringify(reply.body), {
         status: reply.status,
@@ -165,6 +172,11 @@ export const codexReplies = {
   /** Any other HTTP failure (e.g. 500, 503). */
   httpError(status: number, message = "Internal server error"): ScriptedReply {
     return { kind: "http", status, body: { error: { message, type: "server_error" } } };
+  },
+
+  /** Never answers: no headers, no bytes, until the request is aborted. */
+  silent(): ScriptedReply {
+    return { kind: "silent" };
   },
 
   /** Starts answering (`text` so far), then goes silent: no bytes, no keep-alives, no end. */

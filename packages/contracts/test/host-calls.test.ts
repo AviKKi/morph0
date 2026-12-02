@@ -27,9 +27,9 @@ describe("host.call schemas", () => {
 
   test("the namespaces stay apart: Mini App views send only morph0.*, never host.*/auth.*", () => {
     for (const name of HOST_MESSAGES) {
-      const { from } = hostMessage(name);
-      if (from === "miniapp") expect(name.startsWith("morph0.")).toBe(true);
-      if (name.startsWith("morph0.")) expect(from === "miniapp" || hostMessage(name).to === "miniapp").toBe(true);
+      const message = hostMessage(name);
+      if (message.from === "miniapp") expect(name.startsWith("morph0.")).toBe(true);
+      if (name.startsWith("morph0.")) expect(message.from === "miniapp" || (message.kind === "event" && message.to === "miniapp")).toBe(true);
     }
   });
 

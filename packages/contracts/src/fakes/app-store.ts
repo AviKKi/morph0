@@ -1,8 +1,8 @@
-import { APP_ID, AppStoreError, CAPABILITIES, ENTRY_FILE, MAX_APP_ID_LENGTH, MAX_FILES, MAX_SOURCE_BYTES, SOURCE_PATH, STARTER_APP_TSX } from "../apps";
+import { APP_ID, AppStoreError, CAPABILITIES, ENTRY_FILE, ICON_COLOR, MAX_APP_ID_LENGTH, MAX_FILES, MAX_SOURCE_BYTES, SOURCE_PATH, STARTER_APP_TSX } from "../apps";
 import type { AppInfo, AppInfoPatch, AppStore, AppSummary, NewApp, ReleaseLock, Version } from "../apps";
 import type { AppStoreWorld } from "../contract/app-store";
 
-type Record_ = {
+type AppRecord = {
   info: AppInfo;
   stable: Map<string, string> | null;
   draft: Map<string, string> | null;
@@ -11,7 +11,7 @@ type Record_ = {
   logs: { stable: string[]; draft: string[] };
 };
 
-export type FakeAppStoreBacking = Map<string, Record_>;
+export type FakeAppStoreBacking = Map<string, AppRecord>;
 
 /**
  * In-memory AppStore. Stores over one `backing` share it (a restart); edit locks belong to one store
@@ -151,7 +151,7 @@ export class FakeAppStore implements AppStore {
     this.dataOf(id, version).set(key, value);
   }
 
-  private startDraft(record: Record_) {
+  private startDraft(record: AppRecord) {
     if (record.draft) return;
     record.draft = new Map(record.stable ?? []);
     record.draftData = new Map(record.data);
@@ -162,13 +162,13 @@ export class FakeAppStore implements AppStore {
     return { ...clone(record.info), hasStable: record.stable !== null, hasDraft: record.draft !== null };
   }
 
-  private record(id: string): Record_ {
+  private record(id: string): AppRecord {
     const record = this.storage.get(id);
     if (!record) throw new AppStoreError("not_found", `No Mini App with id ${id}`);
     return record;
   }
 
-  private withDraft(id: string): Record_ {
+  private withDraft(id: string): AppRecord {
     const record = this.record(id);
     if (!record.draft) throw new AppStoreError("no_draft", `${record.info.name} has no Draft`);
     return record;
@@ -207,7 +207,7 @@ function checkInfo(info: NewApp) {
   if (typeof info.name !== "string" || info.name.trim() === "") problems.push("name must not be empty");
   if (typeof info.description !== "string" || /[\r\n]/.test(info.description)) problems.push("description must be one line");
   if (!info.icon || typeof info.icon.emoji !== "string" || info.icon.emoji === "") problems.push("icon.emoji must not be empty");
-  if (!info.icon || !/^#[0-9a-fA-F]{6}$/.test(info.icon.color)) problems.push("icon.color must be #rrggbb");
+  if (!info.icon || !ICON_COLOR.test(info.icon.color)) problems.push("icon.color must be #rrggbb");
   if (!Array.isArray(info.capabilities) || info.capabilities.some((c) => !CAPABILITIES.includes(c))) {
     problems.push(`capabilities must be among ${CAPABILITIES.join(", ")}`);
   }

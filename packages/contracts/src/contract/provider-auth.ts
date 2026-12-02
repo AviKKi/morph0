@@ -12,6 +12,8 @@ export type ProviderAuthWorld = {
   store: TokenStore;
   /** The user approves the code on screen. */
   approve(): void;
+  /** The code on screen expires before the user approves it (`403 deviceauth_user_code_expired`). */
+  expireCode(): void;
   /** The next refresh request fails, permanently (`invalid_grant`) or transiently (HTTP 503). */
   failNextRefresh(kind: "permanent" | "transient"): void;
   /** Refresh requests wait until the returned release is called. */
@@ -65,6 +67,12 @@ export function providerAuthContract(name: string, makeWorld: () => ProviderAuth
       const controller = new AbortController();
       const signing = world.auth.signIn(() => controller.abort(), controller.signal);
       await expect(signing).rejects.toThrow();
+      expect(await world.auth.state()).toBe("signedOut");
+    });
+
+    test("an expired device code ends sign-in with code_expired, and it stays signed out", async () => {
+      const world = await makeWorld();
+      await expect(world.auth.signIn(() => world.expireCode())).rejects.toMatchObject({ name: "AuthError", code: "code_expired", permanent: false });
       expect(await world.auth.state()).toBe("signedOut");
     });
 

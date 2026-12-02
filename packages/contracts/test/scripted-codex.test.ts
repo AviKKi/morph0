@@ -119,6 +119,19 @@ describe("scriptedCodex", () => {
     await expect(next).rejects.toThrow();
   });
 
+  test("a silent server never answers until the request is aborted", async () => {
+    const codex = scriptedCodex([codexReplies.silent()]);
+    const controller = new AbortController();
+    let settled = false;
+    const pending = post(codex.fetch, controller.signal);
+    pending.then(() => (settled = true), () => (settled = true));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(settled).toBe(false);
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+    expect(codex.requests()[0].aborted).toBe(true);
+  });
+
   test("a request with no reply left fails loudly", async () => {
     const codex = scriptedCodex([]);
     await expect(post(codex.fetch)).rejects.toThrow("scripted Codex: no reply for request 1");

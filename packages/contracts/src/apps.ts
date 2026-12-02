@@ -8,6 +8,9 @@ export const CAPABILITIES: readonly Capability[] = ["storage", "network", "sms.r
 /** Which copy of a Mini App: the one the user runs, or the in-progress edit. */
 export type Version = "stable" | "draft";
 
+/** An icon colour: `#rrggbb`. */
+export const ICON_COLOR = /^#[0-9a-fA-F]{6}$/;
+
 /** The launcher icon: an emoji on a colour (`#rrggbb`). */
 export type AppIcon = { emoji: string; color: string };
 

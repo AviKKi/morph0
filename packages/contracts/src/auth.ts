@@ -26,10 +26,13 @@ export type DeviceCode = { userCode: string; verificationUri: string; /** ms sin
  */
 export class AuthError extends Error {
   readonly permanent: boolean;
-  constructor(message: string, permanent: boolean) {
+  /** `code_expired`: the device code expired before the user approved it ("code expired, try again"). */
+  readonly code: "code_expired" | null;
+  constructor(message: string, permanent: boolean, code: "code_expired" | null = null) {
     super(message);
     this.name = "AuthError";
     this.permanent = permanent;
+    this.code = code;
   }
 }
 
@@ -48,8 +51,9 @@ export interface ProviderAuth {
   /** Hears every state change. Returns the unsubscribe. */
   subscribe(listener: (state: AuthState) => void): () => void;
   /**
-   * Device-code sign-in. `onCode` fires with each code to show (a new one if the last expired). Resolves
-   * once signed in; rejects with an `AuthError` (or the abort reason when `signal` aborts).
+   * Device-code sign-in: `onCode` fires once with the code to show. Resolves once signed in. Rejects
+   * with an `AuthError`: `code_expired` when the code expired unapproved (terminal: the user tries
+   * again); or with the abort reason when `signal` aborts.
    */
   signIn(onCode: (code: DeviceCode) => void, signal?: AbortSignal): Promise<void>;
   /** Throws `AuthError` (permanent when signed out). */

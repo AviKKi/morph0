@@ -47,7 +47,10 @@ export function createFakeAgentTools(deps: FakeAgentToolsDeps): { tools: AgentTo
       await editing(app.id);
       return reply(`Created ${app.name} as a Draft with id ${app.id}.`, { app: app.id });
     },
-    update_app_info: async ({ app, ...patch }) => reply(JSON.stringify(await deps.apps.updateInfo(app, patch))),
+    update_app_info: async ({ app, ...patch }) => {
+      await editing(app);
+      return reply(JSON.stringify(await deps.apps.updateInfo(app, patch)));
+    },
     list_files: async ({ app }) => reply((await deps.apps.listFiles(app, await version(deps.apps, app))).join("\n")),
     read_file: async ({ app, path, offset = 1, limit }) => {
       const lines = (await deps.apps.readFile(app, await version(deps.apps, app), path)).split("\n");
@@ -93,7 +96,7 @@ export function createFakeAgentTools(deps: FakeAgentToolsDeps): { tools: AgentTo
       return reply("Showed the user a Keep card. Only the user can Keep.");
     },
     discard_draft: async ({ app }) => {
-      await deps.apps.get(app);
+      await editing(app);
       if (!(await deps.confirmDiscard(app))) throw new Error("The user chose to keep the Draft.");
       await deps.apps.discard(app);
       return reply("Discarded the Draft.");

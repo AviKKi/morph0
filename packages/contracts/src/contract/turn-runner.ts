@@ -200,6 +200,11 @@ export function turnRunnerContract(name: string, makeWorld: (setup: TurnRunnerSe
       expect(took >= STALL_MS && took < STALL_MS + 1000).toBe(true);
     });
 
+    test("a server that never answers is cut by the watchdog as a stall too", async () => {
+      const { outcome } = await run([codexReplies.silent()]);
+      expect(outcome).toMatchObject({ status: "failed", error: { kind: "stalled" } });
+    });
+
     test("other HTTP failures end the turn with a provider error", async () => {
       const { outcome } = await run([codexReplies.httpError(500)]);
       expect(outcome).toMatchObject({ status: "failed", error: { kind: "provider" } });

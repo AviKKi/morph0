@@ -1,5 +1,6 @@
 // The Agent's tools (#10): names, parameter schemas and the Pi-compatible AgentTool shape. agent-tools
 // implements them; the turn runner hands them to Pi. Every tool that acts on a Mini App takes its id.
+import { CAPABILITIES, ICON_COLOR } from "./apps";
 import type { AppIcon, Capability, Version } from "./apps";
 import type { Json } from "./json";
 import type { Schema } from "./schema";
@@ -51,14 +52,14 @@ const path = { type: "string", minLength: 1, description: "Relative source path,
 const version = { enum: ["draft", "stable"] };
 const capabilities = {
   type: "array",
-  items: { enum: ["storage", "network", "sms.read", "sensors", "location"] },
+  items: { enum: [...CAPABILITIES] },
   description: "Capabilities the Mini App uses. storage needs no prompt; the others ask the user at first use.",
 };
 const icon = {
   type: "object",
   required: ["emoji", "color"],
   additionalProperties: false,
-  properties: { emoji: { type: "string", minLength: 1 }, color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" } },
+  properties: { emoji: { type: "string", minLength: 1 }, color: { type: "string", pattern: ICON_COLOR.source } },
 };
 const appOnly = (description: string) => ({
   description,
@@ -109,7 +110,7 @@ export const AGENT_TOOLS: { readonly [K in AgentToolName]: { readonly descriptio
     },
   },
   edit_file: {
-    description: "Replace exact text in a Draft source file. Each oldText must match once. Compiles the file and returns its syntax errors.",
+    description: "Replace text in a Draft source file. Each oldText must identify one place (exact match first, then Pi's whitespace-tolerant fallback). Compiles the file and returns its syntax errors.",
     parameters: {
       type: "object",
       required: ["app", "path", "edits"],

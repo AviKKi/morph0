@@ -93,7 +93,7 @@ declare module "morph0" {
   export const sensors: {
     watch(sensor: MotionSensor, options: { hz?: number }, callback: (reading: MotionReading) => void): () => void;
     watch(sensor: "light", options: { hz?: number }, callback: (reading: LightReading) => void): () => void;
-    /** Steps counted since the device booted. */
+    /** Steps counted since the device booted. Android asks for Physical activity after the user's Allow. */
     steps(): Promise<number>;
   };
 
