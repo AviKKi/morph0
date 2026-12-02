@@ -1109,6 +1109,8 @@ dependencies = [
  "nsh-base",
  "nsh-bundler",
  "nsh-core",
+ "oxc",
+ "oxc_sourcemap",
  "serde_json",
 ]
 

@@ -1,0 +1,16 @@
+{
+  "name": "@morph0/builder",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Builder (#15, #27): each Mini App file through the on-device compiler, the linker into one bundle and source map, path:line:col errors and stack mapping, over compiler.* host.calls.",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "dependencies": {
+    "@morph0/contracts": "workspace:*"
+  },
+  "scripts": {
+    "test": "../../scripts/nsh test",
+    "typecheck": "../../scripts/nsh check"
+  }
+}

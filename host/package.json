@@ -4,8 +4,12 @@
   "private": true,
   "description": "The Host's UI (NSH TSX), prebuilt into the APK's assets at build time.",
   "dependencies": {
+    "@morph0/app-store": "workspace:*",
     "@morph0/auth": "workspace:*",
-    "@morph0/contracts": "workspace:*"
+    "@morph0/builder": "workspace:*",
+    "@morph0/contracts": "workspace:*",
+    "@morph0/host-files": "workspace:*",
+    "@morph0/runtime": "workspace:*"
   },
   "scripts": {
     "test": "../scripts/nsh test",

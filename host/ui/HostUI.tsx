@@ -1,6 +1,7 @@
 // The Host UI's screens and how they connect: sign-in (first run, and whenever chat needs it), home
-// (the launcher, which opens signed out too), and settings (sign out).
+// (the Mini App launcher, which opens signed out too), and settings (sign out).
 import type { AuthState, ProviderAuth } from "@morph0/contracts";
+import type { Services } from "../services";
 import { cleanup, signal } from "nsh";
 import { createNavStack, NavPage, NavStack } from "nsh/base";
 import { Home } from "./Home";
@@ -17,8 +18,8 @@ export type Shell = {
 
 type Route = { name: "loading" } | { name: "signIn" } | { name: "home" } | { name: "settings" };
 
-export function HostUI(props: { auth: ProviderAuth; shell: Shell }) {
-  const { auth, shell } = props;
+export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Services }) {
+  const { auth, shell, services } = props;
   const session = signal<AuthState | null>(null);
   const shellName = signal<string | null>(null);
   const nav = createNavStack<Route>([{ name: "loading" }]);
@@ -55,7 +56,7 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell }) {
           case "home":
             return (
               <NavPage headerVisible={false} class="flex-1 bg-background">
-                <Home signedIn={() => session() === "signedIn"} onSignIn={goSignIn} onSettings={() => nav.push({ name: "settings" })} />
+                <Home services={services} signedIn={() => session() === "signedIn"} onSignIn={goSignIn} onSettings={() => nav.push({ name: "settings" })} />
               </NavPage>
             );
           case "settings":

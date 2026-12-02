@@ -1,0 +1,8 @@
+{
+  "name": "Morph0 host-files",
+  "id": "dev.morph0.host-files",
+  "version": "0.0.0",
+  "build": 1,
+  "entry": "index.ts",
+  "capabilities": {}
+}

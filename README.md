@@ -48,7 +48,7 @@ scripts/build-compiler.sh --test            # the compiler crate's tests on this
 ANDROID_SERIAL=emulator-5554 scripts/e2e.sh # build, install and check on an emulator
 ```
 
-CI (`.github/workflows/ci.yml`) runs everything except `e2e.sh` on every PR. Emulator integration runs locally.
+CI (`.github/workflows/ci.yml`) runs everything except `e2e.sh` on every PR. Emulator integration runs locally. `e2e.sh` clears Morph0's data on the device, installs the launcher's ten-file demo Mini App (`host/src/demo-app.ts`), opens, closes, reopens and deletes it, and prints the on-device build timings.
 
 ## Contracts
 

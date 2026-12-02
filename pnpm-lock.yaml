@@ -10,12 +10,30 @@ importers:
 
   host:
     dependencies:
+      '@morph0/app-store':
+        specifier: workspace:*
+        version: link:../packages/app-store
       '@morph0/auth':
         specifier: workspace:*
         version: link:../packages/auth
+      '@morph0/builder':
+        specifier: workspace:*
+        version: link:../packages/builder
       '@morph0/contracts':
         specifier: workspace:*
         version: link:../packages/contracts
+      '@morph0/host-files':
+        specifier: workspace:*
+        version: link:../packages/host-files
+      '@morph0/runtime':
+        specifier: workspace:*
+        version: link:../packages/runtime
+
+  packages/app-store:
+    dependencies:
+      '@morph0/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/auth:
     dependencies:
@@ -23,4 +41,22 @@ importers:
         specifier: workspace:*
         version: link:../contracts
 
+  packages/builder:
+    dependencies:
+      '@morph0/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+
   packages/contracts: {}
+
+  packages/host-files:
+    dependencies:
+      '@morph0/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+
+  packages/runtime:
+    dependencies:
+      '@morph0/contracts':
+        specifier: workspace:*
+        version: link:../contracts

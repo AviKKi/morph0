@@ -62,4 +62,88 @@ echo "✓ first run shows 'Sign in with ChatGPT' after reading the token store"
 pkg="$("$ADB" shell dumpsys package "$PKG")"
 grep -q "ALLOW_BACKUP" <<<"$pkg" && fail "allowBackup is on"
 grep -q "NSH error" <<<"$(log E)" && fail "NSH reported an error"
+
+# 4. A multi-file Mini App from the launcher (#27), from a clean install: the ten-file demo is built on
+#    device, opens full screen, Back returns to the launcher, its bundle is a cache that survives a
+#    restart, and Delete (after confirming) removes it.
+screen() { "$ADB" exec-out uiautomator dump /dev/tty 2>/dev/null || true; }
+# The centre of the first node whose text (or content-desc) is exactly $1, as "x y".
+centre() {
+  screen | tr '>' '\n' | grep -E "(text|content-desc)=\"$1\"" | head -1 |
+    sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' | awk '{ print int(($1+$3)/2), int(($2+$4)/2) }'
+}
+wait_for() { # wait_for TEXT [gone]
+  for _ in $(seq 1 30); do
+    if grep -qF "text=\"$1\"" <<<"$(screen)"; then [ "${2:-}" = gone ] || return 0; else [ "${2:-}" = gone ] && return 0; fi
+    sleep 0.5
+  done
+  return 1
+}
+tap() { local at; at="$(centre "$1")"; [ -n "$at" ] || fail "nothing reads '$1'"; "$ADB" shell input tap $at; }
+hold() { local at; at="$(centre "$1")"; [ -n "$at" ] || fail "nothing reads '$1'"; "$ADB" shell input swipe $at $at 1200; }
+# Signed out (pm clear), the Host starts on sign-in; Mini Apps don't need ChatGPT: "Not now" is home.
+launch_home() {
+  "$ADB" shell am start -W -n "$PKG/dev.morph0.shell.MainActivity" >/dev/null
+  wait_for "Not now" || fail "no 'Not now' on the sign-in screen"
+  tap "Not now"
+  wait_for "Install demo Mini App" || fail "home has no 'Install demo Mini App'"
+}
+# Timings the Host logs: Kotlin's (compile, link, load, first render) and the launcher's own open.
+perf() { "$ADB" logcat -d -s morph0:I nsh:I | grep -E "perf " | sed -E 's/.*(perf .*)/\1/'; }
+
+"$ADB" shell am force-stop "$PKG"
+"$ADB" shell pm clear "$PKG" >/dev/null
+"$ADB" logcat -c
+launch_home
+tap "Install demo Mini App"
+wait_for "Demo" || fail "the demo's card never showed"
+echo "✓ demo Mini App installed: its card shows in the launcher"
+
+"$ADB" logcat -c
+tap "Demo"
+wait_for "10 files, linked on device" || fail "the demo never rendered"
+wait_for "Tapped 0 times" || fail "the demo's counter never rendered"
+compiles="$(log I | grep -c "perf compiler.compile" || true)"
+[ "$compiles" = 10 ] || fail "expected 10 files compiled, saw $compiles"
+log I | grep -q "perf compiler.link 10 modules" || fail "the demo was not linked"
+echo "✓ demo opened full screen: 10 files compiled and linked on device"
+perf | sed 's/^/    /'
+tap "Tap me"
+wait_for "Tapped 1 time" || fail "the demo's button did nothing"
+echo "✓ the demo runs: its button works"
+
+"$ADB" shell input keyevent KEYCODE_BACK
+wait_for "10 files, linked on device" gone || fail "Back did not close the Mini App"
+wait_for "Install demo Mini App" || fail "Back did not return to the launcher"
+"$ADB" shell dumpsys activity activities | grep -q "topResumedActivity=.*$PKG" || fail "Back left the Host"
+echo "✓ Back returned to the launcher"
+
+"$ADB" shell am force-stop "$PKG"
+"$ADB" logcat -c
+launch_home
+wait_for "Demo" || fail "the demo is gone after a restart"
+tap "Demo"
+wait_for "10 files, linked on device" || fail "the demo never rendered after a restart"
+log I | grep -q "perf compiler.compile" && fail "a cached bundle was rebuilt"
+echo "✓ after a restart the demo opens from its cached bundle (no compile)"
+perf | sed 's/^/    /'
+"$ADB" shell input keyevent KEYCODE_BACK
+wait_for "Install demo Mini App" || fail "Back did not return to the launcher"
+
+hold "Demo"
+wait_for "Delete Demo?" || fail "a long press did not ask to delete"
+tap "Cancel"
+wait_for "Delete Demo?" gone || fail "Cancel did not close the dialog"
+wait_for "Demo" || fail "Cancel deleted the demo"
+hold "Demo"
+wait_for "Delete Demo?" || fail "a long press did not ask to delete"
+tap "Delete"
+wait_for "No Mini Apps yet." || fail "Delete did not remove the demo"
+"$ADB" shell am force-stop "$PKG"
+launch_home
+wait_for "No Mini Apps yet." || fail "the deleted demo came back after a restart"
+echo "✓ deleting the demo asks first, then removes it for good"
+grep -q "NSH error" <<<"$(log E)" && fail "NSH reported an error"
+grep -q "Mini App .* error" <<<"$(log E)" && fail "a Mini App reported an error"
+
 echo "✓ e2e passed on $ANDROID_SERIAL"

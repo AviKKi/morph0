@@ -4,7 +4,7 @@
   "version": "0.0.1",
   "build": 1,
   "capabilities": {
-    "host": ["host.*", "shell.openCustomTab", "auth.tokens.*"],
+    "host": ["host.*", "shell.openCustomTab", "auth.tokens.*", "files.*", "compiler.*", "runtime.*"],
     "network": { "hosts": ["auth.openai.com"] },
     "clipboard": true
   }

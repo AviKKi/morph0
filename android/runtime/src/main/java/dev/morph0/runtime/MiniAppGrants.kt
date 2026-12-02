@@ -1,0 +1,30 @@
+package dev.morph0.runtime
+
+/**
+ * What a Mini App's view may do in NSH (`NshView.setGrantedCapabilities`): only the Bridge's `morph0.*`
+ * calls of the Capabilities it declares, each by its exact name. Never a wildcard, never `host.*`,
+ * `auth.*`, `files.*` or any other Host call, and NSH's own `fs`, `process`, network, clipboard, picker,
+ * status bar and URL opening all off. `network` (fetch) is granted per view by the Bridge's consent
+ * (#33), not here.
+ */
+object MiniAppGrants {
+    /** The Bridge calls behind each Capability (packages/contracts/schemas/host-calls.json). */
+    val CALLS: Map<String, List<String>> = mapOf(
+        "storage" to listOf("morph0.storage.load", "morph0.storage.set", "morph0.storage.remove", "morph0.storage.clear"),
+        "network" to emptyList(),
+        "sms.read" to listOf("morph0.sms.query"),
+        "sensors" to listOf("morph0.sensors.watch", "morph0.sensors.unwatch", "morph0.sensors.steps"),
+        "location" to listOf("morph0.location.current", "morph0.location.watch", "morph0.location.unwatch"),
+    )
+
+    /** The `host` grant: `storage` always (it never prompts), plus each declared Capability's calls. */
+    fun hostCalls(capabilities: List<String>): List<String> =
+        (listOf("storage") + capabilities).distinct().flatMap { CALLS[it].orEmpty() }.distinct().sorted()
+
+    /** The JSON `setGrantedCapabilities` takes: everything off but [hostCalls]. */
+    fun json(capabilities: List<String>): String {
+        val host = hostCalls(capabilities).joinToString(",") { "\"$it\"" }
+        return """{"network":{"hosts":[],"http":[]},"process":{"execute":[],"exit":false,"env":[]},""" +
+            """"fs":{"read":[],"write":[]},"statusBar":false,"clipboard":false,"picker":false,"openUrl":false,"host":[$host]}"""
+    }
+}

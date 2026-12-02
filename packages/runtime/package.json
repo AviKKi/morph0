@@ -1,0 +1,16 @@
+{
+  "name": "@morph0/runtime",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The runtime's TS face (#27): builds Mini Apps into their bundle cache and runs them in Kotlin's views over runtime.* host.calls; crash reports with mapped stacks; console to logs.",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "dependencies": {
+    "@morph0/contracts": "workspace:*"
+  },
+  "scripts": {
+    "test": "../../scripts/nsh test",
+    "typecheck": "../../scripts/nsh check"
+  }
+}

@@ -1,0 +1,121 @@
+// The launcher (#27): the Mini Apps as cards (emoji on its colour, name, "Draft" for one never kept).
+// Tapping a card builds it if needed and opens it full screen; a long press offers Delete, after a
+// confirmation. "Install demo Mini App" writes the checked-in ten-file demo and keeps it.
+import { signal, Text, View } from "nsh";
+import { AlertDialog } from "nsh/base";
+import type { AppSummary } from "@morph0/contracts";
+import { DEMO_APP, DEMO_FILES } from "./demo-app";
+import type { Services } from "../services";
+
+export function Launcher(props: { services: Services }) {
+  const { apps, runtime } = props.services;
+  const list = signal<AppSummary[]>([]);
+  const status = signal("");
+
+  const refresh = async () => {
+    try {
+      list.set(await apps.list());
+    } catch (e) {
+      status.set(`Couldn't read Mini Apps: ${messageOf(e)}`);
+    }
+  };
+
+  runtime.onCrash((report) => {
+    const name = list().find((a) => a.id === report.app)?.name ?? report.app;
+    status.set(`${name} stopped: ${report.error.message}`);
+  });
+
+  const open = async (app: AppSummary) => {
+    status.set(`Opening ${app.name}…`);
+    const started = Date.now();
+    try {
+      await runtime.open(app.id, app.hasStable ? "stable" : "draft");
+      console.log(`perf open ${app.id} ${Date.now() - started} ms`);
+      if (status() === `Opening ${app.name}…`) status.set("");
+    } catch (e) {
+      status.set(`Couldn't open ${app.name}: ${messageOf(e)}`);
+    }
+  };
+
+  const confirmDelete = async (app: AppSummary) => {
+    const { action } = await AlertDialog.show({
+      title: `Delete ${app.name}?`,
+      description: "Its code, its Draft and its data are removed. This can't be undone.",
+      actions: [
+        { label: "Cancel", role: "cancel", id: "cancel" },
+        { label: "Delete", role: "destructive", id: "delete" },
+      ],
+    });
+    if (action !== "delete") return;
+    try {
+      await runtime.close(app.id).catch(() => {});
+      await apps.deleteApp(app.id);
+      status.set(`Deleted ${app.name}`);
+    } catch (e) {
+      status.set(`Couldn't delete ${app.name}: ${messageOf(e)}`);
+    }
+    await refresh();
+  };
+
+  const installDemo = async () => {
+    status.set("Installing the demo…");
+    try {
+      const { id } = await apps.create(DEMO_APP);
+      for (const [path, source] of Object.entries(DEMO_FILES)) await apps.writeFile(id, path, source);
+      await apps.keep(id);
+      status.set("");
+    } catch (e) {
+      status.set(`Couldn't install the demo: ${messageOf(e)}`);
+    }
+    await refresh();
+  };
+
+  void refresh();
+
+  return (
+    <View style={{ alignSelf: "stretch", gap: 16 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+        {list().map((app) => (
+          <AppCard app={app} onOpen={() => open(app)} onDelete={() => confirmDelete(app)} />
+        ))}
+      </View>
+      <If when={list().length === 0}>
+        <Text class="text-base text-muted-foreground">No Mini Apps yet.</Text>
+      </If>
+      <View testID="install-demo" onPress={installDemo} style={{ alignSelf: "flex-start", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, backgroundColor: "#ede9fe" }} activeStyle={{ opacity: 0.6 }}>
+        <Text style={{ fontSize: 15, color: "#4c1d95", fontWeight: "600" }}>Install demo Mini App</Text>
+      </View>
+      <If when={status() !== ""}>
+        <Text testID="launcher-status" class="text-sm text-muted-foreground">{status()}</Text>
+      </If>
+    </View>
+  );
+}
+
+function AppCard(props: { app: AppSummary; onOpen: () => void; onDelete: () => void }) {
+  const { app } = props;
+  return (
+    <View
+      testID={`app-${app.id}`}
+      accessibilityLabel={app.name}
+      onPress={props.onOpen}
+      onLongPress={props.onDelete}
+      activeStyle={{ opacity: 0.6 }}
+      style={{ width: 96, alignItems: "center", gap: 6, paddingVertical: 8 }}
+    >
+      <View style={{ width: 64, height: 64, borderRadius: 18, backgroundColor: app.icon.color, alignItems: "center", justifyContent: "center" }}>
+        <Text style={{ fontSize: 32 }}>{app.icon.emoji}</Text>
+      </View>
+      <Text class="truncate text-sm text-foreground">
+        {app.name}
+      </Text>
+      <If when={!app.hasStable}>
+        <Text style={{ fontSize: 11, color: "#b45309", fontWeight: "600" }}>Draft</Text>
+      </If>
+    </View>
+  );
+}
+
+function messageOf(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}

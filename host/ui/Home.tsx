@@ -2,9 +2,11 @@
 // need ChatGPT); the composer needs a session, so signed out it becomes a sign-in button.
 import { Text, View } from "nsh";
 import { Input } from "nsh/base";
+import type { Services } from "../services";
+import { Launcher } from "./Launcher";
 import { PrimaryButton, QuietButton, SafeArea } from "./parts";
 
-export function Home(props: { signedIn: () => boolean; onSignIn: () => void; onSettings: () => void }) {
+export function Home(props: { services: Services; signedIn: () => boolean; onSignIn: () => void; onSettings: () => void }) {
   return (
     <SafeArea>
       <View class="flex-row items-center justify-between px-4 py-2">
@@ -13,7 +15,7 @@ export function Home(props: { signedIn: () => boolean; onSignIn: () => void; onS
       </View>
       <View class="flex-1 gap-2 px-4 pt-4">
         <Text class="text-sm font-semibold text-muted-foreground">Mini Apps</Text>
-        <Text class="text-base text-muted-foreground">No Mini Apps yet.</Text>
+        <Launcher services={props.services} />
       </View>
       <View class="px-4 pb-3">
         <If
