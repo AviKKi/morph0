@@ -1,7 +1,9 @@
 // The launcher (#27): the Mini Apps as cards (emoji on its colour, name, "Draft" for one never kept).
 // Tapping a card builds it if needed and opens it full screen (a crash or a failed build shows the crash
-// screen, #29); a long press offers Delete, after a confirmation. "Install demo Mini App" writes the checked-in ten-file demo and keeps it.
-import { signal, Text, View } from "nsh";
+// screen, #29); a long press offers Delete, after a confirmation, and Keep for a Mini App never kept
+// (#30). "Install demo Mini App" writes the checked-in ten-file demo and keeps it. The list follows every
+// change to a Mini App (the Agent's too).
+import { effect, signal, Text, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 import type { AppSummary } from "@morph0/contracts";
 import { DEMO_APP, DEMO_FILES } from "./demo-app";
@@ -31,6 +33,29 @@ export function Launcher(props: { services: Services }) {
     } catch (e) {
       status.set(`Couldn't open ${app.name}: ${messageOf(e)}`);
     }
+  };
+
+  /** A long press: Keep or Delete for a Mini App never kept (only a Draft), else straight to Delete's confirmation. */
+  const longPress = async (app: AppSummary) => {
+    if (app.hasStable || !app.hasDraft) return confirmDelete(app);
+    const { action } = await AlertDialog.show({
+      title: app.name,
+      description: "A Draft: it hasn't been kept yet. Keep makes it the app you run.",
+      actions: [
+        { label: "Cancel", role: "cancel", id: "cancel" },
+        { label: "Keep", id: "keep" },
+        { label: "Delete", role: "destructive", id: "delete" },
+      ],
+    });
+    if (action === "delete") return confirmDelete(app);
+    if (action !== "keep") return;
+    try {
+      await apps.keep(app.id);
+      status.set(`Kept ${app.name}`);
+    } catch (e) {
+      status.set(`Couldn't keep ${app.name}: ${messageOf(e)}`);
+    }
+    await refresh();
   };
 
   const confirmDelete = async (app: AppSummary) => {
@@ -82,13 +107,17 @@ export function Launcher(props: { services: Services }) {
     await refresh();
   };
 
-  void refresh();
+  // Again whenever a Mini App changes (without a watcher, once).
+  effect(() => {
+    props.services.appsChanged?.();
+    void refresh();
+  });
 
   return (
     <View style={{ alignSelf: "stretch", gap: 16 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
         {list().map((app) => (
-          <AppCard app={app} onOpen={() => open(app)} onDelete={() => confirmDelete(app)} />
+          <AppCard app={app} onOpen={() => open(app)} onLongPress={() => longPress(app)} />
         ))}
       </View>
       <If when={list().length === 0}>
@@ -107,14 +136,14 @@ export function Launcher(props: { services: Services }) {
   );
 }
 
-function AppCard(props: { app: AppSummary; onOpen: () => void; onDelete: () => void }) {
+function AppCard(props: { app: AppSummary; onOpen: () => void; onLongPress: () => void }) {
   const { app } = props;
   return (
     <View
       testID={`app-${app.id}`}
       accessibilityLabel={app.name}
       onPress={props.onOpen}
-      onLongPress={props.onDelete}
+      onLongPress={props.onLongPress}
       activeStyle={{ opacity: 0.6 }}
       style={{ width: 96, alignItems: "center", gap: 6, paddingVertical: 8 }}
     >

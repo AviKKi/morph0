@@ -4,9 +4,10 @@
 // last reply can be regenerated; a long press on a message edits and resends it; the thinking summary
 // collapses once a reply ends; token use shows under the title, with a banner once the Conversation is
 // nearly full.
-import { Image, List, Scroll, signal, Text, View } from "nsh";
+import { effect, Image, List, Scroll, signal, Text, View } from "nsh";
 import { Button, Input, Sheet, TextView } from "nsh/base";
-import type { Chat, ReplyEnding, ReplyRow, UserRow } from "./chat-state";
+import type { AppSummary } from "@morph0/contracts";
+import type { Chat, ReplyEnding, ReplyRow, ToolRow, UserRow } from "./chat-state";
 import { formatReset } from "./chat-state";
 import { EFFORTS, effortLabel, formatTokens, MODELS, modelName } from "./models";
 import { PrimaryButton, QuietButton } from "./parts";
@@ -76,6 +77,16 @@ function SendButton(props: { testID: string; onPress: () => void; enabled: boole
   );
 }
 
+/** What a Mini App card in chat (#30) does: show the app, open it, Keep its Draft. */
+export type MiniAppActions = {
+  get(app: string): Promise<AppSummary>;
+  /** Opens the Draft when there is one (what the Agent just made), else Stable. */
+  open(app: string): Promise<void>;
+  keep(app: string): Promise<void>;
+  /** Changes whenever a Mini App does: cards read their app again. */
+  changed?: () => number;
+};
+
 /** The chat as a card over the launcher. `onNewConversation` starts an empty one linked to `app` (the nearly-full banner). */
 export function ChatCard(props: {
   chat: Chat;
@@ -83,6 +94,7 @@ export function ChatCard(props: {
   onClose: () => void;
   onSignInAgain: () => void;
   onNewConversation?: (app: string | null) => void;
+  miniApps?: MiniAppActions;
 }) {
   const { chat } = props;
   const draft = signal("");
@@ -169,7 +181,7 @@ export function ChatCard(props: {
           contentClass="gap-5 px-4 pt-2 pb-4"
         >
           {(row) => (
-            <If when={row().kind === "user"} else={<Reply row={() => row() as ReplyRow} last={() => row().id === lastId()} chat={chat} onSignInAgain={props.onSignInAgain} />}>
+            <If when={row().kind === "user"} else={<Reply row={() => row() as ReplyRow} last={() => row().id === lastId()} chat={chat} onSignInAgain={props.onSignInAgain} miniApps={props.miniApps} />}>
               <UserBubble row={() => row() as UserRow} editing={() => editing() === row().id} onEdit={edit} />
             </If>
           )}
@@ -313,7 +325,7 @@ function UserBubble(props: { row: () => UserRow; editing: () => boolean; onEdit:
  * Markdown, so a streamed chunk changes its text and never remakes it. Only the state around it (pending,
  * reasoning, how it ended) comes and goes, once each.
  */
-function Reply(props: { row: () => ReplyRow; last: () => boolean; chat: Chat; onSignInAgain: () => void }) {
+function Reply(props: { row: () => ReplyRow; last: () => boolean; chat: Chat; onSignInAgain: () => void; miniApps?: MiniAppActions }) {
   const row = () => props.row();
   return (
     <View class="gap-2">
@@ -345,6 +357,7 @@ function Reply(props: { row: () => ReplyRow; last: () => boolean; chat: Chat; on
         options={{ streaming: row().phase() !== "done" }}
         class={row().thinkingOpen() && row().thinking() !== "" ? "border-l-2 border-border pl-3 text-sm text-muted-foreground" : ""}
       />
+      <Each of={row().tools()}>{(tool) => <ToolLine tool={tool()} />}</Each>
       <ReplyText row={props.row} />
       <If when={props.last() && row().phase() === "done" && !props.chat.busy() && canRegenerate(row().ending())}>
         <Button
@@ -355,6 +368,9 @@ function Reply(props: { row: () => ReplyRow; last: () => boolean; chat: Chat; on
           <Icon name="retry" size={16} class="tint-muted-foreground" />
         </Button>
       </If>
+      <If when={props.miniApps && row().phase() === "done"}>
+        <Each of={row().apps()}>{(app) => <MiniAppCard app={app()} actions={props.miniApps!} />}</Each>
+      </If>
       <If when={row().ending()}>{(ending) => <Ending ending={ending()} last={props.last()} chat={props.chat} onSignInAgain={props.onSignInAgain} />}</If>
     </View>
   );
@@ -363,6 +379,90 @@ function Reply(props: { row: () => ReplyRow; last: () => boolean; chat: Chat; on
 /** Regenerate is offered on a finished or stopped reply; a failed one has Retry, an interrupted one "Continue?". */
 function canRegenerate(ending: ReplyEnding | null): boolean {
   return ending === null || ending.kind === "stopped";
+}
+
+/** One tool call as one line: a dot that pulses while it runs (red for a problem), and its card. */
+function ToolLine(props: { tool: ToolRow }) {
+  return (
+    <View testID="tool-card" class="flex-row items-center gap-2 rounded-xl bg-muted px-3 py-2">
+      <View
+        class={`h-2 w-2 rounded-full ${props.tool.running() ? "animate-pulse bg-muted-foreground" : props.tool.card().problem ? "bg-destructive" : "bg-foreground"}`}
+      />
+      <TextView markdown={props.tool.card().text} class="flex-1 text-sm text-foreground" />
+    </View>
+  );
+}
+
+/**
+ * A Mini App the reply created or changed: its icon and name, "Draft" while it was never kept, Open, and
+ * Keep while it has a Draft. Only the user keeps.
+ */
+function MiniAppCard(props: { app: string; actions: MiniAppActions }) {
+  const summary = signal<AppSummary | null>(null);
+  const gone = signal(false);
+  const busy = signal(false);
+  const note = signal("");
+  effect(() => {
+    props.actions.changed?.();
+    props.actions.get(props.app).then(
+      (s) => summary.set(s),
+      () => gone.set(true),
+    );
+  });
+  const run = async (what: string, action: () => Promise<void>) => {
+    if (busy()) return;
+    busy.set(true);
+    note.set("");
+    try {
+      await action();
+    } catch (e) {
+      note.set(`Couldn't ${what}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    busy.set(false);
+  };
+  return (
+    <View testID={`miniapp-card-${props.app}`} class="gap-3 rounded-2xl border border-border bg-background px-4 py-3">
+      <If when={!gone()} else={<Text class="text-sm text-muted-foreground">{`${props.app} was removed`}</Text>}>
+        <View class="flex-row items-center gap-3">
+          <View style={{ width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: summary()?.icon.color ?? "#e5e7eb" }}>
+            <Text style={{ fontSize: 22 }}>{summary()?.icon.emoji ?? ""}</Text>
+          </View>
+          <View class="flex-1 gap-0.5">
+            <Text class="text-base font-semibold text-foreground">{summary()?.name ?? props.app}</Text>
+            <Text class="text-sm text-muted-foreground">{statusOf(summary())}</Text>
+          </View>
+        </View>
+        <View class="flex-row gap-2">
+          <Button
+            testID={`open-${props.app}`}
+            onPress={() => run("open it", () => props.actions.open(props.app))}
+            disabled={summary() === null}
+            class="flex-1 rounded-xl bg-foreground px-4 py-2.5 active:opacity-80 disabled:opacity-40"
+          >
+            <Text class="text-center text-sm font-semibold text-background">Open</Text>
+          </Button>
+          <If when={summary()?.hasDraft === true}>
+            <Button
+              testID={`keep-${props.app}`}
+              onPress={() => run("keep it", () => props.actions.keep(props.app))}
+              class="flex-1 rounded-xl border border-border px-4 py-2.5 active:bg-muted"
+            >
+              <Text class="text-center text-sm font-semibold text-foreground">Keep</Text>
+            </Button>
+          </If>
+        </View>
+        <If when={note() !== ""}>
+          <Text class="text-sm text-destructive">{note()}</Text>
+        </If>
+      </If>
+    </View>
+  );
+}
+
+function statusOf(app: AppSummary | null): string {
+  if (!app) return "";
+  if (!app.hasStable) return "Draft: not kept yet";
+  return app.hasDraft ? "Draft pending" : "Kept";
 }
 
 /** The reply's Markdown, as it streams in. */

@@ -1,0 +1,230 @@
+// The Agent's tools (#30): the AgentToolSet contract (packages/contracts src/tools.ts) over the
+// AppStore, the Builder and the Runtime. Every tool that changes a Mini App takes its edit lock for the
+// Conversation's turn (held until `releaseLocks`), writes only into the Draft, and tells the Agent what
+// happened in words it can act on. A failure throws: Pi gives the message to the model as an error
+// result. `details` is for the chat's tool cards (src/cards.ts), never for the model.
+//
+// There is no shell, no app deletion and no data write: the store's deleteApp and the Bridge's storage
+// are not reachable from here.
+import { AGENT_TOOLS, formatDiagnostic } from "@morph0/contracts";
+import type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, AppStore, Builder, Diagnostic, Json, ReleaseLock, Runtime, ToolResult, Version } from "@morph0/contracts";
+import { lookUpDocs, NSH_DOCS } from "./docs";
+import type { NshDocs } from "./docs";
+import { applyEdits, prepareEditArguments } from "./edit-diff";
+
+export type AgentToolsDeps = {
+  apps: AppStore;
+  builder: Builder;
+  runtime: Runtime;
+  /** The Conversation whose turn uses these tools: the owner of the edit locks they take. */
+  conversationId: string;
+  /** Asks the user to confirm a discard (discard_draft). */
+  confirmDiscard(app: string): Promise<boolean>;
+  /** propose_keep: shows the user a Keep card. */
+  proposeKeep?(app: string): void;
+  /** The NSH docs nsh_docs serves; the vendored ones by default. */
+  docs?: NshDocs;
+};
+
+export type AgentTools = {
+  tools: AgentToolSet;
+  /** Ends the turn's hold on the Mini Apps it edited. Safe to call twice. */
+  releaseLocks(): void;
+};
+
+/** One-line tool card labels (the contract wants a short label per tool). */
+const LABELS: { [K in AgentToolName]: string } = {
+  list_apps: "Listed Mini Apps",
+  create_app: "Created",
+  update_app_info: "Updated",
+  list_files: "Listed files",
+  read_file: "Read",
+  write_file: "Wrote",
+  edit_file: "Edited",
+  delete_file: "Deleted",
+  run_draft: "Ran the Draft",
+  read_logs: "Read logs",
+  read_data: "Read data",
+  nsh_docs: "Read NSH docs",
+  propose_keep: "Proposed Keep",
+  discard_draft: "Discarded the Draft",
+};
+
+/** Pi's read limits: at most this many lines or bytes per read_file, with a note on how to go on. */
+const READ_MAX_LINES = 2000;
+const READ_MAX_BYTES = 50 * 1024;
+
+export function createAgentTools(deps: AgentToolsDeps): AgentTools {
+  const { apps, builder, runtime } = deps;
+  const docs = deps.docs ?? NSH_DOCS;
+  const locks = new Map<string, ReleaseLock>();
+
+  /** Takes the Mini App's edit lock for this turn, once. */
+  async function editing(app: string) {
+    if (!locks.has(app)) locks.set(app, await apps.lockForEdit(app, deps.conversationId));
+  }
+
+  /** Compiles one file of the Draft alone and says how it went. */
+  async function compiled(app: string, path: string, content: string, done: string, extra: Record<string, Json> = {}): Promise<ToolResult> {
+    const result = await builder.compileFile(path, content);
+    const errors = result.ok ? [] : result.errors.map(formatDiagnostic);
+    const text = result.ok ? `${done} It compiles.` : `${done} It has syntax errors; fix them:\n${errors.join("\n")}`;
+    return reply(text, { app, path, errors, ...extra });
+  }
+
+  const run: { [K in AgentToolName]: (p: AgentToolParams[K], signal?: AbortSignal) => Promise<ToolResult> } = {
+    list_apps: async () => {
+      const all = await apps.list();
+      if (all.length === 0) return reply("No Mini Apps yet.", { count: 0 });
+      const lines = all.map((a) => `${a.id}: ${a.name} [${[a.hasStable && "Stable", a.hasDraft && "Draft"].filter(Boolean).join(" + ")}] ${a.description}`);
+      return reply(lines.join("\n"), { count: all.length });
+    },
+
+    create_app: async (p) => {
+      const app = await apps.create({ name: p.name, description: p.description, icon: p.icon, capabilities: p.capabilities });
+      await editing(app.id);
+      return reply(
+        `Created ${app.name} with id ${app.id}. It exists only as a Draft holding a starter App.tsx; write its files, then run_draft. The id never changes.`,
+        { app: app.id, name: app.name },
+      );
+    },
+
+    update_app_info: async ({ app, ...patch }) => {
+      await editing(app);
+      const info = await apps.updateInfo(app, patch);
+      return reply(`Updated app.json of ${info.id}:\n${JSON.stringify(info, null, 2)}`, { app, name: info.name });
+    },
+
+    list_files: async ({ app }) => {
+      const version = await readable(apps, app);
+      const files = await apps.listFiles(app, version);
+      return reply(`${files.join("\n")}\n(${files.length} file${files.length === 1 ? "" : "s"}, ${version === "draft" ? "Draft" : "Stable: no Draft yet"})`, { app, count: files.length });
+    },
+
+    read_file: async ({ app, path, offset = 1, limit }) => {
+      const content = await apps.readFile(app, await readable(apps, app), path);
+      return reply(page(content, path, offset, limit), { app, path });
+    },
+
+    write_file: async ({ app, path, content }) => {
+      await editing(app);
+      await apps.writeFile(app, path, content);
+      return compiled(app, path, content, `Wrote ${path} (${lineCount(content)} lines).`);
+    },
+
+    edit_file: async ({ app, path, edits }) => {
+      await editing(app);
+      const before = await apps.readFile(app, await readable(apps, app), path);
+      const { content, firstChangedLine } = applyEdits(before, edits, path);
+      await apps.writeFile(app, path, content);
+      return compiled(app, path, content, `Successfully replaced ${edits.length} block(s) in ${path}.`, { firstChangedLine });
+    },
+
+    delete_file: async ({ app, path }) => {
+      await editing(app);
+      await apps.deleteFile(app, path);
+      return reply(`Deleted ${path}.`, { app, path });
+    },
+
+    run_draft: async ({ app }, signal) => {
+      const result = await runtime.runDraft(app, { signal });
+      return reply(runReport(result), { app, ...(result as unknown as Record<string, Json>) });
+    },
+
+    read_logs: async ({ app, version, lines }) => {
+      const logs = await apps.readLogs(app, version, lines);
+      return reply(logs.length > 0 ? logs.join("\n") : `No console output from the ${version} yet.`, { app, version, count: logs.length });
+    },
+
+    read_data: async ({ app, version, key }) => {
+      const data = await apps.readData(app, version, key);
+      const keys = Object.keys(data);
+      if (keys.length === 0) return reply(key === undefined ? `The ${version}'s localStorage is empty.` : `No key ${JSON.stringify(key)} in the ${version}'s localStorage.`, { app, version, keys: 0 });
+      return reply(JSON.stringify(data, null, 2), { app, version, keys: keys.length });
+    },
+
+    nsh_docs: async ({ topics }) => reply(lookUpDocs(docs, topics), { topics: topics as unknown as Json }),
+
+    propose_keep: async ({ app }) => {
+      const summary = await apps.get(app);
+      if (!summary.hasDraft) throw new Error(`${summary.name} has no Draft to keep.`);
+      deps.proposeKeep?.(app);
+      return reply("Showed the user a Keep card for the Draft. Only the user can Keep: don't keep asking.", { app });
+    },
+
+    discard_draft: async ({ app }) => {
+      await editing(app);
+      const summary = await apps.get(app);
+      if (!summary.hasDraft) throw new Error(`${summary.name} has no Draft to discard.`);
+      if (!(await deps.confirmDiscard(app))) throw new Error("The user chose to keep the Draft. It was not discarded.");
+      await apps.discard(app);
+      return reply(summary.hasStable ? "Discarded the Draft; Stable is unchanged." : `Discarded the Draft. ${summary.name} was never kept, so it is deleted.`, { app });
+    },
+  };
+
+  const tools = Object.fromEntries(
+    (Object.keys(AGENT_TOOLS) as AgentToolName[]).map((name) => {
+      const tool: AgentTool & { prepareArguments?: (args: unknown) => unknown } = {
+        name,
+        label: LABELS[name],
+        description: AGENT_TOOLS[name].description,
+        parameters: AGENT_TOOLS[name].parameters,
+        execute: (_id, params, signal) => run[name](params as never, signal),
+      };
+      // Pi (pi-agent-core 1.7.0) repairs a tool's arguments with this before it checks them.
+      if (name === "edit_file") tool.prepareArguments = prepareEditArguments;
+      return [name, tool];
+    }),
+  ) as AgentToolSet;
+
+  return {
+    tools,
+    releaseLocks() {
+      for (const release of locks.values()) release();
+      locks.clear();
+    },
+  };
+}
+
+/** What the Agent's read tools see: the Draft when there is one, else Stable. */
+async function readable(apps: AppStore, app: string): Promise<Version> {
+  return (await apps.get(app)).hasDraft ? "draft" : "stable";
+}
+
+/** read_file's text: lines `offset…`, at most `limit`, Pi's caps, and Pi's note when there is more. */
+function page(content: string, path: string, offset: number, limit: number | undefined): string {
+  const lines = content.split("\n");
+  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+  if (offset > Math.max(lines.length, 1)) throw new Error(`offset ${offset} is past the end of ${path}, which has ${lines.length} lines.`);
+  const max = Math.min(limit ?? READ_MAX_LINES, READ_MAX_LINES);
+  const shown: string[] = [];
+  let bytes = 0;
+  for (let i = offset - 1; i < lines.length && shown.length < max; i++) {
+    bytes += new TextEncoder().encode(lines[i]).length + 1;
+    if (bytes > READ_MAX_BYTES && shown.length > 0) break;
+    shown.push(lines[i]);
+  }
+  const last = offset - 1 + shown.length;
+  const text = shown.join("\n");
+  if (last >= lines.length || (limit !== undefined && shown.length === limit)) return text;
+  return `${text}\n\n[Showing lines ${offset}-${last} of ${lines.length}. Use offset=${last + 1} to continue.]`;
+}
+
+/** run_draft's text for the Agent. */
+function runReport(result: { ok: boolean; buildErrors: Diagnostic[]; runtimeError: { message: string; stack: string } | null; console: { level: string; text: string }[] }): string {
+  const parts: string[] = [];
+  if (result.buildErrors.length > 0) parts.push(`The Draft doesn't build. Build errors:\n${result.buildErrors.map(formatDiagnostic).join("\n")}`);
+  else if (result.runtimeError) parts.push(`The Draft threw while running:\n${result.runtimeError.message}${result.runtimeError.stack ? `\n${result.runtimeError.stack}` : ""}`);
+  else parts.push("The Draft builds and runs without errors.");
+  const warnings = result.console.filter((l) => l.level === "warn" || l.level === "error");
+  if (warnings.length > 0) parts.push(`Console warnings and errors:\n${warnings.map((l) => `${l.level}: ${l.text}`).join("\n")}`);
+  return parts.join("\n\n");
+}
+
+function lineCount(content: string): number {
+  return content === "" ? 0 : content.split("\n").length - (content.endsWith("\n") ? 1 : 0);
+}
+
+function reply(text: string, details: Json = null): ToolResult {
+  return { content: [{ type: "text", text }], details };
+}

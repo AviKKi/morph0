@@ -6,6 +6,7 @@ import type { Services } from "../services";
 import { cleanup, signal } from "nsh";
 import { createNavStack, NavPage, NavStack } from "nsh/base";
 import { AskBar, ChatCard } from "./Chat";
+import type { MiniAppActions } from "./Chat";
 import { createChats } from "./chat-state";
 import type { AgentDeps } from "./chat-state";
 import { ConversationDrawer, HistoryButton } from "./Conversations";
@@ -87,6 +88,18 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
   const chats = createChats({ ...props.agent, conversations: services.conversations, working });
   const chatOpen = signal(false);
   const drawerOpen = signal(false);
+  // The chat's Mini App cards (#30): open what the Agent made (its Draft), and Keep it. The chat card is a
+  // sheet above the Mini App's view, so it closes first; "Back to chat" brings it back.
+  const miniApps: MiniAppActions = {
+    get: (app) => services.apps.get(app),
+    open: async (app) => {
+      const version = (await services.apps.get(app)).hasDraft ? "draft" : "stable";
+      chatOpen.set(false);
+      await services.runtime.open(app, version);
+    },
+    keep: (app) => services.apps.keep(app),
+    changed: services.appsChanged,
+  };
 
   return (
     <NavStack state={nav} class="flex-1 bg-background">
@@ -133,6 +146,7 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
                         goSignIn();
                       }}
                       onNewConversation={(app) => chats.startNew({ app })}
+                      miniApps={miniApps}
                     />
                   )}
                 </Each>

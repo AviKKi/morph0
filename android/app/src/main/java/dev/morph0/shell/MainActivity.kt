@@ -18,6 +18,7 @@ import dev.morph0.bridge.ConsentCalls
 import dev.morph0.bridge.ConsentStore
 import dev.morph0.bridge.UrlConnectionTransport
 import dev.morph0.runtime.CompilerCalls
+import dev.morph0.runtime.HiddenRuns
 import dev.morph0.runtime.JniCompiler
 import dev.morph0.runtime.MiniAppViews
 import dev.morph0.tokenstore.keystoreTokenStore
@@ -36,6 +37,7 @@ class MainActivity : Activity() {
     private lateinit var miniApps: MiniAppViews
     /** The "Morph0 is working…" service while a turn is in flight (#26). */
     private lateinit var turns: TurnForeground
+    private lateinit var hiddenRuns: HiddenRuns
     /** files.* in order, off the UI thread. */
     private val io: ExecutorService = Executors.newSingleThreadExecutor()
     /** compiler.*, off the UI thread. */
@@ -71,6 +73,8 @@ class MainActivity : Activity() {
         }
         screen = NshMiniAppScreen(root, io, ::miniAppShown, MiniAppBridge(gate, UrlConnectionTransport(), network))
         miniApps = MiniAppViews(screen, store::resolve, { name, data -> view.send(name, data) }, schedule = { ui.postDelayed(it, 100) })
+        // run_draft's hidden runs (#30): set up as runtime.open sets a view up, timed on the UI thread.
+        hiddenRuns = HiddenRuns(screen, miniApps::spec) { ms, task -> ui.postDelayed(task, ms); { ui.removeCallbacks(task) } }
         val compiler = CompilerCalls(JniCompiler()) { what, ms -> Log.i(TAG, "perf %s %.1f ms".format(what, ms)) }
 
         // Installed on the Host's view only: no Mini App view ever gets these handlers (auth.tokens.* above all).
@@ -78,7 +82,7 @@ class MainActivity : Activity() {
         registerShellCalls(router, BuildConfig.VERSION_NAME, ActivityShellActions(this))
         registerTokenStoreCalls(router, keystoreTokenStore(applicationContext))
         registerFileCalls(router, store, io)
-        registerRuntimeCalls(router, compiler, miniApps, compile)
+        registerRuntimeCalls(router, compiler, miniApps, compile, hiddenRuns)
         turns = TurnForeground(AndroidTurnService(this))
         registerTurnServiceCalls(router, turns)
         registerConsentCalls(router, ConsentCalls(gate), ::syncCover)
@@ -140,6 +144,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        hiddenRuns.destroy()
         // The Host's view, and any turn its JS was running, go now: so does the service.
         turns.release()
         miniApps.destroy()

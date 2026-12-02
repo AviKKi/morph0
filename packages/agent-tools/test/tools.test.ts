@@ -1,0 +1,278 @@
+// The Agent's tools over fake AppStore/Builder/Runtime: the AgentToolSet contract, then what the
+// contract leaves to agent-tools (Pi's edit matching and errors, read_file's paging, create_app's ids,
+// compile-on-write, run_draft's report, nsh_docs).
+import { describe, expect, test } from "nsh/test";
+import { AGENT_TOOL_NAMES, STARTER_APP_TSX } from "@morph0/contracts";
+import type { Builder, Json, RunResult, Runtime, ToolResult } from "@morph0/contracts";
+import { agentToolsContract } from "@morph0/contracts/contract";
+import { FakeAppStore, FakeBuilder, FakeRuntime } from "@morph0/contracts/fakes";
+import { createAgentTools, NSH_DOCS } from "../index";
+import type { AgentToolsDeps } from "../index";
+
+agentToolsContract("createAgentTools over fakes", () => {
+  const apps = new FakeAppStore();
+  const builder = new FakeBuilder();
+  const runtime = new FakeRuntime(apps, builder);
+  let confirm = true;
+  return {
+    apps,
+    toolsFor: (conversationId) => createAgentTools({ apps, builder, runtime, conversationId, confirmDiscard: async () => confirm }).tools,
+    writeData: (id, version, key, value) => apps.writeData(id, version, key, value),
+    answerDiscard: (answer) => (confirm = answer),
+  };
+});
+
+const text = (result: ToolResult) => result.content.map((c) => c.text).join("\n");
+const budget = { name: "Budget Tracker", description: "Track spending.", icon: { emoji: "💰", color: "#22aa55" }, capabilities: ["storage" as const] };
+
+function world(overrides: Partial<AgentToolsDeps> = {}) {
+  const apps = new FakeAppStore();
+  const builder = new FakeBuilder();
+  const runtime = new FakeRuntime(apps, builder);
+  const made = createAgentTools({ apps, builder, runtime, conversationId: "c1", confirmDiscard: async () => true, ...overrides });
+  return { apps, builder, runtime, ...made };
+}
+
+async function withApp(overrides: Partial<AgentToolsDeps> = {}) {
+  const w = world(overrides);
+  await w.tools.create_app.execute("t0", budget);
+  return { ...w, id: "budget-tracker" };
+}
+
+describe("create_app", () => {
+  test("makes a Draft holding the starter App.tsx, and a second app of the same name gets -2", async () => {
+    const w = world();
+    const first = await w.tools.create_app.execute("t1", budget);
+    expect(first.details).toMatchObject({ app: "budget-tracker" });
+    expect(await w.apps.listFiles("budget-tracker", "draft")).toEqual(["App.tsx"]);
+    expect(await w.apps.readFile("budget-tracker", "draft", "App.tsx")).toBe(STARTER_APP_TSX);
+    expect(text(await w.tools.read_file.execute("t2", { app: "budget-tracker", path: "App.tsx" }))).toContain("New Mini App");
+    const second = await w.tools.create_app.execute("t3", budget);
+    expect(text(second)).toContain("budget-tracker-2");
+    expect((await w.apps.list()).map((a) => a.id)).toEqual(["budget-tracker", "budget-tracker-2"]);
+  });
+
+  test("the id is immutable: update_app_info has no id to change, and renaming keeps it", async () => {
+    const w = await withApp();
+    expect("id" in (w.tools.update_app_info.parameters as { properties: Record<string, unknown> }).properties).toBe(false);
+    await w.tools.update_app_info.execute("t1", { app: w.id, name: "Money" });
+    expect((await w.apps.list()).map((a) => [a.id, a.name])).toEqual([["budget-tracker", "Money"]]);
+  });
+
+  test("a bad icon colour is the store's error, told to the Agent", async () => {
+    const w = world();
+    await expect(w.tools.create_app.execute("t1", { ...budget, icon: { emoji: "💰", color: "green" } })).rejects.toThrow("color");
+  });
+});
+
+describe("write_file and edit_file compile only that file", () => {
+  /** A builder that records what it was asked to compile. */
+  function recording() {
+    const inner = new FakeBuilder();
+    const compiled: string[] = [];
+    const builder: Builder = {
+      compileFile: (path, source) => (compiled.push(path), inner.compileFile(path, source)),
+      link: (files) => inner.link(files),
+      mapStack: (stack, map) => inner.mapStack(stack, map),
+    };
+    return { builder, compiled };
+  }
+
+  test("a clean write says it compiles; a broken one returns path:line:col at once and keeps the file", async () => {
+    const { builder, compiled } = recording();
+    const w = await withApp({ builder });
+    await w.tools.write_file.execute("t1", { app: w.id, path: "lib/ok.ts", content: "export const a = 1;\n" });
+    const broken = await w.tools.write_file.execute("t2", { app: w.id, path: "components/Row.tsx", content: "export function Row() {\n  return (<View>;\n" });
+    expect(compiled).toEqual(["lib/ok.ts", "components/Row.tsx"]);
+    expect(text(broken)).toMatch(/components\/Row\.tsx:\d+:\d+: /);
+    expect(broken.details).toMatchObject({ app: w.id, path: "components/Row.tsx" });
+    expect(((broken.details as { errors: string[] }).errors).length > 0).toBe(true);
+    expect(await w.apps.readFile(w.id, "draft", "components/Row.tsx")).toContain("Row()");
+  });
+
+  test("edit_file compiles the edited file only and reports its new syntax errors", async () => {
+    const { builder, compiled } = recording();
+    const w = await withApp({ builder });
+    await w.tools.write_file.execute("t1", { app: w.id, path: "lib/a.ts", content: "export const a = [1, 2];\n" });
+    const result = await w.tools.edit_file.execute("t2", { app: w.id, path: "lib/a.ts", edits: [{ oldText: "[1, 2]", newText: "[1, 2" }] });
+    expect(compiled).toEqual(["lib/a.ts", "lib/a.ts"]);
+    expect(text(result)).toContain("lib/a.ts:1:");
+  });
+
+  test("an invalid path is refused with the store's message", async () => {
+    const w = await withApp();
+    await expect(w.tools.write_file.execute("t1", { app: w.id, path: "../escape.ts", content: "x" })).rejects.toThrow("../escape.ts");
+  });
+});
+
+describe("edit_file: Pi's edits[]", () => {
+  const source = "const title = \u201cBudget\u201d;  \nexport function total(xs: number[]) {\n  return xs.reduce((a, b) => a + b, 0);\n}\n";
+
+  async function editing(content = source) {
+    const w = await withApp();
+    await w.tools.write_file.execute("t1", { app: w.id, path: "lib/money.ts", content });
+    const edit = (edits: { oldText: string; newText: string }[]) => w.tools.edit_file.execute("t2", { app: w.id, path: "lib/money.ts", edits });
+    const read = () => w.apps.readFile(w.id, "draft", "lib/money.ts");
+    return { ...w, edit, read };
+  }
+
+  test("several disjoint edits apply against the original, and the result says how many", async () => {
+    const e = await editing();
+    const result = await e.edit([
+      { oldText: "reduce((a, b) => a + b, 0)", newText: "reduce((a, b) => a + b, 1)" },
+      { oldText: "export function total", newText: "export function sum" },
+    ]);
+    expect(text(result)).toContain("Successfully replaced 2 block(s) in lib/money.ts");
+    expect(await e.read()).toContain("export function sum(xs: number[])");
+    expect(await e.read()).toContain("a + b, 1)");
+  });
+
+  test("falls back to Pi's whitespace- and quote-tolerant match, keeping the other lines' bytes", async () => {
+    const e = await editing();
+    await e.edit([{ oldText: 'const title = "Budget";', newText: 'const title = "Money";' }]);
+    expect(await e.read()).toBe(source.replace("const title = \u201cBudget\u201d;  ", 'const title = "Money";'));
+  });
+
+  test("keeps CRLF line endings", async () => {
+    const e = await editing("one\r\ntwo\r\nthree\r\n");
+    await e.edit([{ oldText: "two\nthree", newText: "2\n3" }]);
+    expect(await e.read()).toBe("one\r\n2\r\n3\r\n");
+  });
+
+  test("Pi's error texts: not found, not unique, overlapping, no change", async () => {
+    const e = await editing("a = 1;\na = 1;\nb = 2;\n");
+    await expect(e.edit([{ oldText: "c = 3", newText: "x" }])).rejects.toThrow("Could not find the exact text in lib/money.ts. The old text must match exactly including all whitespace and newlines.");
+    await expect(e.edit([{ oldText: "a = 1;", newText: "x" }])).rejects.toThrow("Found 2 occurrences of the text in lib/money.ts. The text must be unique.");
+    await expect(e.edit([{ oldText: "b = 2;", newText: "x" }, { oldText: "= 2", newText: "y" }])).rejects.toThrow("edits[0] and edits[1] overlap in lib/money.ts");
+    await expect(e.edit([{ oldText: "b = 2;", newText: "b = 2;" }])).rejects.toThrow("No changes made to lib/money.ts");
+    await expect(e.edit([{ oldText: "b = 2;", newText: "x" }, { oldText: "zzz", newText: "y" }])).rejects.toThrow("Could not find edits[1] in lib/money.ts");
+    expect(await e.read()).toBe("a = 1;\na = 1;\nb = 2;\n");
+  });
+
+  test("repairs the arguments models send: edits as a JSON string, one edit object, or top-level oldText/newText", async () => {
+    const e = await editing("x = 1;\ny = 2;\nz = 3;\n");
+    const prepare = (e.tools.edit_file as unknown as { prepareArguments(a: unknown): unknown }).prepareArguments;
+    expect(prepare({ app: e.id, path: "lib/money.ts", edits: JSON.stringify([{ oldText: "x", newText: "X" }]) })).toEqual({ app: e.id, path: "lib/money.ts", edits: [{ oldText: "x", newText: "X" }] });
+    expect(prepare({ app: e.id, path: "p.ts", edits: { oldText: "y", newText: "Y" } })).toEqual({ app: e.id, path: "p.ts", edits: [{ oldText: "y", newText: "Y" }] });
+    expect(prepare({ app: e.id, path: "p.ts", oldText: "z", newText: "Z" })).toEqual({ app: e.id, path: "p.ts", edits: [{ oldText: "z", newText: "Z" }] });
+  });
+
+  test("editing a file that isn't there names it", async () => {
+    const e = await editing();
+    await expect(e.tools.edit_file.execute("t3", { app: e.id, path: "lib/none.ts", edits: [{ oldText: "a", newText: "b" }] })).rejects.toThrow("lib/none.ts");
+  });
+});
+
+describe("read_file", () => {
+  test("returns raw text; a long file is paged with Pi's continuation note", async () => {
+    const w = await withApp();
+    const lines = Array.from({ length: 2500 }, (_, i) => `line ${i + 1}`);
+    await w.tools.write_file.execute("t1", { app: w.id, path: "lib/long.ts", content: lines.join("\n") });
+    const first = text(await w.tools.read_file.execute("t2", { app: w.id, path: "lib/long.ts" }));
+    expect(first).toContain("line 2000");
+    expect(first.includes("line 2001\n")).toBe(false);
+    expect(first).toContain("[Showing lines 1-2000 of 2500. Use offset=2001 to continue.]");
+    const rest = text(await w.tools.read_file.execute("t3", { app: w.id, path: "lib/long.ts", offset: 2001 }));
+    expect(rest.startsWith("line 2001")).toBe(true);
+    expect(rest).toContain("line 2500");
+  });
+
+  test("an offset past the end says how long the file is", async () => {
+    const w = await withApp();
+    await expect(w.tools.read_file.execute("t1", { app: w.id, path: "App.tsx", offset: 999 })).rejects.toThrow("lines");
+  });
+});
+
+describe("run_draft", () => {
+  function runtimeReporting(result: RunResult): Runtime {
+    const apps = new FakeAppStore();
+    const fake = new FakeRuntime(apps);
+    return { ...fake, open: fake.open.bind(fake), close: fake.close.bind(fake), restart: fake.restart.bind(fake), onCrash: fake.onCrash.bind(fake), runDraft: async () => result };
+  }
+
+  test("reports the runtime error with its mapped stack and the console's warnings and errors, with the result as details", async () => {
+    const result: RunResult = {
+      ok: false,
+      buildErrors: [],
+      runtimeError: { message: "TypeError: cannot read property 'map' of undefined", stack: "at List (components/List.tsx:12:5)\nat App (App.tsx:4:3)" },
+      console: [
+        { level: "log", text: "started", at: 1 },
+        { level: "warn", text: "total is NaN", at: 2 },
+        { level: "error", text: "unsupported style property foo", at: 3 },
+      ],
+    };
+    const w = await withApp({ runtime: runtimeReporting(result) });
+    const report = await w.tools.run_draft.execute("t1", { app: w.id });
+    const out = text(report);
+    expect(out).toContain("TypeError: cannot read property 'map' of undefined");
+    expect(out).toContain("components/List.tsx:12:5");
+    expect(out).toContain("warn: total is NaN");
+    expect(out).toContain("error: unsupported style property foo");
+    expect(out.includes("started")).toBe(false);
+    expect(report.details).toMatchObject({ app: w.id, ok: false, runtimeError: result.runtimeError as unknown as Json });
+  });
+
+  test("build errors come back as path:line:col; a clean run says so", async () => {
+    const w = await withApp();
+    await w.tools.write_file.execute("t1", { app: w.id, path: "App.tsx", content: 'import { x } from "./lib/missing";\n' });
+    expect(text(await w.tools.run_draft.execute("t2", { app: w.id }))).toContain("App.tsx:1:");
+    await w.tools.write_file.execute("t3", { app: w.id, path: "App.tsx", content: STARTER_APP_TSX });
+    const clean = await w.tools.run_draft.execute("t4", { app: w.id });
+    expect(text(clean)).toContain("runs without errors");
+    expect(clean.details).toMatchObject({ ok: true });
+  });
+});
+
+describe("nsh_docs", () => {
+  const docs = (topics: string[]) => world().tools.nsh_docs.execute("t1", { topics });
+
+  test("serves the pinned NSH version's pages, several per call", async () => {
+    const out = text(await docs(["button", "nsh-base"]));
+    expect(NSH_DOCS.tag).toBe("v0.7.2");
+    expect(out).toContain("# Button (topic: button, NSH v0.7.2)");
+    expect(out).toContain("nsh/base");
+    // Rust code is left out of the vendored pages.
+    expect(out.includes("```rust")).toBe(false);
+  });
+
+  test("a long page answers with its outline, and topic#section reads one part", async () => {
+    const outline = text(await docs(["nsh"]));
+    expect(outline).toContain("This page is long");
+    expect(outline).toContain("Storage");
+    const storage = text(await docs(["nsh#storage"]));
+    expect(storage).toContain("Storage");
+    expect(storage.length < outline.length * 4).toBe(true);
+  });
+
+  test("an unknown topic answers with close matches", async () => {
+    const out = text(await docs(["buton"]));
+    expect(out).toContain('No NSH v0.7.2 page is called "buton"');
+    expect(out).toContain("button");
+  });
+});
+
+describe("what the Agent can't do", () => {
+  test("no tool deletes a Mini App, writes data or runs anything but a Draft", async () => {
+    expect(AGENT_TOOL_NAMES.some((n) => /shell|exec|bash|delete_app|write_data|remove_app/.test(n))).toBe(false);
+    const w = await withApp();
+    await w.apps.writeData(w.id, "draft", "entries", "[1]");
+    // Every tool, run once with what it takes: the Mini App and its data are still there.
+    const t = w.tools;
+    await t.list_apps.execute("a", {});
+    await t.list_files.execute("b", { app: w.id });
+    await t.read_data.execute("c", { app: w.id, version: "draft" });
+    await t.read_logs.execute("d", { app: w.id, version: "draft" });
+    await t.run_draft.execute("e", { app: w.id });
+    await t.propose_keep.execute("f", { app: w.id });
+    expect(await w.apps.readData(w.id, "draft")).toEqual({ entries: "[1]" });
+    expect((await w.apps.list()).length).toBe(1);
+  });
+
+  test("edit locks are held for the turn and released after", async () => {
+    const w = await withApp();
+    const other = createAgentTools({ apps: w.apps, builder: w.builder, runtime: w.runtime, conversationId: "c2", confirmDiscard: async () => true });
+    await expect(other.tools.write_file.execute("t1", { app: w.id, path: "lib/x.ts", content: "export {};\n" })).rejects.toThrow("being edited in another Conversation");
+    w.releaseLocks();
+    await other.tools.write_file.execute("t2", { app: w.id, path: "lib/x.ts", content: "export {};\n" });
+  });
+});

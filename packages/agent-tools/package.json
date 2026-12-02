@@ -1,0 +1,21 @@
+{
+  "name": "@morph0/agent-tools",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Agent's tools (#30): Mini App file tools over AppStore/Builder/Runtime with Pi's edits[] matching, run_draft, nsh_docs over the vendored NSH docs, and the Agent's instructions.",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "dependencies": {
+    "@morph0/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@morph0/app-store": "workspace:*",
+    "@morph0/turn-runner": "workspace:*"
+  },
+  "scripts": {
+    "vendor-docs": "node docs/vendor.mjs",
+    "test": "../../scripts/nsh test",
+    "typecheck": "node docs/vendor.mjs --check && ../../scripts/nsh check"
+  }
+}

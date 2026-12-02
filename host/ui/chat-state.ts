@@ -6,9 +6,13 @@
 // process died is offered again as "Continue?" when its Conversation is reopened.
 // The chat's controls (#25): Regenerate and edit-and-resend truncate the Conversation and ask again; the
 // model and effort are the Conversation's own; token use is the last model call's.
+// The Agent's tools (#30) come per turn from `AgentDeps.tools`; each call shows as a one-line tool card,
+// and the Mini Apps a turn created or changed as Mini App cards once it ends.
+import { doneCard, runningCard } from "@morph0/agent-tools";
+import type { ToolCard } from "@morph0/agent-tools";
 import { DEFAULT_EFFORT, UNTITLED } from "@morph0/contracts";
 import type {
-  ConversationEntry, ConversationMeta, ConversationStore, Json, ModelChoice, TurnError, TurnEvent, TurnOutcome, TurnRunner, Usage, UserInput,
+  AgentTool, ConversationEntry, ConversationMeta, ConversationStore, Json, ModelChoice, TurnError, TurnEvent, TurnOutcome, TurnRunner, Usage, UserInput,
 } from "@morph0/contracts";
 import { signal } from "nsh";
 import type { Signal } from "nsh";
@@ -18,7 +22,7 @@ import type { Working } from "./working";
 /** What a Conversation gets before any choice was made: the newest Codex model, effort medium. */
 export const DEFAULT_CHOICE: ModelChoice = { model: MODELS[0].id, effort: DEFAULT_EFFORT };
 
-/** Short Pi-style instructions until agent-tools brings the Agent's own. */
+/** The instructions of a chat without the Agent's tools (`AgentDeps.tools` brings the Agent's own). */
 export const SYSTEM_PROMPT = [
   "You are the assistant inside Morph0, an Android app. You chat with its user on their phone.",
   "Answer clearly and concisely in Markdown. Use code blocks for code, tables where they help, and LaTeX ($…$, $$…$$) for math.",
@@ -45,6 +49,9 @@ export type ReplyEnding =
 /** A user's message; `at` is its place in the Conversation's log (what edit-and-resend cuts at). */
 export type UserRow = { kind: "user"; id: string; text: string; at: number };
 
+/** One tool call of a reply: its one-line card, running until its result comes. */
+export type ToolRow = { id: string; card: Signal<ToolCard>; running: Signal<boolean> };
+
 export type ReplyRow = {
   kind: "reply";
   id: string;
@@ -56,6 +63,10 @@ export type ReplyRow = {
   /** The reply's Markdown so far. */
   text: Signal<string>;
   ending: Signal<ReplyEnding | null>;
+  /** The reply's tool calls, in order. */
+  tools: Signal<readonly ToolRow[]>;
+  /** The Mini Apps the reply created or changed: a Mini App card each, once the turn has ended. */
+  apps: Signal<readonly string[]>;
 };
 
 export type ChatRow = UserRow | ReplyRow;
@@ -100,8 +111,18 @@ export type Chat = {
   retitle(title: string): void;
 };
 
-/** The Agent's side of a chat: the turn runner, and what a user's message is in a Conversation's history. */
-export type AgentDeps = { runner: TurnRunner; userMessage: (input: UserInput, at?: number) => Json };
+/** One turn's tools and instructions. `done` runs when the turn has ended (it releases the edit locks). */
+export type TurnTools = { tools: readonly AgentTool[]; systemPrompt: string; done(): void };
+
+/**
+ * The Agent's side of a chat: the turn runner, what a user's message is in a Conversation's history, and
+ * the tools a turn of a Conversation gets (none, and the short prompt, without it).
+ */
+export type AgentDeps = {
+  runner: TurnRunner;
+  userMessage: (input: UserInput, at?: number) => Json;
+  tools?: (conversationId: string) => TurnTools;
+};
 
 /** What a chat needs: the Agent, where its Conversation is kept, and the turn service to hold while a turn runs. */
 export type ChatDeps = AgentDeps & { conversations: ConversationStore; working?: Working };
@@ -218,33 +239,61 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     const working = deps.working?.begin();
     mark(true);
     const controller = (inFlight = new AbortController());
+    const calls = new Map<string, { row: ToolRow; args: Json }>();
+    /** Text after a tool call starts a new paragraph: it comes from the model's next message. */
+    let afterTool = false;
     const onEvent = (event: TurnEvent) => {
       switch (event.type) {
         case "usage":
           usage.set(event.usage);
           break;
+        case "tool_start": {
+          const row: ToolRow = { id: rowId("t"), card: signal(runningCard(event.name, event.args)), running: signal(true) };
+          calls.set(event.toolCallId, { row, args: event.args });
+          reply.tools.update((t) => [...t, row]);
+          afterTool = true;
+          break;
+        }
+        case "tool_end": {
+          const call = calls.get(event.toolCallId);
+          if (!call) break;
+          call.row.card.set(doneCard(event.name, call.args, event));
+          call.row.running.set(false);
+          break;
+        }
         case "reasoning":
           if (reply.phase() === "waiting") reply.phase.set("reasoning");
           break;
         case "thinking_delta":
           reply.thinking.update((t) => t + event.delta);
           break;
-        case "text_delta":
+        case "text_delta": {
           if (reply.phase() !== "streaming") reply.phase.set("streaming");
-          reply.text.update((t) => t + event.delta);
+          const gap = afterTool && reply.text() !== "" ? "\n\n" : "";
+          afterTool = false;
+          reply.text.update((t) => t + gap + event.delta);
           break;
+        }
       }
     };
     let outcome: TurnOutcome;
+    let turn: TurnTools | null = null;
     try {
       // A new Conversation takes its choice from the store (the last one made) before its first turn.
-      await ensureCreated();
+      const conversation = (await ensureCreated()) ?? `unsaved-${rowId("c")}`;
+      turn = deps.tools?.(conversation) ?? null;
       const messages = entries.slice(0, at).map((e) => historyOf(e, deps));
-      outcome = await deps.runner.run({ messages, input, choice: choice(), systemPrompt: SYSTEM_PROMPT, tools: [], signal: controller.signal }, onEvent);
+      const systemPrompt = turn?.systemPrompt ?? SYSTEM_PROMPT;
+      outcome = await deps.runner.run({ messages, input, choice: choice(), systemPrompt, tools: turn?.tools ?? [], signal: controller.signal }, onEvent);
     } catch (error) {
       // TurnRunner.run never rejects; this keeps the chat usable if one ever did.
       outcome = { status: "failed", messages: [], error: { kind: "provider", message: messageOf(error), retryable: true }, usage: null };
+    } finally {
+      turn?.done();
     }
+    // A tool still running when the turn ended (Stop) never finishes.
+    for (const { row } of calls.values()) row.running.set(false);
+    reply.apps.set(appsOf(reply.tools().map((t) => t.card())));
     // A failed turn's messages are dropped (Retry asks again); its user message stays in the Conversation.
     if (outcome.status !== "failed") save(outcome.messages.map((message): ConversationEntry => ({ type: "message", message, at: Date.now() })));
     else unanswered = { input, retryable: outcome.error !== null && retryableError(outcome.error) };
@@ -335,15 +384,7 @@ function historyOf(entry: ConversationEntry, agent: AgentDeps): Json {
 }
 
 function newReply(): ReplyRow {
-  return {
-    kind: "reply",
-    id: rowId("r"),
-    phase: signal<ReplyPhase>("waiting"),
-    thinking: signal(""),
-    thinkingOpen: signal(true),
-    text: signal(""),
-    ending: signal<ReplyEnding | null>(null),
-  };
+  return replyRow("waiting", "", null);
 }
 
 type SavedAssistant = {
@@ -384,21 +425,45 @@ function interruptedReply(): ReplyRow {
   return reply;
 }
 
+/** A reply row; a saved one (`done`) shows its thinking collapsed, a new one open. */
+function replyRow(phase: ReplyPhase, text: string, ending: ReplyEnding | null, tools: ToolCard[] = [], thinking = ""): ReplyRow {
+  return {
+    kind: "reply",
+    id: rowId("r"),
+    phase: signal<ReplyPhase>(phase),
+    thinking: signal(thinking),
+    thinkingOpen: signal(phase !== "done"),
+    text: signal(text),
+    ending: signal<ReplyEnding | null>(ending),
+    tools: signal<readonly ToolRow[]>(tools.map((card) => ({ id: rowId("t"), card: signal(card), running: signal(false) }))),
+    apps: signal<readonly string[]>(appsOf(tools)),
+  };
+}
+
+/** The Mini Apps tool cards name, each once, in order. */
+function appsOf(cards: readonly ToolCard[]): string[] {
+  const apps: string[] = [];
+  for (const card of cards) if (card.app !== null && !apps.includes(card.app)) apps.push(card.app);
+  return apps;
+}
+
+type StoredMessage = {
+  role?: string;
+  content?: { type?: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: Json }[];
+  stopReason?: string;
+  toolCallId?: string;
+  toolName?: string;
+  details?: Json;
+  isError?: boolean;
+};
+
 /** A saved Conversation's rows: each user message, and one finished reply for the messages its turn added. */
 function rowsOf(entries: readonly ConversationEntry[]): ChatRow[] {
   const rows: ChatRow[] = [];
-  let reply: { text: string[]; thinking: string[]; stopped: boolean } | null = null;
+  let reply: { text: string[]; thinking: string[]; stopped: boolean; tools: ToolCard[]; calls: Map<string, Json> } | null = null;
   const flush = () => {
     if (!reply) return;
-    rows.push({
-      kind: "reply",
-      id: rowId("r"),
-      phase: signal<ReplyPhase>("done"),
-      thinking: signal(reply.thinking.join("\n\n")),
-      thinkingOpen: signal(false),
-      text: signal(reply.text.join("\n\n")),
-      ending: signal<ReplyEnding | null>(reply.stopped ? { kind: "stopped" } : null),
-    });
+    rows.push(replyRow("done", reply.text.join("\n\n"), reply.stopped ? { kind: "stopped" } : null, reply.tools, reply.thinking.join("\n\n")));
     reply = null;
   };
   entries.forEach((entry, at) => {
@@ -407,10 +472,17 @@ function rowsOf(entries: readonly ConversationEntry[]): ChatRow[] {
       rows.push({ kind: "user", id: rowId("u"), text: entry.input.text, at });
       return;
     }
-    reply ??= { text: [], thinking: [], stopped: false };
-    const message = entry.message as SavedAssistant | null;
+    reply ??= { text: [], thinking: [], stopped: false, tools: [], calls: new Map() };
+    const message = entry.message as StoredMessage | null;
+    if (message?.role === "toolResult" && typeof message.toolCallId === "string") {
+      const text = (message.content ?? []).flatMap((c) => (c.type === "text" && typeof c.text === "string" ? [c.text] : [])).join("\n");
+      const args = reply.calls.get(message.toolCallId) ?? null;
+      reply.tools.push(doneCard(message.toolName ?? "", args, { isError: message.isError === true, text, details: message.details ?? null }));
+      return;
+    }
     if (message?.role !== "assistant") return;
     const content = message.content ?? [];
+    for (const c of content) if (c.type === "toolCall" && typeof c.id === "string") reply.calls.set(c.id, c.arguments ?? null);
     const text = content.flatMap((c) => (c.type === "text" && typeof c.text === "string" && c.text !== "" ? [c.text] : [])).join("");
     if (text !== "") reply.text.push(text);
     const thinking = content.flatMap((c) => (c.type === "thinking" && typeof c.thinking === "string" && c.thinking !== "" ? [c.thinking] : [])).join("\n\n");

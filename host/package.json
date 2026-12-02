@@ -4,6 +4,7 @@
   "private": true,
   "description": "The Host's UI (NSH TSX), prebuilt into the APK's assets at build time.",
   "dependencies": {
+    "@morph0/agent-tools": "workspace:*",
     "@morph0/app-store": "workspace:*",
     "@morph0/auth": "workspace:*",
     "@morph0/bridge": "workspace:*",

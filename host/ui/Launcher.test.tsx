@@ -165,3 +165,19 @@ test("deleting asks first: Cancel keeps the Mini App, Delete removes its code, D
   expect(await files.exists(`apps/${id}`)).toBe(false);
   expect(app.shows("No Mini Apps yet.")).toBe(true);
 });
+
+test("a never-kept Mini App's long press offers Keep, which makes it Stable (#30)", async () => {
+  const backing = FakeHostFiles.backing();
+  const files = new FakeHostFiles(backing);
+  const store = createAppStore(files);
+  await store.create(budget);
+  const app = await home(kotlin(backing).handlers);
+  await app.waitFor("id:app-budget >> text:Draft");
+
+  app.onDialog(() => "Keep");
+  await app.longPress("id:app-budget");
+  expect(app.dialogs().map((d) => d.title)).toEqual(["Budget"]);
+  await app.waitFor("id:app-budget >> text:Draft", { state: "gone" });
+  expect(await store.get("budget")).toMatchObject({ hasStable: true, hasDraft: false });
+  expect(app.shows("text:Kept Budget")).toBe(true);
+});
