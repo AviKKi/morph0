@@ -145,26 +145,37 @@ class AndroidLocationSource(private val context: Context, private val handler: H
                 done(outcome.takeIf { it !== NONE })
             }
         }
-        for (provider in candidates) {
-            val cancel = if (Build.VERSION.SDK_INT >= 30) {
-                val signal = CancellationSignal()
-                if (Build.VERSION.SDK_INT >= 31) {
-                    val quality = if (precise) LocationRequest.QUALITY_HIGH_ACCURACY else LocationRequest.QUALITY_BALANCED_POWER_ACCURACY
-                    val request = LocationRequest.Builder(0).setQuality(quality).setDurationMillis(CURRENT_TIMEOUT_MS).build()
-                    manager.getCurrentLocation(provider, request, signal, { handler.post(it) }, answer)
-                } else {
-                    manager.getCurrentLocation(provider, signal, { handler.post(it) }, answer)
-                }
-                ({ signal.cancel() })
-            } else {
-                singleUpdate(provider, answer)
+        try {
+            for (provider in candidates) {
+                val cancel = askOne(provider, precise, answer)
+                // A fix that already won leaves nothing for this one to do.
+                val late = synchronized(lock) { cancels += cancel; finished }
+                if (late) cancel()
             }
-            synchronized(lock) { cancels += cancel }
+        } catch (e: SecurityException) {
+            // Android's permission went mid-way: what was asked is cancelled, the Bridge answers os_denied.
+            synchronized(lock) { finished = true }
+            cancelAll()
+            throw e
         }
         return {
             synchronized(lock) { finished = true }
             cancelAll()
         }
+    }
+
+    /** Asks [provider] for one fix; returns its cancel. */
+    private fun askOne(provider: String, precise: Boolean, answer: (Location?) -> Unit): () -> Unit {
+        if (Build.VERSION.SDK_INT < 30) return singleUpdate(provider, answer)
+        val signal = CancellationSignal()
+        if (Build.VERSION.SDK_INT >= 31) {
+            val quality = if (precise) LocationRequest.QUALITY_HIGH_ACCURACY else LocationRequest.QUALITY_BALANCED_POWER_ACCURACY
+            val request = LocationRequest.Builder(0).setQuality(quality).setDurationMillis(CURRENT_TIMEOUT_MS).build()
+            manager.getCurrentLocation(provider, request, signal, { handler.post(it) }, answer)
+        } else {
+            manager.getCurrentLocation(provider, signal, { handler.post(it) }, answer)
+        }
+        return { signal.cancel() }
     }
 
     override fun watch(precise: Boolean, listener: (LocationFix) -> Unit): () -> Unit {
@@ -222,7 +233,7 @@ class AndroidLocationSource(private val context: Context, private val handler: H
 
     /** The freshest remembered fix, if it's recent enough to stand for "current". */
     private fun lastKnown(providers: List<String>): Location? = providers
-        .mapNotNull { manager.getLastKnownLocation(it) }
+        .mapNotNull { try { manager.getLastKnownLocation(it) } catch (e: SecurityException) { null } }
         .filter { System.currentTimeMillis() - it.time < LAST_KNOWN_MAX_AGE_MS }
         .maxByOrNull { it.time }
 

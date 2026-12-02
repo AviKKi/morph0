@@ -135,7 +135,7 @@ fn links_files_into_one_bundle_whose_map_names_them() {
 
 #[test]
 fn nsh_modules_and_morph0_are_importable() {
-    let app = "import { Button } from \"nsh/base\";\nimport { sms } from \"morph0\";\nimport { mount } from \"nsh\";\nmount(() => <Button onPress={() => sms.query()} />);\n";
+    let app = "import { Button } from \"nsh/base\";\nimport { sensors } from \"morph0\";\nimport { mount } from \"nsh\";\nmount(() => <Button onPress={() => sensors.steps()} />);\n";
     bundle(&build(&files(&[("App.tsx", app)])));
 }
 
@@ -351,7 +351,7 @@ fn a_name_morph0_does_not_export_is_an_error_at_the_import() {
     let e = errors(&build(&files(&[("App.tsx", app)])));
     assert_eq!(e.len(), 1, "{e:?}");
     assert_eq!((e[0].0.as_str(), e[0].1, e[0].2), ("App.tsx", 1, 19));
-    assert_eq!(e[0].3, "'morph0' has no export named 'camera' (it exports: CapabilityError, location, sensors, sms)");
+    assert_eq!(e[0].3, "'morph0' has no export named 'camera' (it exports: CapabilityError, location, sensors)");
     let lib = "export { camera } from \"morph0\";\n";
     let e = errors(&build(&files(&[("App.tsx", "import { camera } from \"./lib\";\nconsole.log(camera);\n"), ("lib.ts", lib)])));
     assert!(e.iter().any(|(p, l, _, m)| p == "lib.ts" && *l == 1 && m.contains("no export named 'camera'")), "{e:?}");
@@ -375,4 +375,12 @@ fn a_linked_morph0_import_reads_the_prelude_module_when_it_runs() {
     let out = std::process::Command::new("node").arg(dir.join("bundle.mjs")).output().unwrap();
     assert!(out.status.success(), "{}\n{code}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "[\"s\",\"function\",\"l\"]");
+}
+
+#[test]
+fn morph0_is_reached_only_by_static_imports_and_never_re_exported_from_the_entry() {
+    let e = errors(&build(&files(&[("App.tsx", "export * from \"morph0\";\n")])));
+    assert!(e.iter().any(|(p, l, _, m)| p == "App.tsx" && *l == 1 && m.contains("can't re-export morph0")), "{e:?}");
+    let e = errors(&build(&files(&[("App.tsx", "async function f() { return import(\"morph0\"); }\nf();\n")])));
+    assert!(e.iter().any(|(_, _, _, m)| m.contains("import() is not supported")), "{e:?}");
 }

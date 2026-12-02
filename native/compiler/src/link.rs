@@ -64,9 +64,9 @@ pub struct Linked {
     pub source_map: String,
 }
 
-/// What the Bridge's `morph0` module exports (packages/contracts bridge/morph0.d.ts; its types vanish
-/// when compiled).
-pub const MORPH0_EXPORTS: &[&str] = &["CapabilityError", "location", "sensors", "sms"];
+/// What the Bridge's `morph0` module exports at run time (packages/bridge's prelude; the types of
+/// packages/contracts bridge/morph0.d.ts vanish when compiled). `sms` joins when its Capability lands.
+pub const MORPH0_EXPORTS: &[&str] = &["CapabilityError", "location", "sensors"];
 
 /// Where `morph0` lives at run time: the Bridge's prelude (packages/bridge) puts its exports on this
 /// frozen object before any Mini App code runs. NSH has no `morph0` module, so its imports never reach
@@ -383,9 +383,10 @@ fn plan(path: &str, js: &str, at: &Positions, paths: &BTreeSet<&str>, is_entry: 
             Statement::ExportFromDeclaration(d) => {
                 let spec = d.source.value.as_str();
                 if is_entry {
-                    if is_local(spec) {
+                    if is_local(spec) || spec == "morph0" {
                         let (line, col) = at.source(d.span.start);
-                        errors.push(diag(path, line, col, format!("{ENTRY} can't re-export another file: import what it needs instead")));
+                        let what = if spec == "morph0" { "morph0" } else { "another file" };
+                        errors.push(diag(path, line, col, format!("{ENTRY} can't re-export {what}: import what it needs instead")));
                     }
                     continue;
                 }
@@ -408,9 +409,10 @@ fn plan(path: &str, js: &str, at: &Positions, paths: &BTreeSet<&str>, is_entry: 
             Statement::ExportAllDeclaration(d) => {
                 let spec = d.source.value.as_str();
                 if is_entry {
-                    if is_local(spec) {
+                    if is_local(spec) || spec == "morph0" {
                         let (line, col) = at.source(d.span.start);
-                        errors.push(diag(path, line, col, format!("{ENTRY} can't re-export another file: import what it needs instead")));
+                        let what = if spec == "morph0" { "morph0" } else { "another file" };
+                        errors.push(diag(path, line, col, format!("{ENTRY} can't re-export {what}: import what it needs instead")));
                     }
                     continue;
                 }
@@ -437,7 +439,8 @@ fn plan(path: &str, js: &str, at: &Positions, paths: &BTreeSet<&str>, is_entry: 
     let mut scan = Scan::default();
     scan.visit_program(&parsed.program);
     for (offset, spec) in scan.dynamic {
-        if spec.as_deref().is_some_and(is_platform_module) {
+        // NSH loads its own modules dynamically; `morph0` is no module NSH has, only static imports reach it.
+        if spec.as_deref().is_some_and(|s| is_platform_module(s) && s != "morph0") {
             continue;
         }
         let (line, col) = at.source(offset);

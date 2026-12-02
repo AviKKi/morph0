@@ -13,20 +13,14 @@
 // (`bridgePrelude`): only its parameters and the VM's globals. It needs `startCapabilities` first, and
 // puts `sensors` and `location` on its `morph0` module.
 
-import type { BridgeCall } from "./capabilities";
+import type { BridgeCall, BridgeRuntime } from "./capabilities";
 
 /** `host.on` as the Bridge listens: Kotlin's events to this view. */
 export type BridgeOn = (name: string, listener: (data: any) => void) => unknown;
 
 /** Starts `sensors` and `location` on `scope`'s `morph0` module. [call] answers unwatch (no consent wait). */
 export function startDevices(scope: object, call: BridgeCall, on: BridgeOn): void {
-  type Bridge = {
-    call(capability: string, name: string, data: unknown): Promise<unknown>;
-    report(code: string, capability: string, message: string): Error;
-    CapabilityError: new (...args: any[]) => Error;
-    module: Record<string, unknown>;
-  };
-  const bridge = (scope as { __morph0_bridge: Bridge }).__morph0_bridge;
+  const bridge = (scope as { __morph0_bridge: BridgeRuntime }).__morph0_bridge;
   const SENSORS = ["accelerometer", "gyroscope", "light"];
 
   /** Live watches by id (`s…` sensors, `l…` location): the callback, and its Capability. */

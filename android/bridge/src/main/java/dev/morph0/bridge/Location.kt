@@ -49,6 +49,8 @@ class LocationCalls(
     private inner class Current(val precise: Boolean, private val reply: (Any?) -> Unit) {
         var cancel: (() -> Unit)? = null
         var untrack: () -> Unit = {}
+        /** The device was asked (or is being asked): once only, whoever gets here first. */
+        var asked = false
         private var done = false
 
         fun finish(value: Map<String, Any?>) {
@@ -79,6 +81,7 @@ class LocationCalls(
             val askNow = synchronized(lock) {
                 if (closed) null else {
                     currents += call
+                    call.asked = shown
                     shown
                 }
             } ?: return@check reply(CapabilityFailure.revoked("location").reply())
@@ -145,7 +148,7 @@ class LocationCalls(
                     ended += watch to failure
                 }
             }
-            currents.filter { it.cancel == null }
+            currents.filter { !it.asked }.onEach { it.asked = true }
         }
         for ((watch, failure) in ended) send("morph0.watch.ended", mapOf("watchId" to watch.id, "error" to failure.reply()["error"]))
         for (call in waiting) ask(call)
