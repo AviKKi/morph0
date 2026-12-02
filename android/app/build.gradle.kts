@@ -86,7 +86,8 @@ val buildHostBundle = tasks.register<BuildHostBundle>("buildHostBundle") {
     })
     // The workspace packages the Host bundles (@morph0/auth, @morph0/contracts, …).
     sources.from(fileTree(File(repoRoot, "packages")) {
-        include("**/*.ts", "**/*.tsx", "**/*.json")
+        // *.js: vendored ES modules the Host imports (packages/turn-runner/pi/pi.bundle.js).
+        include("**/*.ts", "**/*.tsx", "**/*.json", "**/*.js")
         exclude("**/.nsh/**", "**/node_modules/**", "**/test/**", "**/*.test.ts", "**/*.test.tsx")
     })
     script.set(File(repoRoot, "scripts/build-host.sh"))

@@ -5,7 +5,7 @@
   "build": 1,
   "capabilities": {
     "host": ["host.*", "shell.openCustomTab", "auth.tokens.*", "files.*", "compiler.*", "runtime.*"],
-    "network": { "hosts": ["auth.openai.com"] },
+    "network": { "hosts": ["auth.openai.com", "chatgpt.com"] },
     "clipboard": true
   }
 }

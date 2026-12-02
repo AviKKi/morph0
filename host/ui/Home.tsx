@@ -1,12 +1,12 @@
 // Home: the Mini App launcher and the chat composer. The launcher opens signed out too (Mini Apps don't
 // need ChatGPT); the composer needs a session, so signed out it becomes a sign-in button.
 import { Text, View } from "nsh";
-import { Input } from "nsh/base";
+import type { JSX } from "nsh";
 import type { Services } from "../services";
 import { Launcher } from "./Launcher";
 import { PrimaryButton, QuietButton, SafeArea } from "./parts";
 
-export function Home(props: { services: Services; signedIn: () => boolean; onSignIn: () => void; onSettings: () => void }) {
+export function Home(props: { services: Services; signedIn: () => boolean; onSignIn: () => void; onSettings: () => void; composer: JSX.Element }) {
   return (
     <SafeArea>
       <View class="flex-row items-center justify-between px-4 py-2">
@@ -22,11 +22,7 @@ export function Home(props: { services: Services; signedIn: () => boolean; onSig
           when={props.signedIn()}
           else={<PrimaryButton label="Sign in to chat" onPress={props.onSignIn} />}
         >
-          <Input
-            testID="composer"
-            placeholder="Ask or build…"
-            class="rounded-2xl border border-border bg-muted px-4 py-3 text-base text-foreground"
-          />
+          {props.composer}
         </If>
       </View>
     </SafeArea>

@@ -1,0 +1,19 @@
+{
+  "name": "Morph0 turn-runner",
+  "id": "dev.morph0.turnrunner",
+  "version": "0.0.0",
+  "build": 1,
+  "entry": "index.ts",
+  "capabilities": {
+    "process": {
+      "env": [
+        "MORPH0_LIVE_TOKEN"
+      ]
+    },
+    "network": {
+      "hosts": [
+        "chatgpt.com"
+      ]
+    }
+  }
+}

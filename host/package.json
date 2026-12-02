@@ -9,7 +9,8 @@
     "@morph0/builder": "workspace:*",
     "@morph0/contracts": "workspace:*",
     "@morph0/host-files": "workspace:*",
-    "@morph0/runtime": "workspace:*"
+    "@morph0/runtime": "workspace:*",
+    "@morph0/turn-runner": "workspace:*"
   },
   "scripts": {
     "test": "../scripts/nsh test",

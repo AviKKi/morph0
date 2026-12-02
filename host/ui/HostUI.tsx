@@ -4,6 +4,9 @@ import type { AuthState, ProviderAuth } from "@morph0/contracts";
 import type { Services } from "../services";
 import { cleanup, signal } from "nsh";
 import { createNavStack, NavPage, NavStack } from "nsh/base";
+import { AskBar, ChatCard } from "./Chat";
+import { createChat } from "./chat-state";
+import type { AgentDeps } from "./chat-state";
 import { Home } from "./Home";
 import { Settings } from "./Settings";
 import { SignIn } from "./SignIn";
@@ -18,7 +21,7 @@ export type Shell = {
 
 type Route = { name: "loading" } | { name: "signIn" } | { name: "home" } | { name: "settings" };
 
-export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Services }) {
+export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Services; agent: AgentDeps }) {
   const { auth, shell, services } = props;
   const session = signal<AuthState | null>(null);
   const shellName = signal<string | null>(null);
@@ -41,6 +44,10 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
   const goHome = () => nav.setRoutes([{ name: "home" }]);
   const goSignIn = () => nav.setRoutes([{ name: "signIn" }]);
 
+  // One in-memory Conversation, kept while the Host runs (persistence comes with the conversations component).
+  const chat = createChat(props.agent);
+  const chatOpen = signal(false);
+
   return (
     <NavStack state={nav} class="flex-1 bg-background">
       {(route) => {
@@ -56,7 +63,32 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
           case "home":
             return (
               <NavPage headerVisible={false} class="flex-1 bg-background">
-                <Home services={services} signedIn={() => session() === "signedIn"} onSignIn={goSignIn} onSettings={() => nav.push({ name: "settings" })} />
+                <Home
+                  services={services}
+                  signedIn={() => session() === "signedIn"}
+                  onSignIn={goSignIn}
+                  onSettings={() => nav.push({ name: "settings" })}
+                  composer={
+                    <AskBar
+                      onAsk={(text) => {
+                        chat.send(text);
+                        chatOpen.set(true);
+                      }}
+                      busy={chat.busy}
+                      hasChat={() => chat.rows().length > 0}
+                      onOpenChat={() => chatOpen.set(true)}
+                    />
+                  }
+                />
+                <ChatCard
+                  chat={chat}
+                  open={chatOpen}
+                  onClose={() => chatOpen.set(false)}
+                  onSignInAgain={() => {
+                    chatOpen.set(false);
+                    goSignIn();
+                  }}
+                />
               </NavPage>
             );
           case "settings":
