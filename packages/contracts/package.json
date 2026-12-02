@@ -1,0 +1,17 @@
+{
+  "name": "@morph0/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Every seam between Morph0's components: TS interfaces, host.call JSON schemas, the Bridge .d.ts, and a fake plus a contract test suite for each interface.",
+  "exports": {
+    ".": "./index.ts",
+    "./fakes": "./fakes.ts",
+    "./contract": "./contract.ts",
+    "./schemas/host-calls.json": "./schemas/host-calls.json",
+    "./bridge/morph0.d.ts": "./bridge/morph0.d.ts"
+  },
+  "scripts": {
+    "test": "../../scripts/nsh test",
+    "typecheck": "../../scripts/nsh check && ../../scripts/nsh check bridge"
+  }
+}

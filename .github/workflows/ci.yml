@@ -68,7 +68,7 @@ jobs:
         working-directory: android
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          ./gradlew --no-daemon testDebugUnitTest assembleRelease
+          ./gradlew --no-daemon testDebugUnitTest :contracts:test assembleRelease
 
       - uses: actions/upload-artifact@v4
         with:

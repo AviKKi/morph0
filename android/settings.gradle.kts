@@ -15,3 +15,5 @@ include(":runtime")
 include(":bridge")
 // Host-only, Keystore-encrypted token store.
 include(":tokenstore")
+// The host.call schemas (packages/contracts) and their validator, for every module's JVM tests.
+include(":contracts")

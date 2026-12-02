@@ -1,0 +1,2424 @@
+{
+  "$comment": "Shared examples for schemas/host-calls.json: for each message part, values that must validate and values that must not. Run by TS (test/host-calls.test.ts) and Kotlin (android/contracts) alike.",
+  "examples": {
+    "host.ping": {
+      "request": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "pong": true,
+            "shell": "android-shell 0.0.1"
+          }
+        ],
+        "invalid": [
+          {
+            "pong": false,
+            "shell": "x"
+          },
+          {
+            "pong": true
+          }
+        ]
+      }
+    },
+    "shell.openCustomTab": {
+      "request": {
+        "valid": [
+          {
+            "url": "https://auth.openai.com/codex/device"
+          }
+        ],
+        "invalid": [
+          {
+            "url": "http://auth.openai.com"
+          },
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          true
+        ]
+      }
+    },
+    "shell.openAppInfo": {
+      "request": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          {
+            "x": 1
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          "done"
+        ]
+      }
+    },
+    "shell.turnService": {
+      "request": {
+        "valid": [
+          {
+            "running": true
+          },
+          {
+            "running": false
+          }
+        ],
+        "invalid": [
+          {
+            "running": "yes"
+          },
+          null
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          1
+        ]
+      }
+    },
+    "shell.statusBar": {
+      "request": {
+        "valid": [
+          {
+            "style": "dark"
+          }
+        ],
+        "invalid": [
+          {
+            "style": "blue"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          {}
+        ]
+      }
+    },
+    "files.read": {
+      "request": {
+        "valid": [
+          {
+            "path": "apps/budget-tracker/app.json"
+          }
+        ],
+        "invalid": [
+          {
+            "path": "../secrets"
+          },
+          {
+            "path": "/abs"
+          },
+          {
+            "path": "a//b"
+          },
+          {
+            "path": "a/./b"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          "{}",
+          null
+        ],
+        "invalid": [
+          3
+        ]
+      }
+    },
+    "files.write": {
+      "request": {
+        "valid": [
+          {
+            "path": "conversations/index.json",
+            "content": "[]"
+          }
+        ],
+        "invalid": [
+          {
+            "path": "x"
+          },
+          {
+            "path": "a/../b",
+            "content": ""
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          true
+        ]
+      }
+    },
+    "files.append": {
+      "request": {
+        "valid": [
+          {
+            "path": "conversations/c-1.jsonl",
+            "content": "{}\n"
+          }
+        ],
+        "invalid": [
+          {
+            "path": "",
+            "content": ""
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          true
+        ]
+      }
+    },
+    "files.list": {
+      "request": {
+        "valid": [
+          {
+            "path": "apps"
+          }
+        ],
+        "invalid": [
+          {
+            "dir": "apps"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          [
+            "budget-tracker/",
+            "index.json"
+          ],
+          []
+        ],
+        "invalid": [
+          [
+            ""
+          ],
+          "a"
+        ]
+      }
+    },
+    "files.exists": {
+      "request": {
+        "valid": [
+          {
+            "path": "apps"
+          }
+        ],
+        "invalid": [
+          {
+            "path": 1
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          true,
+          false
+        ],
+        "invalid": [
+          null
+        ]
+      }
+    },
+    "files.remove": {
+      "request": {
+        "valid": [
+          {
+            "path": "apps/budget-tracker"
+          }
+        ],
+        "invalid": [
+          {
+            "path": "."
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          false
+        ]
+      }
+    },
+    "files.copy": {
+      "request": {
+        "valid": [
+          {
+            "from": "apps/a/stable",
+            "to": "apps/a/draft"
+          }
+        ],
+        "invalid": [
+          {
+            "from": "apps/a"
+          },
+          {
+            "from": "..",
+            "to": "x"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          {}
+        ]
+      }
+    },
+    "files.move": {
+      "request": {
+        "valid": [
+          {
+            "from": "apps/a/draft",
+            "to": "apps/a/stable"
+          }
+        ],
+        "invalid": [
+          {
+            "to": "x"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          0
+        ]
+      }
+    },
+    "auth.tokens.load": {
+      "request": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          "x"
+        ]
+      },
+      "reply": {
+        "valid": [
+          "{\"access\":\"…\"}",
+          null
+        ],
+        "invalid": [
+          {}
+        ]
+      }
+    },
+    "auth.tokens.save": {
+      "request": {
+        "valid": [
+          "{\"access\":\"…\"}"
+        ],
+        "invalid": [
+          "",
+          null,
+          {
+            "access": "x"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          true
+        ]
+      }
+    },
+    "auth.tokens.clear": {
+      "request": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          true
+        ]
+      }
+    },
+    "compiler.compile": {
+      "request": {
+        "valid": [
+          {
+            "path": "components/Chart.tsx",
+            "source": "export const x = 1;"
+          }
+        ],
+        "invalid": [
+          {
+            "path": "Chart.js",
+            "source": ""
+          },
+          {
+            "path": "App.tsx"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "code": "export const x = 1;",
+            "map": "{}"
+          },
+          {
+            "ok": false,
+            "errors": [
+              {
+                "path": "App.tsx",
+                "line": 3,
+                "col": 5,
+                "message": "Unexpected token",
+                "severity": "error"
+              }
+            ]
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "code": "x"
+          },
+          {
+            "ok": false,
+            "errors": [
+              {
+                "path": "App.tsx",
+                "line": 0,
+                "col": 5,
+                "message": "Unexpected token",
+                "severity": "error"
+              }
+            ]
+          },
+          {
+            "ok": false
+          }
+        ]
+      }
+    },
+    "compiler.link": {
+      "request": {
+        "valid": [
+          {
+            "modules": [
+              {
+                "path": "App.tsx",
+                "code": "",
+                "map": "{}"
+              }
+            ]
+          }
+        ],
+        "invalid": [
+          {
+            "modules": []
+          },
+          {
+            "modules": [
+              {
+                "path": "App.tsx"
+              }
+            ]
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "bundle": "…",
+            "map": "{}",
+            "warnings": []
+          },
+          {
+            "ok": false,
+            "errors": [
+              {
+                "path": "App.tsx",
+                "line": 3,
+                "col": 5,
+                "message": "Unexpected token",
+                "severity": "error"
+              }
+            ]
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "bundle": "…",
+            "map": "{}"
+          },
+          {
+            "ok": false,
+            "errors": "cycle"
+          }
+        ]
+      }
+    },
+    "runtime.open": {
+      "request": {
+        "valid": [
+          {
+            "app": "budget-tracker",
+            "version": "draft",
+            "bundleDir": "apps/budget-tracker/draft/build",
+            "dataDir": "apps/budget-tracker/draft-data",
+            "capabilities": [
+              "storage",
+              "sms.read"
+            ]
+          }
+        ],
+        "invalid": [
+          {
+            "app": "budget-tracker",
+            "version": "draft",
+            "bundleDir": "apps/budget-tracker/draft/build",
+            "dataDir": "apps/budget-tracker/draft-data",
+            "capabilities": [
+              "camera"
+            ]
+          },
+          {
+            "app": "Budget Tracker",
+            "version": "draft",
+            "bundleDir": "apps/budget-tracker/draft/build",
+            "dataDir": "apps/budget-tracker/draft-data",
+            "capabilities": [
+              "storage",
+              "sms.read"
+            ]
+          },
+          {
+            "app": "budget-tracker",
+            "version": "draft",
+            "bundleDir": "apps/budget-tracker/draft/build",
+            "capabilities": [
+              "storage",
+              "sms.read"
+            ]
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          true
+        ]
+      }
+    },
+    "runtime.close": {
+      "request": {
+        "valid": [
+          {
+            "app": "budget-tracker"
+          }
+        ],
+        "invalid": [
+          {
+            "app": "x",
+            "version": "draft"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          1
+        ]
+      }
+    },
+    "runtime.restart": {
+      "request": {
+        "valid": [
+          {
+            "app": "budget-tracker"
+          }
+        ],
+        "invalid": [
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          1
+        ]
+      }
+    },
+    "runtime.runHidden": {
+      "request": {
+        "valid": [
+          {
+            "app": "budget-tracker",
+            "version": "draft",
+            "bundleDir": "apps/budget-tracker/draft/build",
+            "dataDir": "apps/budget-tracker/draft-data",
+            "capabilities": [
+              "storage",
+              "sms.read"
+            ],
+            "durationMs": 3000
+          }
+        ],
+        "invalid": [
+          {
+            "app": "budget-tracker",
+            "version": "draft",
+            "bundleDir": "apps/budget-tracker/draft/build",
+            "dataDir": "apps/budget-tracker/draft-data",
+            "capabilities": [
+              "storage",
+              "sms.read"
+            ]
+          },
+          {
+            "app": "budget-tracker",
+            "version": "draft",
+            "bundleDir": "apps/budget-tracker/draft/build",
+            "dataDir": "apps/budget-tracker/draft-data",
+            "capabilities": [
+              "storage",
+              "sms.read"
+            ],
+            "durationMs": 10
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "runtimeError": null,
+            "console": [
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              }
+            ]
+          },
+          {
+            "runtimeError": {
+              "message": "boom",
+              "stack": "Error: boom\n    at f (bundle.js:12:7)"
+            },
+            "console": []
+          }
+        ],
+        "invalid": [
+          {
+            "runtimeError": "boom",
+            "console": []
+          },
+          {
+            "console": []
+          }
+        ]
+      }
+    },
+    "runtime.crashed": {
+      "data": {
+        "valid": [
+          {
+            "app": "budget-tracker",
+            "version": "stable",
+            "error": {
+              "message": "boom",
+              "stack": "Error: boom\n    at f (bundle.js:12:7)"
+            },
+            "console": [
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              }
+            ]
+          }
+        ],
+        "invalid": [
+          {
+            "app": "budget-tracker",
+            "version": "stable",
+            "error": {
+              "message": "boom",
+              "stack": "Error: boom\n    at f (bundle.js:12:7)"
+            },
+            "console": [
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              },
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              }
+            ]
+          },
+          {
+            "app": "budget-tracker",
+            "version": "beta",
+            "error": {
+              "message": "boom",
+              "stack": "Error: boom\n    at f (bundle.js:12:7)"
+            },
+            "console": []
+          }
+        ]
+      }
+    },
+    "runtime.console": {
+      "data": {
+        "valid": [
+          {
+            "app": "budget-tracker",
+            "version": "draft",
+            "lines": [
+              {
+                "level": "warn",
+                "text": "careful",
+                "at": 1764633600000
+              }
+            ]
+          }
+        ],
+        "invalid": [
+          {
+            "app": "budget-tracker",
+            "version": "draft",
+            "lines": []
+          },
+          {
+            "app": "budget-tracker",
+            "version": "draft",
+            "lines": [
+              {
+                "level": "trace",
+                "text": "careful",
+                "at": 1764633600000
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "runtime.action": {
+      "data": {
+        "valid": [
+          {
+            "app": "budget-tracker",
+            "version": "stable",
+            "action": "edit_with_chat"
+          }
+        ],
+        "invalid": [
+          {
+            "app": "budget-tracker",
+            "version": "stable",
+            "action": "delete"
+          }
+        ]
+      }
+    },
+    "bridge.consent.request": {
+      "data": {
+        "valid": [
+          {
+            "requestId": "r1",
+            "app": "sms-expenses",
+            "capability": "sms.read"
+          }
+        ],
+        "invalid": [
+          {
+            "requestId": "",
+            "app": "sms-expenses",
+            "capability": "sms.read"
+          },
+          {
+            "requestId": "r1",
+            "app": "sms-expenses",
+            "capability": "camera"
+          }
+        ]
+      }
+    },
+    "bridge.consent.answer": {
+      "request": {
+        "valid": [
+          {
+            "requestId": "r1",
+            "answer": "not_now"
+          }
+        ],
+        "invalid": [
+          {
+            "requestId": "r1",
+            "answer": "maybe"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          true
+        ]
+      }
+    },
+    "bridge.osDenied": {
+      "data": {
+        "valid": [
+          {
+            "app": "sms-expenses",
+            "capability": "sms.read"
+          }
+        ],
+        "invalid": [
+          {
+            "app": "sms-expenses"
+          }
+        ]
+      }
+    },
+    "bridge.grants.get": {
+      "request": {
+        "valid": [
+          {
+            "app": "sms-expenses"
+          }
+        ],
+        "invalid": [
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "grants": {
+              "sms.read": "granted",
+              "network": "ask"
+            }
+          },
+          {
+            "grants": {}
+          }
+        ],
+        "invalid": [
+          {
+            "grants": {
+              "storage": "granted"
+            }
+          },
+          {
+            "grants": {
+              "sms.read": "yes"
+            }
+          }
+        ]
+      }
+    },
+    "bridge.grants.set": {
+      "request": {
+        "valid": [
+          {
+            "app": "sms-expenses",
+            "capability": "sms.read",
+            "state": "denied"
+          }
+        ],
+        "invalid": [
+          {
+            "app": "sms-expenses",
+            "capability": "storage",
+            "state": "denied"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          true
+        ]
+      }
+    },
+    "bridge.forget": {
+      "request": {
+        "valid": [
+          {
+            "app": "sms-expenses"
+          }
+        ],
+        "invalid": [
+          {
+            "app": ""
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          true
+        ]
+      }
+    },
+    "morph0.storage.load": {
+      "request": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": {
+              "entries": "[]"
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": {
+              "n": 1
+            }
+          },
+          {
+            "ok": true
+          }
+        ]
+      }
+    },
+    "morph0.storage.set": {
+      "request": {
+        "valid": [
+          {
+            "key": "entries",
+            "value": "[]"
+          }
+        ],
+        "invalid": [
+          {
+            "key": "n",
+            "value": 1
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "denied",
+              "capability": "sms.read",
+              "message": "The user denied sms.read."
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": 1
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "capability": "sms.read",
+              "message": "x"
+            }
+          }
+        ]
+      }
+    },
+    "morph0.storage.remove": {
+      "request": {
+        "valid": [
+          {
+            "key": "entries"
+          }
+        ],
+        "invalid": [
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": null
+          }
+        ],
+        "invalid": [
+          null
+        ]
+      }
+    },
+    "morph0.storage.clear": {
+      "request": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": null
+          }
+        ],
+        "invalid": [
+          true
+        ]
+      }
+    },
+    "morph0.sms.query": {
+      "request": {
+        "valid": [
+          {
+            "limit": 100
+          },
+          {
+            "from": "HDFCBK",
+            "since": 1764633600000,
+            "until": 1764720000000,
+            "contains": "debited",
+            "limit": 20
+          }
+        ],
+        "invalid": [
+          {},
+          {
+            "limit": 0
+          },
+          {
+            "limit": 100,
+            "sender": "x"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": [
+              {
+                "id": "41",
+                "from": "HDFCBK",
+                "date": 1764633600000,
+                "body": "Rs 200 debited"
+              }
+            ]
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "denied",
+              "capability": "sms.read",
+              "message": "The user denied sms.read."
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": [
+              {
+                "id": 41,
+                "from": "HDFCBK",
+                "date": 1,
+                "body": ""
+              }
+            ]
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "capability": "sms.read",
+              "message": "x"
+            }
+          }
+        ]
+      }
+    },
+    "morph0.sensors.watch": {
+      "request": {
+        "valid": [
+          {
+            "watchId": "w1",
+            "sensor": "accelerometer",
+            "hz": 50
+          },
+          {
+            "watchId": "w2",
+            "sensor": "light"
+          }
+        ],
+        "invalid": [
+          {
+            "watchId": "w1",
+            "sensor": "magnetometer"
+          },
+          {
+            "watchId": "w1",
+            "sensor": "light",
+            "hz": 1000
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "undeclared",
+              "capability": "sensors",
+              "message": "Declare sensors in app.json."
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": false
+          }
+        ]
+      }
+    },
+    "morph0.sensors.unwatch": {
+      "request": {
+        "valid": [
+          {
+            "watchId": "w1"
+          }
+        ],
+        "invalid": [
+          {
+            "watchId": ""
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": null
+          }
+        ]
+      }
+    },
+    "morph0.sensors.steps": {
+      "request": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": 4210
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "denied",
+              "capability": "sms.read",
+              "message": "The user denied sms.read."
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": -1
+          },
+          {
+            "ok": true,
+            "value": 1.5
+          }
+        ]
+      }
+    },
+    "morph0.location.current": {
+      "request": {
+        "valid": [
+          {
+            "precise": true
+          }
+        ],
+        "invalid": [
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": {
+              "latitude": 12.97,
+              "longitude": 77.59,
+              "accuracy": 20,
+              "altitude": null,
+              "timestamp": 1764633600000,
+              "precise": true
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "os_denied",
+              "capability": "location",
+              "message": "Android denied location."
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": {
+              "latitude": 91,
+              "longitude": 77.59,
+              "accuracy": 20,
+              "altitude": null,
+              "timestamp": 1764633600000,
+              "precise": true
+            }
+          },
+          {
+            "ok": true,
+            "value": {
+              "latitude": 12.97,
+              "longitude": 77.59,
+              "accuracy": 20,
+              "altitude": null,
+              "timestamp": 1764633600000
+            }
+          }
+        ]
+      }
+    },
+    "morph0.location.watch": {
+      "request": {
+        "valid": [
+          {
+            "watchId": "w3"
+          }
+        ],
+        "invalid": [
+          {
+            "watchId": "w3",
+            "precise": true
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": null
+          }
+        ],
+        "invalid": [
+          {
+            "ok": "true",
+            "value": null
+          }
+        ]
+      }
+    },
+    "morph0.location.unwatch": {
+      "request": {
+        "valid": [
+          {
+            "watchId": "w3"
+          }
+        ],
+        "invalid": [
+          null
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": null
+          }
+        ]
+      }
+    },
+    "morph0.sensors.reading": {
+      "data": {
+        "valid": [
+          {
+            "watchId": "w1",
+            "reading": {
+              "x": 0.1,
+              "y": 9.8,
+              "z": 0,
+              "timestamp": 1764633600000
+            }
+          },
+          {
+            "watchId": "w2",
+            "reading": {
+              "lux": 320,
+              "timestamp": 1764633600000
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "watchId": "w1",
+            "reading": {
+              "x": 0.1,
+              "y": 9.8,
+              "timestamp": 1
+            }
+          },
+          {
+            "watchId": "w2",
+            "reading": {
+              "lux": -1,
+              "timestamp": 1
+            }
+          }
+        ]
+      }
+    },
+    "morph0.location.fix": {
+      "data": {
+        "valid": [
+          {
+            "watchId": "w3",
+            "fix": {
+              "latitude": 12.97,
+              "longitude": 77.59,
+              "accuracy": 20,
+              "altitude": null,
+              "timestamp": 1764633600000,
+              "precise": true
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "watchId": "w3",
+            "fix": {
+              "latitude": 12.97,
+              "longitude": 77.59,
+              "accuracy": -1,
+              "altitude": null,
+              "timestamp": 1764633600000,
+              "precise": true
+            }
+          }
+        ]
+      }
+    },
+    "morph0.watch.ended": {
+      "data": {
+        "valid": [
+          {
+            "watchId": "w1",
+            "error": {
+              "code": "revoked",
+              "capability": "sensors",
+              "message": "sensors was turned off in settings."
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "watchId": "w1",
+            "error": {
+              "code": "revoked"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

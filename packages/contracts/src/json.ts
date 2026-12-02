@@ -1,0 +1,4 @@
+// JSON values: what crosses host.call, what Conversations store verbatim, what tools take.
+
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+export type JsonObject = { [key: string]: Json };

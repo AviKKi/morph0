@@ -1,5 +1,6 @@
 package dev.morph0.shell
 
+import dev.morph0.contracts.HostCallSchemas
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -34,6 +35,7 @@ class HostCallRouterTest {
 
         assertEquals(mapOf("pong" to true, "shell" to "android-shell 1.2.3"), reply.resolved)
         assertNull(reply.rejected)
+        HostCallSchemas.assertValid("host.ping", "reply", reply.resolved)
     }
 
     @Test

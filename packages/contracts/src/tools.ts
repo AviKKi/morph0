@@ -1,0 +1,171 @@
+// The Agent's tools (#10): names, parameter schemas and the Pi-compatible AgentTool shape. agent-tools
+// implements them; the turn runner hands them to Pi. Every tool that acts on a Mini App takes its id.
+import type { AppIcon, Capability, Version } from "./apps";
+import type { Json } from "./json";
+import type { Schema } from "./schema";
+
+/** What a tool returns: text for the model, details for the UI (tool cards). Pi's AgentToolResult. */
+export type ToolResult<D = Json> = { content: { type: "text"; text: string }[]; details: D };
+
+/**
+ * One tool, in the shape pi-agent-core 1.7.0 takes (`AgentTool`): a JSON Schema for its parameters
+ * (Pi validates arguments against it before `execute`). `execute` throws to report a failure: Pi turns
+ * the message into an error result the model sees, so messages are written for the Agent.
+ */
+export interface AgentTool<P = any, D = Json> {
+  name: string;
+  /** Short, for the one-line tool card ("Edited", "Built"). */
+  label: string;
+  description: string;
+  parameters: Schema;
+  execute(toolCallId: string, params: P, signal?: AbortSignal): Promise<ToolResult<D>>;
+}
+
+export type FileEdit = { oldText: string; newText: string };
+
+/** Each tool's parameters. */
+export interface AgentToolParams {
+  list_apps: Record<string, never>;
+  create_app: { name: string; description: string; icon: AppIcon; capabilities: Capability[] };
+  update_app_info: { app: string; name?: string; description?: string; icon?: AppIcon; capabilities?: Capability[] };
+  list_files: { app: string };
+  read_file: { app: string; path: string; offset?: number; limit?: number };
+  write_file: { app: string; path: string; content: string };
+  edit_file: { app: string; path: string; edits: FileEdit[] };
+  delete_file: { app: string; path: string };
+  run_draft: { app: string };
+  read_logs: { app: string; version: Version; lines?: number };
+  read_data: { app: string; version: Version; key?: string };
+  nsh_docs: { topics: string[] };
+  propose_keep: { app: string };
+  discard_draft: { app: string };
+}
+
+export type AgentToolName = keyof AgentToolParams;
+
+/** The full set agent-tools provides. There is no shell, no app deletion and no data writes. */
+export type AgentToolSet = { [K in AgentToolName]: AgentTool<AgentToolParams[K]> };
+
+const app = { type: "string", description: "The Mini App's id (from list_apps or create_app)." };
+const path = { type: "string", minLength: 1, description: "Relative source path, e.g. App.tsx or components/Chart.tsx." };
+const version = { enum: ["draft", "stable"] };
+const capabilities = {
+  type: "array",
+  items: { enum: ["storage", "network", "sms.read", "sensors", "location"] },
+  description: "Capabilities the Mini App uses. storage needs no prompt; the others ask the user at first use.",
+};
+const icon = {
+  type: "object",
+  required: ["emoji", "color"],
+  additionalProperties: false,
+  properties: { emoji: { type: "string", minLength: 1 }, color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" } },
+};
+const appOnly = (description: string) => ({
+  description,
+  parameters: { type: "object", required: ["app"], additionalProperties: false, properties: { app } },
+});
+
+/** Each tool's description and parameter schema: what the model sees. agent-tools must use these. */
+export const AGENT_TOOLS: { readonly [K in AgentToolName]: { readonly description: string; readonly parameters: Schema } } = {
+  list_apps: {
+    description: "List the user's Mini Apps: id, name, description, and whether each has a Stable and/or a Draft.",
+    parameters: { type: "object", additionalProperties: false, properties: {} },
+  },
+  create_app: {
+    description: "Create a Mini App, only when the user asked for one. It starts as a Draft with a starter App.tsx. Returns its id.",
+    parameters: {
+      type: "object",
+      required: ["name", "description", "icon", "capabilities"],
+      additionalProperties: false,
+      properties: { name: { type: "string", minLength: 1 }, description: { type: "string" }, icon, capabilities },
+    },
+  },
+  update_app_info: {
+    description: "Change a Mini App's name, description, icon or declared Capabilities. The id never changes.",
+    parameters: {
+      type: "object",
+      required: ["app"],
+      additionalProperties: false,
+      properties: { app, name: { type: "string", minLength: 1 }, description: { type: "string" }, icon, capabilities },
+    },
+  },
+  list_files: appOnly("List the Draft's source files (the Draft is Stable's copy until the first edit)."),
+  read_file: {
+    description: "Read a source file of the Draft (Stable's files until the first edit). offset/limit select lines (1-based).",
+    parameters: {
+      type: "object",
+      required: ["app", "path"],
+      additionalProperties: false,
+      properties: { app, path, offset: { type: "integer", minimum: 1 }, limit: { type: "integer", minimum: 1 } },
+    },
+  },
+  write_file: {
+    description: "Create or replace a Draft source file. Compiles that file and returns its syntax errors as path:line:col.",
+    parameters: {
+      type: "object",
+      required: ["app", "path", "content"],
+      additionalProperties: false,
+      properties: { app, path, content: { type: "string" } },
+    },
+  },
+  edit_file: {
+    description: "Replace exact text in a Draft source file. Each oldText must match once. Compiles the file and returns its syntax errors.",
+    parameters: {
+      type: "object",
+      required: ["app", "path", "edits"],
+      additionalProperties: false,
+      properties: {
+        app,
+        path,
+        edits: {
+          type: "array",
+          minItems: 1,
+          items: {
+            type: "object",
+            required: ["oldText", "newText"],
+            additionalProperties: false,
+            properties: { oldText: { type: "string", minLength: 1 }, newText: { type: "string" } },
+          },
+        },
+      },
+    },
+  },
+  delete_file: {
+    description: "Delete a Draft source file. App.tsx can't be deleted.",
+    parameters: { type: "object", required: ["app", "path"], additionalProperties: false, properties: { app, path } },
+  },
+  run_draft: appOnly(
+    "Link and run the Draft for ~3 s on Draft data. Returns build errors, the runtime error with a mapped stack, console warnings and lint warnings.",
+  ),
+  read_logs: {
+    description: "Read the last console lines of the Draft or Stable.",
+    parameters: {
+      type: "object",
+      required: ["app", "version"],
+      additionalProperties: false,
+      properties: { app, version, lines: { type: "integer", minimum: 1, maximum: 1000 } },
+    },
+  },
+  read_data: {
+    description: "Read a Mini App's localStorage (read-only): every key, or one. draft reads Draft data.",
+    parameters: {
+      type: "object",
+      required: ["app", "version"],
+      additionalProperties: false,
+      properties: { app, version, key: { type: "string" } },
+    },
+  },
+  nsh_docs: {
+    description: "Read NSH documentation (the exact version this Host runs) on the given topics.",
+    parameters: {
+      type: "object",
+      required: ["topics"],
+      additionalProperties: false,
+      properties: { topics: { type: "array", minItems: 1, items: { type: "string", minLength: 1 } } },
+    },
+  },
+  propose_keep: appOnly("Show the user a Keep card for the Draft. Only the user can Keep."),
+  discard_draft: appOnly("Throw the Draft away. Asks the user to confirm first; a Mini App never kept is deleted with it."),
+};
+
+export const AGENT_TOOL_NAMES = Object.keys(AGENT_TOOLS) as AgentToolName[];

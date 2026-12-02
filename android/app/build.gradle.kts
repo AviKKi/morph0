@@ -50,6 +50,7 @@ dependencies {
     implementation(project(":bridge"))
     implementation(project(":tokenstore"))
     testImplementation(libs.junit)
+    testImplementation(project(":contracts"))
 }
 
 /** Prebuilds the Host UI (host/, TSX) with the pinned NSH CLI into assets/host/. */
