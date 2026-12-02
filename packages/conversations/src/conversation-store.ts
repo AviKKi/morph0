@@ -13,12 +13,14 @@ import { MAX_TITLE_LENGTH, UNTITLED } from "@morph0/contracts";
 import type { ConversationEntry, ConversationMeta, ConversationStore, HostFiles, ModelChoice } from "@morph0/contracts";
 
 export const CONVERSATIONS_DIR = "conversations";
-const INDEX = `${CONVERSATIONS_DIR}/index.json`;
+/** The index of every Conversation. */
+export const CONVERSATION_INDEX = `${CONVERSATIONS_DIR}/index.json`;
 /** Ids this store makes: base36 time, a dash, base36 random. Checked before an id becomes a path. */
 const ID = /^[a-z0-9]+-[a-z0-9]+$/;
 
-export function conversationPaths(id: string) {
-  return { index: INDEX, log: `${CONVERSATIONS_DIR}/${id}.jsonl` };
+/** A Conversation's log. */
+export function conversationLog(id: string): string {
+  return `${CONVERSATIONS_DIR}/${id}.jsonl`;
 }
 
 export type ConversationStoreOptions = {
@@ -47,14 +49,14 @@ export function createConversationStore(files: HostFiles, options: ConversationS
 
   async function load(): Promise<Index> {
     if (index) return index;
-    const text = await files.read(INDEX);
+    const text = await files.read(CONVERSATION_INDEX);
     index = text === null ? { version: 1, lastChoice: null, conversations: [] } : (JSON.parse(text) as Index);
     for (const c of index.conversations) clock = Math.max(clock, c.createdAt, c.updatedAt);
     return index;
   }
 
   async function save(next: Index) {
-    await files.write(INDEX, JSON.stringify(next));
+    await files.write(CONVERSATION_INDEX, JSON.stringify(next));
     index = next;
   }
 
@@ -80,20 +82,20 @@ export function createConversationStore(files: HostFiles, options: ConversationS
 
   /** The log's complete lines, and where its complete part ends (a torn last line starts there). */
   async function readLog(id: string): Promise<{ entries: ConversationEntry[]; text: string; end: number }> {
-    const text = (await files.read(conversationPaths(id).log)) ?? "";
+    const text = (await files.read(conversationLog(id))) ?? "";
     const entries: ConversationEntry[] = [];
     let start = 0;
     while (start < text.length) {
       const newline = text.indexOf("\n", start);
-      const last = newline === -1 || newline === text.length - 1;
-      const line = text.slice(start, newline === -1 ? text.length : newline);
-      // The last line is torn when it has no newline or isn't whole JSON; any other line must be whole.
+      // A last line without its newline is torn: the write that made it never finished.
       if (newline === -1) break;
+      const line = text.slice(start, newline);
       if (line !== "") {
         try {
           entries.push(JSON.parse(line) as ConversationEntry);
         } catch (error) {
-          if (last) break;
+          // A whole last line that isn't JSON is torn too; any other line must be whole.
+          if (newline === text.length - 1) break;
           throw new Error(`Conversation ${id} is damaged at byte ${start}: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
@@ -128,14 +130,18 @@ export function createConversationStore(files: HostFiles, options: ConversationS
     append: (id, entries) =>
       serial(async () => {
         await find(id);
-        const log = conversationPaths(id).log;
+        const log = conversationLog(id);
+        /** What the log held before, when this process hasn't looked at it yet. */
+        let before: ConversationEntry[] = [];
         if (!clean.has(id)) {
-          const { text, end } = await readLog(id);
+          const { entries: earlier, text, end } = await readLog(id);
           if (end < text.length) await files.write(log, text.slice(0, end));
           clean.add(id);
+          before = earlier;
         }
         if (entries.length > 0) await files.append(log, entries.map((e) => JSON.stringify(e) + "\n").join(""));
-        const firstUser = entries.find((e) => e.type === "user");
+        // Usually the first user message is in this batch; after a crash between log and index, it's in the log.
+        const firstUser = [...before, ...entries].find((e) => e.type === "user");
         await update(id, (meta) => ({
           updatedAt: tick(),
           ...(!meta.renamed && meta.title === UNTITLED && firstUser?.type === "user" ? { title: titleFrom(firstUser.input.text) } : {}),
@@ -152,7 +158,7 @@ export function createConversationStore(files: HostFiles, options: ConversationS
       serial(async () => {
         await find(id);
         const { entries } = await readLog(id);
-        await files.write(conversationPaths(id).log, entries.slice(0, Math.max(0, count)).map((e) => JSON.stringify(e) + "\n").join(""));
+        await files.write(conversationLog(id), entries.slice(0, Math.max(0, count)).map((e) => JSON.stringify(e) + "\n").join(""));
         clean.add(id);
         await update(id, () => ({ updatedAt: tick() }));
       }),
@@ -164,7 +170,7 @@ export function createConversationStore(files: HostFiles, options: ConversationS
         const { index: current } = await find(id);
         await save({ ...current, conversations: current.conversations.filter((c) => c.id !== id) });
         clean.delete(id);
-        await files.remove(conversationPaths(id).log);
+        await files.remove(conversationLog(id));
       }),
 
     setChoice: (id, choice) => serial(() => update(id, () => ({ choice: { ...choice } }), { lastChoice: { ...choice } })),

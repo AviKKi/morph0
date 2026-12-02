@@ -4,7 +4,7 @@ import { describe, expect, test } from "nsh/test";
 import { conversationStoreContract } from "@morph0/contracts/contract";
 import { FakeHostFiles } from "@morph0/contracts/fakes";
 import type { ConversationEntry, ModelChoice } from "@morph0/contracts";
-import { conversationPaths, createConversationStore } from "../index";
+import { CONVERSATION_INDEX, conversationLog, createConversationStore } from "../index";
 
 const defaultChoice: ModelChoice = { model: "gpt-6.2-sol", effort: "medium" };
 
@@ -36,7 +36,7 @@ describe("on disk", () => {
     const files = new FakeHostFiles();
     const store = createConversationStore(files, { defaultChoice });
     const { id } = await store.create();
-    const log = conversationPaths(id).log;
+    const log = conversationLog(id);
     expect(log).toBe(`conversations/${id}.jsonl`);
     await store.append(id, [user("Build me a budget tracker")]);
     const first = await files.read(log);
@@ -53,7 +53,7 @@ describe("on disk", () => {
     await store.append(a.id, [user("Make the totals bold")]);
     const b = await store.create();
     await store.rename(b.id, "Scratch");
-    const index = JSON.parse((await files.read(conversationPaths(a.id).index))!) as { conversations: Record<string, unknown>[] };
+    const index = JSON.parse((await files.read(CONVERSATION_INDEX))!) as { conversations: Record<string, unknown>[] };
     const byId = Object.fromEntries(index.conversations.map((c) => [c.id, c]));
     expect(byId[a.id]).toMatchObject({ title: "Make the totals bold", app: "budget-tracker", updatedAt: (await store.get(a.id)).updatedAt });
     expect(byId[b.id]).toMatchObject({ title: "Scratch", app: null });
@@ -68,7 +68,7 @@ describe("on disk", () => {
     const gone = await store.create();
     await store.append(gone.id, [user("bye")]);
     await store.delete(gone.id);
-    expect(await files.exists(conversationPaths(gone.id).log)).toBe(false);
+    expect(await files.exists(conversationLog(gone.id))).toBe(false);
     expect((await createConversationStore(files, { defaultChoice }).list()).map((c) => c.id)).toEqual([keep.id]);
   });
 
@@ -77,7 +77,7 @@ describe("on disk", () => {
     const { id } = await createConversationStore(files, { defaultChoice }).create();
     const store = createConversationStore(files, { defaultChoice });
     await store.append(id, [user("one"), reply("first")]);
-    const log = conversationPaths(id).log;
+    const log = conversationLog(id);
     // Android killed the Host halfway through writing the next line.
     await files.append(log, JSON.stringify(user("two")).slice(0, 20));
 
@@ -88,12 +88,22 @@ describe("on disk", () => {
     expect(await createConversationStore(files, { defaultChoice }).read(id)).toEqual([user("one"), reply("first"), user("two, again")]);
   });
 
+  test("killed between writing the log and the index: the title still comes from the first message", async () => {
+    const files = new FakeHostFiles();
+    const { id } = await createConversationStore(files, { defaultChoice }).create();
+    // The first message reached the log, but the index never heard of it.
+    await files.append(conversationLog(id), JSON.stringify(user("Plan a trip")) + "\n");
+    const restarted = createConversationStore(files, { defaultChoice });
+    await restarted.append(id, [reply("Sure."), user("Make it cheaper")]);
+    expect((await restarted.get(id)).title).toBe("Plan a trip");
+  });
+
   test("a whole last line that isn't JSON is torn too", async () => {
     const files = new FakeHostFiles();
     const store = createConversationStore(files, { defaultChoice });
     const { id } = await store.create();
     await store.append(id, [user("one")]);
-    await files.append(conversationPaths(id).log, '{"type":"user","inp\n');
+    await files.append(conversationLog(id), '{"type":"user","inp\n');
     expect(await createConversationStore(files, { defaultChoice }).read(id)).toEqual([user("one")]);
   });
 

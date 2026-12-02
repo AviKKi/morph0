@@ -20,6 +20,7 @@ export function ConversationDrawer(props: {
   /** The Conversation in the chat card, marked in the list. */
   current: () => string | null;
   onOpen: (id: string) => void;
+  onRenamed: (id: string, title: string) => void;
   /** Called before a Conversation is deleted, so whatever shows it can let go. */
   onDelete: (id: string) => void;
 }) {
@@ -67,6 +68,7 @@ function DrawerContent(props: Parameters<typeof ConversationDrawer>[0]) {
     if (action !== "rename" || title === "") return;
     try {
       await conversations.rename(c.id, title);
+      props.onRenamed(c.id, title);
     } catch (e) {
       status.set(`Couldn't rename: ${messageOf(e)}`);
     }

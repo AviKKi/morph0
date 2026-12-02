@@ -65,6 +65,8 @@ export type Chat = {
   retry(): void;
   /** Resolves once everything sent so far is written to the ConversationStore. */
   saved(): Promise<void>;
+  /** Shows a new title (the Conversation was renamed). */
+  retitle(title: string): void;
 };
 
 /** The Agent's side of a chat: the turn runner, and what a user's message is in a Conversation's history. */
@@ -198,6 +200,7 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
       void run(entries.length - 1);
     },
     saved: () => writes,
+    retitle: (next) => title.set(next),
   };
 }
 
@@ -273,41 +276,54 @@ export function formatReset(resetsAt: number | null, now: number = Date.now()): 
 }
 
 /**
- * The chat card's Conversation and the others still answering. A message from home starts a new
- * Conversation; one opened from the drawer resumes, as the live chat when its turn is still running
- * (the saved log has no reply yet), else read back from the store.
+ * The chat card's Conversation, and every chat made or opened this run. A message from home starts a new
+ * Conversation; one opened from the drawer resumes, as its chat from earlier in this run when there is one
+ * (its turn may still be running and its last writes still queued), else read back from the store.
  */
 export type Chats = {
   current: () => Chat | null;
   start(text: string): Chat;
+  /** Opens a Conversation; when another open was asked for meanwhile, that one stays current. */
   resume(id: string): Promise<Chat>;
+  /** A Conversation was renamed: its chat shows the new title. */
+  renamed(id: string, title: string): void;
   /** Stops and drops the chat of a Conversation about to be deleted. */
   forget(id: string): void;
 };
 
 export function createChats(deps: ChatDeps): Chats {
   const current = signal<Chat | null>(null);
-  /** Chats made this run: kept only while current or answering. */
-  let live: Chat[] = [];
-  const show = (chat: Chat) => {
-    live = [...live.filter((c) => c !== chat && c.busy()), chat];
-    current.set(chat);
-    return chat;
-  };
+  let chats: Chat[] = [];
+  let latest = 0;
+  const of = (id: string) => chats.find((c) => c.id() === id);
   return {
     current,
     start(text) {
+      latest++;
       const chat = createChat(deps);
       chat.send(text);
-      return show(chat);
+      chats.push(chat);
+      current.set(chat);
+      return chat;
     },
     async resume(id) {
-      const running = live.find((c) => c.id() === id);
-      return show(running ?? (await openChat(deps, id)));
+      const request = ++latest;
+      let chat = of(id);
+      if (!chat) {
+        const opened = await openChat(deps, id);
+        // Another open of the same Conversation may have finished first.
+        chat = of(id) ?? opened;
+        if (chat === opened) chats.push(opened);
+      }
+      if (request === latest) current.set(chat);
+      return chat;
+    },
+    renamed(id, title) {
+      of(id)?.retitle(title);
     },
     forget(id) {
-      for (const chat of live) if (chat.id() === id) chat.stop();
-      live = live.filter((c) => c.id() !== id);
+      for (const chat of chats) if (chat.id() === id) chat.stop();
+      chats = chats.filter((c) => c.id() !== id);
       if (current()?.id() === id) current.set(null);
     },
   };

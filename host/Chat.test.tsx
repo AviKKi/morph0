@@ -276,6 +276,10 @@ describe("Conversations", () => {
       { title: "Plan a trip to Lisbon", presentation: "actionSheet" },
       { title: "Rename Conversation", presentation: undefined },
     ]);
+    // The open chat takes the new title too.
+    await app.press("text:Lisbon trip");
+    await app.waitFor("text:Sure.");
+    expect(app.texts().filter((t) => t === "Lisbon trip" || t === "Plan a trip to Lisbon")).toEqual(["Lisbon trip", "Plan a trip to Lisbon"]);
 
     const restarted = await harness({}, files);
     await restarted.press("id:history");

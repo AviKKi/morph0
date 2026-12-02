@@ -111,6 +111,7 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
                       console.warn(`Couldn't open Conversation ${id}: ${e instanceof Error ? e.message : String(e)}`);
                     }
                   }}
+                  onRenamed={(id, title) => chats.renamed(id, title)}
                   onDelete={(id) => {
                     if (chats.current()?.id() === id) chatOpen.set(false);
                     chats.forget(id);
