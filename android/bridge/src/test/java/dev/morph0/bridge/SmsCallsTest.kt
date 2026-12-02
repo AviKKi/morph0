@@ -51,10 +51,12 @@ class SmsCallsTest {
     private class FakeSmsProvider(vararg messages: Pair<String, Sms>) : SmsSource {
         val stored = messages.toList()
         var refuse = false
+        var breaks = false
         var reads = 0
         var rowsRead = 0
         override fun <T> inbox(since: Long?, until: Long?, read: (Sequence<Sms>) -> T): T {
             if (refuse) throw SecurityException("Permission Denial: reading com.android.providers.telephony.SmsProvider requires android.permission.READ_SMS")
+            if (breaks) throw IllegalStateException("database disk image is malformed: Rs 250 debited")
             reads++
             val rows = stored.filter { (box, _) -> box == "inbox" }.map { it.second }
                 .filter { (since == null || it.date >= since) && (until == null || it.date <= until) }
@@ -88,7 +90,7 @@ class SmsCallsTest {
     private fun SmsCalls.call(data: Map<String, Any?>): Pending {
         HostCallSchemas.assertValid("morph0.sms.query", "request", data)
         val pending = Pending()
-        query(data) { pending.replies.add(it) }
+        query(data, { pending.replies.add(it) }, { pending.replies.add("failed: $it") })
         return pending
     }
 
@@ -152,9 +154,10 @@ class SmsCallsTest {
         for (bad in listOf(
             null, "x", emptyMap<String, Any?>(), mapOf("limit" to 0), mapOf("limit" to 1001), mapOf("limit" to 1.5),
             mapOf("limit" to "10"), mapOf("limit" to 10, "from" to 5), mapOf("limit" to 10, "since" to "yesterday"),
-            mapOf("limit" to 10, "contains" to listOf("a")),
+            mapOf("limit" to 10, "contains" to listOf("a")), mapOf("limit" to 10, "since" to Double.POSITIVE_INFINITY),
+            mapOf("limit" to 10, "type" to "sent"),
         )) {
-            assertThrows("$bad", IllegalArgumentException::class.java) { calls.query(bad) {} }
+            assertThrows("$bad", IllegalArgumentException::class.java) { calls.query(bad, {}, {}) }
         }
         assertEquals(0, provider.reads)
     }
@@ -204,6 +207,17 @@ class SmsCallsTest {
         assertEquals("os_denied", error["code"])
         assertEquals("sms.read", error["capability"])
         assertEquals(listOf("bridge.osDenied"), events.map { it.first })
+    }
+
+    @Test
+    fun `the provider breaking any other way fails the call (it rejects) with only its name, once`() {
+        provider.breaks = true
+        val replies = mutableListOf<Any?>()
+        val failures = mutableListOf<String>()
+        SmsCalls(granted(), provider, direct).query(mapOf("limit" to 10), { replies += it }, { failures += it })
+        assertEquals(emptyList<Any?>(), replies)
+        assertEquals(listOf("morph0.sms.query failed"), failures)
+        assertEquals(emptyList<Any>(), events)
     }
 
     @Test

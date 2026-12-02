@@ -50,7 +50,7 @@ fun miniAppRouter(
         router.register("morph0.location.watch") { data, reply -> location.watch(data) { reply.resolve(it) } }
         router.register("morph0.location.unwatch") { data, reply -> reply.resolve(location.unwatch(data)) }
     }
-    if (sms != null) router.register("morph0.sms.query") { data, reply -> sms.query(data) { reply.resolve(it) } }
+    if (sms != null) router.register("morph0.sms.query") { data, reply -> sms.query(data, { reply.resolve(it) }, { reply.reject(it) }) }
     return router
 }
 

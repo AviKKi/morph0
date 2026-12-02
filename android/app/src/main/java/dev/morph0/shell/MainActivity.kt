@@ -151,7 +151,8 @@ class MainActivity : Activity() {
     private fun back(): Boolean {
         if (screen.isCovered) {
             view.handleBack()
-            if (onboarding) endOnboarding()
+            // Back with a consent prompt over the onboarding answers the prompt; the onboarding stays.
+            if (onboarding && !gate.prompting()) endOnboarding()
             return true
         }
         return miniApps.back()
@@ -216,8 +217,8 @@ private class ActivityShellActions(private val activity: Activity, private val o
 
     /** Where Android 15+ offers "Allow restricted settings" (its ⋮ menu) and the SMS permission. */
     override fun openAppInfo() {
-        onAppInfo()
         activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)))
+        onAppInfo()
     }
 
     private companion object {
