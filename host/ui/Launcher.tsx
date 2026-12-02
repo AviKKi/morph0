@@ -5,7 +5,7 @@ import { signal, Text, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 import type { AppSummary } from "@morph0/contracts";
 import { DEMO_APP, DEMO_FILES } from "./demo-app";
-import type { Services } from "./services";
+import type { Services } from "../services";
 
 export function Launcher(props: { services: Services }) {
   const { apps, runtime } = props.services;

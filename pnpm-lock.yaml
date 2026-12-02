@@ -13,6 +13,9 @@ importers:
       '@morph0/app-store':
         specifier: workspace:*
         version: link:../packages/app-store
+      '@morph0/auth':
+        specifier: workspace:*
+        version: link:../packages/auth
       '@morph0/builder':
         specifier: workspace:*
         version: link:../packages/builder
@@ -27,6 +30,12 @@ importers:
         version: link:../packages/runtime
 
   packages/app-store:
+    dependencies:
+      '@morph0/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+
+  packages/auth:
     dependencies:
       '@morph0/contracts':
         specifier: workspace:*

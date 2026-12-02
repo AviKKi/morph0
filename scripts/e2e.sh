@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Emulator integration check: builds the APK, installs it on one device, launches the Host and
-# asserts it rendered and reached Kotlin through host.call. Grows into the acceptance demo (#36).
+# Emulator integration check: builds the APK, installs it on one device, launches the Host from a
+# clean slate and asserts it reached Kotlin through host.call and showed the first-run sign-in screen.
+# Grows into the acceptance demo (#36). Signing in needs a human (device code), so it is not run here.
 #
 #   ANDROID_SERIAL=emulator-5554 scripts/e2e.sh            build, install, check
 #   ANDROID_SERIAL=emulator-5554 scripts/e2e.sh --no-build  check the APK already built
@@ -31,6 +32,7 @@ fail() { echo "✗ $*" >&2; "$ADB" logcat -d -s morph0:* | tail -20 >&2; exit 1;
 echo "→ installing on $ANDROID_SERIAL"
 "$ADB" install -r "$APK" >/dev/null
 "$ADB" shell am force-stop "$PKG"
+"$ADB" shell pm clear "$PKG" >/dev/null # first run: no saved tokens
 "$ADB" logcat -c
 "$ADB" shell am start -W -n "$PKG/dev.morph0.shell.MainActivity" >/dev/null
 
@@ -45,16 +47,16 @@ done
 grep -q "host.call host.ping" <<<"$out" || fail "Host never called host.ping"
 echo "✓ host.call host.ping reached Kotlin"
 
-# 2. The Host rendered Kotlin's reply.
+# 2. First run: the device-code sign-in screen, after the Host read the (empty) token store.
 dump=""
 for _ in $(seq 1 15); do
   dump="$("$ADB" exec-out uiautomator dump /dev/tty 2>/dev/null || true)"
-  grep -q "Shell: android-shell" <<<"$dump" && break
+  grep -q "Sign in with ChatGPT" <<<"$dump" && break
   sleep 1
 done
-grep -q "Morph0" <<<"$dump" || fail "Host screen does not show 'Morph0'"
-grep -q "Shell: android-shell" <<<"$dump" || fail "Host screen does not show the shell's ping reply"
-echo "✓ Host rendered 'Morph0' and the shell's reply"
+grep -q "Sign in with ChatGPT" <<<"$dump" || fail "Host does not show the sign-in screen on first run"
+grep -q "host.call auth.tokens.load" <<<"$(log I)" || fail "Host never read the token store"
+echo "✓ first run shows 'Sign in with ChatGPT' after reading the token store"
 
 # 3. No Android backup, and the NSH runtime reported no errors.
 pkg="$("$ADB" shell dumpsys package "$PKG")"
@@ -79,14 +81,20 @@ wait_for() { # wait_for TEXT [gone]
 }
 tap() { local at; at="$(centre "$1")"; [ -n "$at" ] || fail "nothing reads '$1'"; "$ADB" shell input tap $at; }
 hold() { local at; at="$(centre "$1")"; [ -n "$at" ] || fail "nothing reads '$1'"; "$ADB" shell input swipe $at $at 1200; }
+# Signed out (pm clear), the Host starts on sign-in; Mini Apps don't need ChatGPT: "Not now" is home.
+launch_home() {
+  "$ADB" shell am start -W -n "$PKG/dev.morph0.shell.MainActivity" >/dev/null
+  wait_for "Not now" || fail "no 'Not now' on the sign-in screen"
+  tap "Not now"
+  wait_for "Install demo Mini App" || fail "home has no 'Install demo Mini App'"
+}
 # Timings the Host logs: Kotlin's (compile, link, load, first render) and the launcher's own open.
 perf() { "$ADB" logcat -d -s morph0:I nsh:I | grep -E "perf " | sed -E 's/.*(perf .*)/\1/'; }
 
 "$ADB" shell am force-stop "$PKG"
 "$ADB" shell pm clear "$PKG" >/dev/null
 "$ADB" logcat -c
-"$ADB" shell am start -W -n "$PKG/dev.morph0.shell.MainActivity" >/dev/null
-wait_for "Install demo Mini App" || fail "launcher has no 'Install demo Mini App'"
+launch_home
 tap "Install demo Mini App"
 wait_for "Demo" || fail "the demo's card never showed"
 echo "✓ demo Mini App installed: its card shows in the launcher"
@@ -112,7 +120,7 @@ echo "✓ Back returned to the launcher"
 
 "$ADB" shell am force-stop "$PKG"
 "$ADB" logcat -c
-"$ADB" shell am start -W -n "$PKG/dev.morph0.shell.MainActivity" >/dev/null
+launch_home
 wait_for "Demo" || fail "the demo is gone after a restart"
 tap "Demo"
 wait_for "10 files, linked on device" || fail "the demo never rendered after a restart"
@@ -132,7 +140,7 @@ wait_for "Delete Demo?" || fail "a long press did not ask to delete"
 tap "Delete"
 wait_for "No Mini Apps yet." || fail "Delete did not remove the demo"
 "$ADB" shell am force-stop "$PKG"
-"$ADB" shell am start -W -n "$PKG/dev.morph0.shell.MainActivity" >/dev/null
+launch_home
 wait_for "No Mini Apps yet." || fail "the deleted demo came back after a restart"
 echo "✓ deleting the demo asks first, then removes it for good"
 grep -q "NSH error" <<<"$(log E)" && fail "NSH reported an error"

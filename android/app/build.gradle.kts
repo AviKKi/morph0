@@ -84,6 +84,11 @@ val buildHostBundle = tasks.register<BuildHostBundle>("buildHostBundle") {
         include("**/*.ts", "**/*.tsx", "nsh.json")
         exclude(".nsh/**", "node_modules/**", "**/*.test.ts", "**/*.test.tsx")
     })
+    // The workspace packages the Host bundles (@morph0/auth, @morph0/contracts, …).
+    sources.from(fileTree(File(repoRoot, "packages")) {
+        include("**/*.ts", "**/*.tsx", "**/*.json")
+        exclude("**/.nsh/**", "**/node_modules/**", "**/test/**", "**/*.test.ts", "**/*.test.tsx")
+    })
     script.set(File(repoRoot, "scripts/build-host.sh"))
     toolchain.from(File(repoRoot, "third_party/nsh/VERSION"), File(repoRoot, "scripts/nsh"), File(repoRoot, "scripts/lib.sh"))
 }

@@ -1,162 +1,145 @@
-// The Host's UI, played headless against a fake Kotlin side: `host.handlers` stands in for the
-// android-shell's host.call router, every call and reply checked against the host.call schemas.
-import { expect, open, test } from "nsh/test";
-import { createAppStore } from "@morph0/app-store";
-import { createFakeHost, FakeBuilder, FakeHostFiles } from "@morph0/contracts/fakes";
-import type { FakeHostHandler } from "@morph0/contracts/fakes";
-import { DEMO_FILES } from "./src/demo-app";
+// The Host UI headless, with its real auth (@morph0/auth) over a stubbed auth.openai.com and a fake
+// Kotlin side (`host.handlers` plays the android-shell's router and the token store).
+import { describe, expect, open, test } from "nsh/test";
 
-const SCHEMA_CHECKED = [
-  "files.read", "files.write", "files.append", "files.list", "files.exists", "files.remove", "files.copy", "files.move",
-  "compiler.compile", "compiler.link", "runtime.open", "runtime.close", "runtime.restart",
-];
+const AUTH = "https://auth.openai.com";
+const VERIFICATION_URI = `${AUTH}/codex/device`;
+const DAY_S = 24 * 60 * 60;
 
-/** Kotlin, faked: files over in-memory storage, a compiler from the contracts' FakeBuilder, views recorded. */
-function kotlin(backing = FakeHostFiles.backing(), extra: Record<string, FakeHostHandler> = {}) {
-  const files = new FakeHostFiles(backing);
-  const builder = new FakeBuilder();
-  const opened: unknown[] = [];
-  const fake = createFakeHost({
-    "files.read": ({ path }) => files.read(path),
-    "files.write": ({ path, content }) => files.write(path, content),
-    "files.append": ({ path, content }) => files.append(path, content),
-    "files.list": ({ path }) => files.list(path),
-    "files.exists": ({ path }) => files.exists(path),
-    "files.remove": ({ path }) => files.remove(path),
-    "files.copy": ({ from, to }) => files.copy(from, to),
-    "files.move": ({ from, to }) => files.move(from, to),
-    "compiler.compile": async ({ path, source }) => {
-      const result = await builder.compileFile(path, source);
-      return result.ok ? { ok: true, code: source, map: JSON.stringify({ version: 3, sources: [path], sourcesContent: [source], mappings: "" }) } : result;
-    },
-    "compiler.link": async ({ modules }: { modules: { path: string; map: string }[] }) => {
-      const sources = Object.fromEntries(modules.map((m) => [m.path, JSON.parse(m.map).sourcesContent[0] as string]));
-      const result = await builder.link(sources);
-      return result.ok ? { ok: true, bundle: result.bundle, map: result.sourceMap, warnings: [] } : result;
-    },
-    "runtime.open": (request) => void opened.push(request),
-    "runtime.close": () => null,
-    ...extra,
-  });
-  const handlers: Record<string, FakeHostHandler> = { "host.ping": () => ({ pong: true, shell: "test-shell" }) };
-  for (const name of SCHEMA_CHECKED) handlers[name] = (data) => fake.call(name, data);
-  return { handlers, files, opened, calls: (name: string) => fake.calls().filter((c) => c.name === name).length };
+function jwt(n: number) {
+  const b64 = (v: unknown) => btoa(JSON.stringify(v)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+  return `${b64({ alg: "none" })}.${b64({ "https://api.openai.com/auth": { chatgpt_account_id: "acct-1" }, n })}.sig`;
 }
 
-const budget = { name: "Budget", description: "Spending.", icon: { emoji: "💰", color: "#22aa55" }, capabilities: ["storage" as const] };
+/** auth.openai.com: the device code is pending until `approve()`, or answers expired after `expire()`. */
+function openai() {
+  let codes = 0;
+  let state: "pending" | "approved" | "expired" = "pending";
+  return {
+    approve: () => void (state = "approved"),
+    expire: () => void (state = "expired"),
+    network: {
+      [`POST ${AUTH}/api/accounts/deviceauth/usercode`]: () => {
+        state = "pending";
+        codes++;
+        return { body: { device_auth_id: `dev-${codes}`, user_code: `CODE-000${codes}`, interval: "5" } };
+      },
+      [`POST ${AUTH}/api/accounts/deviceauth/token`]: () =>
+        state === "approved"
+          ? { body: { authorization_code: "auth-code", code_verifier: "verifier" } }
+          : { status: 403, body: { error: { code: state === "expired" ? "deviceauth_user_code_expired" : "deviceauth_authorization_pending" } } },
+      [`POST ${AUTH}/oauth/token`]: { body: { access_token: jwt(1), refresh_token: "refresh-1", expires_in: 10 * DAY_S } },
+    },
+  };
+}
 
-test("shows Morph0 and the shell's reply to host.ping", async () => {
-  const app = await open("./App.tsx", { host: { handlers: kotlin().handlers } });
-  await app.waitUntil(() => app.texts().some((t) => t.includes("test-shell")));
-  expect(app.texts()).toContain("Morph0");
-  expect(app.host.calls().filter((c) => c.name.startsWith("host.")).map((c) => c.name)).toEqual(["host.ping"]);
+/** Kotlin's side: the shell and the token store (its saved string outlives one `open`, as a restart). */
+function kotlin(saved: { value: string | null } = { value: null }) {
+  return {
+    saved,
+    handlers: {
+      "host.ping": { pong: true, shell: "android-shell test" },
+      "shell.openCustomTab": null,
+      "auth.tokens.load": () => saved.value,
+      "auth.tokens.save": (value: string) => void (saved.value = value),
+      "auth.tokens.clear": () => void (saved.value = null),
+    },
+  };
+}
+
+function signedInTokens() {
+  return { value: JSON.stringify({ access: jwt(7), refresh: "refresh-7", expires: Date.now() + 10 * DAY_S * 1000, accountId: "acct-1" }) };
+}
+
+const SIGN_IN = "Sign in with ChatGPT";
+
+describe("first run", () => {
+  test("shows the device-code sign-in screen, and chat is out of reach", async () => {
+    const app = await open("./App.tsx", { host: kotlin(), network: openai().network, clock: {} });
+    await app.waitFor(`text:${SIGN_IN}`);
+    expect(app.shows("id:composer")).toBe(false);
+  });
+
+  test("signs in with a device code approved in a Custom Tab, and lands on home signed in", async () => {
+    const backend = openai();
+    const side = kotlin();
+    const app = await open("./App.tsx", { host: side, network: backend.network, clock: {} });
+    await app.press(`text:${SIGN_IN}`);
+    await app.waitFor("text:CODE-0001");
+    await app.press("text:Copy code and open ChatGPT");
+    await app.waitUntil(() => app.clipboard() === "CODE-0001" && app.host.calls().some((c) => c.name === "shell.openCustomTab"));
+    expect(app.host.calls().filter((c) => c.name === "shell.openCustomTab")).toEqual([{ name: "shell.openCustomTab", data: { url: VERIFICATION_URI } }]);
+    await app.waitFor("text:Waiting for you to approve…");
+    backend.approve();
+    await app.waitFor("id:composer", { timeout: 30_000 });
+    expect(app.shows("text:CODE-0001")).toBe(false);
+    expect(Object.keys(JSON.parse(side.saved.value!)).sort()).toEqual(["access", "accountId", "expires", "refresh"]);
+  });
+
+  test("an expired code says 'Code expired, try again', and trying again shows a new code", async () => {
+    const backend = openai();
+    const app = await open("./App.tsx", { host: kotlin(), network: backend.network, clock: {} });
+    await app.press(`text:${SIGN_IN}`);
+    await app.waitFor("text:CODE-0001");
+    backend.expire();
+    await app.waitFor("text:Code expired, try again", { timeout: 30_000 });
+    expect(app.shows("text:CODE-0001")).toBe(false);
+    await app.press("text:Try again");
+    await app.waitFor("text:CODE-0002");
+  });
+
+  test("cancelling a sign-in goes back to the start", async () => {
+    const app = await open("./App.tsx", { host: kotlin(), network: openai().network, clock: {} });
+    await app.press(`text:${SIGN_IN}`);
+    await app.waitFor("text:CODE-0001");
+    await app.press("text:Cancel");
+    await app.waitFor(`text:${SIGN_IN}`);
+    expect(app.shows("text:CODE-0001")).toBe(false);
+  });
+
+  test("'Not now' opens home signed out: Mini Apps reachable, chat replaced by a sign-in button", async () => {
+    const app = await open("./App.tsx", { host: kotlin(), network: openai().network, clock: {} });
+    await app.press("text:Not now");
+    await app.waitFor("text:Mini Apps");
+    expect(app.shows("id:composer")).toBe(false);
+    await app.press("text:Sign in to chat");
+    await app.waitFor(`text:${SIGN_IN}`);
+  });
 });
 
-test("says so when the shell doesn't answer host.ping", async () => {
-  const handlers = { ...kotlin().handlers, "host.ping": () => { throw new Error("no shell"); } };
-  const app = await open("./App.tsx", { host: { handlers } });
-  await app.waitUntil(() => app.texts().some((t) => t.includes("Shell unreachable")));
-  expect(app.texts()).toContain("Morph0");
-});
+describe("signed in", () => {
+  test("a restart with saved tokens opens home signed in, without the sign-in screen", async () => {
+    const app = await open("./App.tsx", { host: kotlin(signedInTokens()), network: openai().network, clock: {} });
+    await app.waitFor("id:composer");
+    expect(app.shows(`text:${SIGN_IN}`)).toBe(false);
+  });
 
-test("the launcher shows each Mini App as a card; a never-kept one says Draft", async () => {
-  const backing = FakeHostFiles.backing();
-  const store = createAppStore(new FakeHostFiles(backing));
-  const kept = await store.create(budget);
-  await store.keep(kept.id);
-  await store.create({ ...budget, name: "Steps", icon: { emoji: "👟", color: "#2255aa" } });
+  test("sign out in settings deletes the tokens, keeps everything else, and shows the sign-in screen", async () => {
+    const side = kotlin(signedInTokens());
+    const app = await open("./App.tsx", { host: side, network: openai().network, clock: {} });
+    await app.waitFor("id:composer");
+    await app.press("text:Settings");
+    await app.waitFor("text:Signed in with ChatGPT");
+    expect(app.shows("text:Shell: android-shell test")).toBe(true);
+    app.onDialog((dialog) => {
+      expect(dialog.message).toBe("Your Conversations and Mini Apps stay on this phone.");
+      return "Sign out";
+    });
+    await app.press("text:Sign out");
+    await app.waitFor(`text:${SIGN_IN}`);
+    expect(side.saved.value).toBe(null);
+    // Only the token store was touched: no Conversation or Mini App files were removed.
+    expect([...new Set(app.host.calls().map((c) => c.name))].sort()).toEqual(["auth.tokens.clear", "auth.tokens.load", "host.ping"]);
+  });
 
-  const app = await open("./App.tsx", { host: { handlers: kotlin(backing).handlers } });
-  await app.waitFor("id:app-steps");
-  expect(app.shows("id:app-budget >> text:💰")).toBe(true);
-  expect(app.shows("id:app-budget >> text:Budget")).toBe(true);
-  expect(app.shows("id:app-budget >> text:Draft")).toBe(false);
-  expect(app.shows("id:app-steps >> text:Draft")).toBe(true);
-});
-
-test("the demo installs as a kept ten-file Mini App, and opening it builds it into one bundle", async () => {
-  const k = kotlin();
-  const app = await open("./App.tsx", { host: { handlers: k.handlers } });
-  await app.waitFor("No Mini Apps yet.");
-  await app.press("id:install-demo");
-  await app.waitFor("id:app-demo");
-  expect(Object.keys(DEMO_FILES).length).toBe(10);
-  for (const [path, source] of Object.entries(DEMO_FILES)) expect(await k.files.read(`apps/demo/stable/${path}`)).toBe(source);
-  expect(await k.files.exists("apps/demo/draft")).toBe(false);
-
-  await app.press("id:app-demo");
-  await app.waitUntil(() => k.opened.length === 1);
-  expect(k.opened[0]).toEqual({ app: "demo", version: "stable", bundleDir: "apps/demo/build/stable", dataDir: "apps/demo/data", capabilities: ["storage"] });
-  expect(k.calls("compiler.compile")).toBe(10);
-  expect(k.calls("compiler.link")).toBe(1);
-  expect(await k.files.exists("apps/demo/build/stable/bundle.js")).toBe(true);
-});
-
-test("bundles are a cache: opening again reuses it, and deleting it rebuilds from source", async () => {
-  const k = kotlin();
-  const app = await open("./App.tsx", { host: { handlers: k.handlers } });
-  await app.waitFor("id:install-demo");
-  await app.press("id:install-demo");
-  await app.waitFor("id:app-demo");
-  await app.press("id:app-demo");
-  await app.waitUntil(() => k.opened.length === 1);
-  await app.press("id:app-demo");
-  await app.waitUntil(() => k.opened.length === 2);
-  expect(k.calls("compiler.link")).toBe(1);
-
-  await k.files.remove("apps/demo/build");
-  await app.press("id:app-demo");
-  await app.waitUntil(() => k.opened.length === 3);
-  expect(k.calls("compiler.link")).toBe(2);
-  expect(await k.files.exists("apps/demo/build/stable/bundle.js")).toBe(true);
-});
-
-test("a Mini App that doesn't build says where, and opens nothing", async () => {
-  const backing = FakeHostFiles.backing();
-  const store = createAppStore(new FakeHostFiles(backing));
-  const { id } = await store.create(budget);
-  await store.writeFile(id, "App.tsx", `import { mount } from "nsh";\nmount(() => (;\n`);
-  const k = kotlin(backing);
-  const app = await open("./App.tsx", { host: { handlers: k.handlers } });
-  await app.waitFor("id:app-budget");
-  await app.press("id:app-budget");
-  await app.waitUntil(() => app.texts().some((t) => t.includes("Budget stopped: App.tsx:")));
-  expect(k.opened).toEqual([]);
-});
-
-test("a delete that fails says so and keeps the card", async () => {
-  const backing = FakeHostFiles.backing();
-  const store = createAppStore(new FakeHostFiles(backing));
-  await store.create(budget);
-  const k = kotlin(backing, { "files.remove": () => { throw new Error("disk full"); } });
-  const app = await open("./App.tsx", { host: { handlers: k.handlers } });
-  await app.waitFor("id:app-budget");
-  app.onDialog(() => "Delete");
-  await app.longPress("id:app-budget");
-  await app.waitUntil(() => app.texts().some((t) => t.startsWith("Couldn't delete Budget")));
-  expect(app.shows("id:app-budget")).toBe(true);
-});
-
-test("deleting asks first: Cancel keeps the Mini App, Delete removes its code, Draft and data", async () => {
-  const backing = FakeHostFiles.backing();
-  const files = new FakeHostFiles(backing);
-  const store = createAppStore(files);
-  const { id } = await store.create(budget);
-  await store.keep(id);
-  await files.write(`apps/${id}/data/kZW50cmllcw`, "[1]");
-  await store.writeFile(id, "App.tsx", "draft");
-  const app = await open("./App.tsx", { host: { handlers: kotlin(backing).handlers } });
-  await app.waitFor("id:app-budget");
-
-  app.onDialog(() => "Cancel");
-  await app.longPress("id:app-budget");
-  expect(app.dialogs().map((d) => d.title)).toEqual(["Delete Budget?"]);
-  expect(app.shows("id:app-budget")).toBe(true);
-  expect(await files.exists(`apps/${id}`)).toBe(true);
-
-  app.onDialog(() => "Delete");
-  await app.longPress("id:app-budget");
-  await app.waitFor("id:app-budget", { state: "gone" });
-  expect(await files.exists(`apps/${id}`)).toBe(false);
-  expect(app.shows("No Mini Apps yet.")).toBe(true);
+  test("cancelling the sign-out confirmation keeps the session", async () => {
+    const side = kotlin(signedInTokens());
+    const app = await open("./App.tsx", { host: side, network: openai().network, clock: {} });
+    await app.waitFor("id:composer");
+    await app.press("text:Settings");
+    app.onDialog(() => "Cancel");
+    await app.press("text:Sign out");
+    expect(app.shows("text:Signed in with ChatGPT")).toBe(true);
+    expect(side.saved.value).not.toBe(null);
+  });
 });

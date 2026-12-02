@@ -43,9 +43,24 @@ class HostCallRouter {
     }
 }
 
-/** The shell's own calls. `host.ping` proves the Host's JS reaches Kotlin. */
-fun registerShellCalls(router: HostCallRouter, shellVersion: String) {
+/** What the shell's calls do to the device: the Activity in the app, a fake in tests. */
+interface ShellActions {
+    /** Opens an https URL in a Custom Tab over the Host. */
+    fun openCustomTab(url: String)
+}
+
+/**
+ * The shell's own calls. `host.ping` proves the Host's JS reaches Kotlin; `shell.openCustomTab` opens
+ * the device-code sign-in page (#22).
+ */
+fun registerShellCalls(router: HostCallRouter, shellVersion: String, actions: ShellActions) {
     router.register("host.ping") { _, reply ->
         reply.resolve(mapOf("pong" to true, "shell" to "android-shell $shellVersion"))
+    }
+    router.register("shell.openCustomTab") { data, reply ->
+        val url = (data as? Map<*, *>)?.get("url") as? String
+        require(url != null && url.startsWith("https://")) { "not an https URL" }
+        actions.openCustomTab(url)
+        reply.resolve(null)
     }
 }

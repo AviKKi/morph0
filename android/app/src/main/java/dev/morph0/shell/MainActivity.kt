@@ -1,6 +1,8 @@
 package dev.morph0.shell
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -12,6 +14,7 @@ import com.longbridge.nsh.NshView
 import dev.morph0.runtime.CompilerCalls
 import dev.morph0.runtime.JniCompiler
 import dev.morph0.runtime.MiniAppViews
+import dev.morph0.tokenstore.keystoreTokenStore
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -47,8 +50,10 @@ class MainActivity : Activity() {
         miniApps = MiniAppViews(NshMiniAppScreen(root, ::miniAppShown), store::resolve) { name, data -> view.send(name, data) }
         val compiler = CompilerCalls(JniCompiler()) { what, ms -> Log.i(TAG, "perf %s %.1f ms".format(what, ms)) }
 
+        // Installed on the Host's view only: no Mini App view ever gets these handlers (auth.tokens.* above all).
         val router = HostCallRouter()
-        registerShellCalls(router, BuildConfig.VERSION_NAME)
+        registerShellCalls(router, BuildConfig.VERSION_NAME, ActivityShellActions(this))
+        registerTokenStoreCalls(router, keystoreTokenStore(applicationContext))
         registerFileCalls(router, store, io)
         registerRuntimeCalls(router, compiler, miniApps, compile)
         router.installOn(NshViewTarget(view))
@@ -99,6 +104,24 @@ class MainActivity : Activity() {
         compile.shutdownNow()
         view.destroy()
         super.onDestroy()
+    }
+}
+
+/** The shell's calls, done by the Activity. */
+private class ActivityShellActions(private val activity: Activity) : ShellActions {
+    /**
+     * A Custom Tab through the Custom Tabs intent protocol (the session extra), without the androidx
+     * library: browsers that support it show a tab over the Host, others open as a normal browser.
+     */
+    override fun openCustomTab(url: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            putExtras(Bundle().apply { putBinder(EXTRA_CUSTOM_TABS_SESSION, null) })
+        }
+        activity.startActivity(intent)
+    }
+
+    private companion object {
+        const val EXTRA_CUSTOM_TABS_SESSION = "android.support.customtabs.extra.SESSION"
     }
 }
 
