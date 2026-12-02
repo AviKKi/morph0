@@ -87,10 +87,12 @@ test("the demo installs as a kept ten-file Mini App, and opening it builds it in
   expect(k.opened[0]).toEqual({ app: "demo", version: "stable", bundleDir: "apps/demo/build/stable", dataDir: "apps/demo/data", capabilities: ["storage"] });
   expect(k.calls("compiler.compile")).toBe(10);
   expect(k.calls("compiler.link")).toBe(1);
-  // The Bridge's prelude comes first: localStorage is loaded before the demo's code runs (#28).
+  // The Bridge's prelude comes first: fetch is the Bridge's (#33) and localStorage is loaded (#28)
+  // before the demo's code runs.
   const bundle = (await k.files.read("apps/demo/build/stable/bundle.js"))!;
-  expect(bundle.startsWith('import { host as __morph0_host } from "nsh";\nawait (async function')).toBe(true);
-  expect(bundle).toContain("morph0.storage.load");
+  expect(bundle.startsWith('import { host as __morph0_host } from "nsh";\n')).toBe(true);
+  expect(bundle.indexOf("morph0.network.fetch")).toBeLessThan(bundle.indexOf("morph0.storage.load"));
+  expect(bundle.indexOf("morph0.storage.load")).toBeLessThan(bundle.indexOf('localStorage.getItem("taps")'));
   expect(bundle).toContain('localStorage.getItem("taps")');
 });
 

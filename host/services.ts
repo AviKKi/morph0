@@ -5,13 +5,44 @@ import { appInfo, host } from "nsh";
 import { appPaths, createAppStore } from "@morph0/app-store";
 import { bridgePrelude } from "@morph0/bridge";
 import { createBuilder } from "@morph0/builder";
-import type { AppStore, ConversationStore, HostCall, Runtime } from "@morph0/contracts";
+import type { AppStore, Capability, ConversationStore, HostCall, Runtime } from "@morph0/contracts";
 import { createConversationStore } from "@morph0/conversations";
 import { createHostFiles } from "@morph0/host-files";
 import { createRuntime } from "@morph0/runtime";
 import { DEFAULT_CHOICE } from "./ui/chat-state";
 
-export type Services = { apps: AppStore; runtime: Runtime; conversations: ConversationStore };
+export type Services = { apps: AppStore; runtime: Runtime; conversations: ConversationStore; consent: Consent };
+
+/** A Capability that asks before its first use (all but storage). */
+export type PromptingCapability = Exclude<Capability, "storage">;
+export const PROMPTING: readonly PromptingCapability[] = ["network", "sms.read", "sensors", "location"];
+/** ask: the next call prompts (never asked, or Not now). */
+export type GrantState = "ask" | "granted" | "denied";
+export type ConsentAnswer = "allow" | "not_now" | "deny";
+export type ConsentRequest = { requestId: string; app: string; capability: PromptingCapability };
+
+/** Capability consent (#33), kept by the Bridge in Kotlin: the dialog's requests and answers, and the settings toggles. */
+export type Consent = {
+  /** A Mini App's first call of a Capability: the Host shows Allow / Not now / Deny. Returns the unsubscribe. */
+  onRequest(listener: (request: ConsentRequest) => void): () => void;
+  answer(requestId: string, answer: ConsentAnswer): Promise<void>;
+  grants(app: string): Promise<Partial<Record<PromptingCapability, GrantState>>>;
+  /** Takes effect at once: anything but granted ends the app's in-flight calls of it with revoked. */
+  set(app: string, capability: PromptingCapability, state: GrantState): Promise<void>;
+  /** Drops a deleted Mini App's consent. */
+  forget(app: string): Promise<void>;
+};
+
+/** [Consent] over the Bridge's host.calls and Kotlin's events. */
+export function createConsent(call: HostCall, on: (event: string, listener: (data: unknown) => void) => () => void): Consent {
+  return {
+    onRequest: (listener) => on("bridge.consent.request", (data) => listener(data as ConsentRequest)),
+    answer: async (requestId, answer) => void (await call("bridge.consent.answer", { requestId, answer })),
+    grants: async (app) => ((await call("bridge.grants.get", { app })) as { grants: Partial<Record<PromptingCapability, GrantState>> }).grants,
+    set: async (app, capability, state) => void (await call("bridge.grants.set", { app, capability, state })),
+    forget: async (app) => void (await call("bridge.forget", { app })),
+  };
+}
 
 export function createServices(): Services {
   const call: HostCall = (name, data) => host.call(name, data ?? null);
@@ -37,5 +68,7 @@ export function createServices(): Services {
   });
   // Conversations (#24): a JSONL log each, plus an index, beside the Mini Apps.
   const conversations = createConversationStore(files, { defaultChoice: DEFAULT_CHOICE });
-  return { apps, runtime, conversations };
+  // Capability consent (#33): the dialog and the settings toggles.
+  const consent = createConsent(call, (event, listener) => host.on(event, listener));
+  return { apps, runtime, conversations, consent };
 }
