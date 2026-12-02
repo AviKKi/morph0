@@ -1,0 +1,8 @@
+{
+  "name": "Morph0 app-store",
+  "id": "dev.morph0.app-store",
+  "version": "0.0.0",
+  "build": 1,
+  "entry": "index.ts",
+  "capabilities": {}
+}

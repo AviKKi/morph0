@@ -5,14 +5,30 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.WindowInsetsController
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import android.widget.FrameLayout
 import com.longbridge.nsh.NshView
+import dev.morph0.runtime.CompilerCalls
+import dev.morph0.runtime.JniCompiler
+import dev.morph0.runtime.MiniAppViews
 import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 internal const val TAG = "morph0"
 
-/** The android-shell: one full-screen NshView running the prebuilt Host bundle (assets/host/). */
+/**
+ * The android-shell: one full-screen NshView running the prebuilt Host bundle (assets/host/), with a
+ * shown Mini App's view full screen over it.
+ */
 class MainActivity : Activity() {
     private lateinit var view: NshView
+    private lateinit var miniApps: MiniAppViews
+    /** files.* in order, off the UI thread. */
+    private val io: ExecutorService = Executors.newSingleThreadExecutor()
+    /** compiler.*, off the UI thread. */
+    private val compile: ExecutorService = Executors.newSingleThreadExecutor()
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -24,11 +40,20 @@ class MainActivity : Activity() {
         val grants = File(bundleDir, "capabilities.json").readText()
         check(view.setGrantedCapabilities(grants)) { "Host grants rejected" }
 
+        val root = FrameLayout(this)
+        root.addView(view)
+        // The Host's private storage: Mini Apps (apps/), Conversations. Never reachable from a Mini App.
+        val store = HostFileStore(File(filesDir, "store"))
+        miniApps = MiniAppViews(NshMiniAppScreen(root, ::miniAppShown), store::resolve) { name, data -> view.send(name, data) }
+        val compiler = CompilerCalls(JniCompiler()) { what, ms -> Log.i(TAG, "perf %s %.1f ms".format(what, ms)) }
+
         val router = HostCallRouter()
         registerShellCalls(router, BuildConfig.VERSION_NAME)
+        registerFileCalls(router, store, io)
+        registerRuntimeCalls(router, compiler, miniApps, compile)
         router.installOn(NshViewTarget(view))
 
-        setContentView(view)
+        setContentView(root)
         // targetSdk 36 forces edge-to-edge; the Host's TSX applies the safe-area insets. Light UI: dark icons.
         if (Build.VERSION.SDK_INT >= 30) {
             window.insetsController?.setSystemBarsAppearance(
@@ -48,12 +73,29 @@ class MainActivity : Activity() {
         return dir
     }
 
+    /**
+     * Back while a Mini App is shown goes to it (then closes it, back to the launcher). Android 13+
+     * with predictive back never calls onBackPressed, so the Mini App's callback sits above the Host's.
+     */
+    private val miniAppBack: Any? = if (Build.VERSION.SDK_INT >= 33) OnBackInvokedCallback { miniApps.back() } else null
+
+    private fun miniAppShown(shown: Boolean) {
+        if (Build.VERSION.SDK_INT < 33) return
+        val callback = miniAppBack as OnBackInvokedCallback
+        if (shown) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
+        else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
+    }
+
     @Deprecated("Activity back")
     override fun onBackPressed() {
+        if (miniApps.back()) return
         if (!view.handleBack()) @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     override fun onDestroy() {
+        miniApps.destroy()
+        io.shutdown()
+        compile.shutdown()
         view.destroy()
         super.onDestroy()
     }

@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 
-# libmorph0_compiler.so: NSH's TSX compiler for Mini Apps, on device (#6, #15).
+# libmorph0_compiler.so: NSH's TSX compiler and the multi-file linker for Mini Apps, on device (#6, #15, #27).
 # Built by scripts/build-compiler.sh. Pinned to NSH v0.7.2 (0c29b5e), the same
 # tag as the nsh.aar runtime: the compiler checks UI tags against nsh/base's
 # registry, so the two must match (third_party/nsh/README.md).
@@ -15,10 +15,11 @@ crate-type = ["cdylib", "rlib"]
 nsh-bundler = { git = "https://github.com/longbridge/nsh", tag = "v0.7.2", default-features = false }
 nsh-base = { git = "https://github.com/longbridge/nsh", tag = "v0.7.2", default-features = false }
 nsh-core = { git = "https://github.com/longbridge/nsh", tag = "v0.7.2", default-features = false }
-jni = "0.21"
-
-[dev-dependencies]
+# The same oxc and source maps nsh-bundler v0.7.2 pins, for the linker (src/link.rs).
+oxc = { version = "=0.153.0", default-features = false, features = ["ast_visit"] }
+oxc_sourcemap = "9"
 serde_json = "1"
+jni = "0.21"
 
 # The git crates come from NSH v0.7.2 with third_party/nsh/patches applied.
 # scripts/build-compiler.sh prepares that checkout and points .cache/nsh-src/current at it.

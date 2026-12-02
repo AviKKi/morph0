@@ -1,0 +1,16 @@
+{
+  "name": "@morph0/host-files",
+  "version": "0.0.0",
+  "private": true,
+  "description": "HostFiles over the android-shell's files.* host.calls: the Host's private storage, for app-store and conversations.",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "dependencies": {
+    "@morph0/contracts": "workspace:*"
+  },
+  "scripts": {
+    "test": "../../scripts/nsh test",
+    "typecheck": "../../scripts/nsh check"
+  }
+}

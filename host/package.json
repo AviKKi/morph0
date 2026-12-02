@@ -7,5 +7,12 @@
     "test": "../scripts/nsh test",
     "typecheck": "../scripts/nsh check",
     "build": "../scripts/build-host.sh"
+  },
+  "dependencies": {
+    "@morph0/app-store": "workspace:*",
+    "@morph0/builder": "workspace:*",
+    "@morph0/contracts": "workspace:*",
+    "@morph0/host-files": "workspace:*",
+    "@morph0/runtime": "workspace:*"
   }
 }

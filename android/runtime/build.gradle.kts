@@ -17,5 +17,6 @@ kotlin { jvmToolchain(17) }
 
 dependencies {
     testImplementation(libs.junit)
+    testImplementation(libs.orgjson)
     testImplementation(project(":contracts"))
 }
