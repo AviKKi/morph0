@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Emulator integration check: builds the APK, installs it on one device, launches the Host and
-# asserts it rendered and reached Kotlin through host.call. Grows into the acceptance demo (#36).
+# Emulator integration check: builds the APK, installs it on one device, launches the Host from a
+# clean slate and asserts it reached Kotlin through host.call and showed the first-run sign-in screen.
+# Grows into the acceptance demo (#36). Signing in needs a human (device code), so it is not run here.
 #
 #   ANDROID_SERIAL=emulator-5554 scripts/e2e.sh            build, install, check
 #   ANDROID_SERIAL=emulator-5554 scripts/e2e.sh --no-build  check the APK already built
@@ -31,6 +32,7 @@ fail() { echo "✗ $*" >&2; "$ADB" logcat -d -s morph0:* | tail -20 >&2; exit 1;
 echo "→ installing on $ANDROID_SERIAL"
 "$ADB" install -r "$APK" >/dev/null
 "$ADB" shell am force-stop "$PKG"
+"$ADB" shell pm clear "$PKG" >/dev/null # first run: no saved tokens
 "$ADB" logcat -c
 "$ADB" shell am start -W -n "$PKG/dev.morph0.shell.MainActivity" >/dev/null
 
@@ -45,16 +47,16 @@ done
 grep -q "host.call host.ping" <<<"$out" || fail "Host never called host.ping"
 echo "✓ host.call host.ping reached Kotlin"
 
-# 2. The Host rendered Kotlin's reply.
+# 2. First run: the device-code sign-in screen, after the Host read the (empty) token store.
 dump=""
 for _ in $(seq 1 15); do
   dump="$("$ADB" exec-out uiautomator dump /dev/tty 2>/dev/null || true)"
-  grep -q "Shell: android-shell" <<<"$dump" && break
+  grep -q "Sign in with ChatGPT" <<<"$dump" && break
   sleep 1
 done
-grep -q "Morph0" <<<"$dump" || fail "Host screen does not show 'Morph0'"
-grep -q "Shell: android-shell" <<<"$dump" || fail "Host screen does not show the shell's ping reply"
-echo "✓ Host rendered 'Morph0' and the shell's reply"
+grep -q "Sign in with ChatGPT" <<<"$dump" || fail "Host does not show the sign-in screen on first run"
+grep -q "host.call auth.tokens.load" <<<"$(log I)" || fail "Host never read the token store"
+echo "✓ first run shows 'Sign in with ChatGPT' after reading the token store"
 
 # 3. No Android backup, and the NSH runtime reported no errors.
 pkg="$("$ADB" shell dumpsys package "$PKG")"

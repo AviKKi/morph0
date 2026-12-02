@@ -8,6 +8,19 @@ importers:
 
   .: {}
 
-  host: {}
+  host:
+    dependencies:
+      '@morph0/auth':
+        specifier: workspace:*
+        version: link:../packages/auth
+      '@morph0/contracts':
+        specifier: workspace:*
+        version: link:../packages/contracts
+
+  packages/auth:
+    dependencies:
+      '@morph0/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/contracts: {}

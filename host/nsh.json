@@ -3,5 +3,9 @@
   "id": "dev.morph0.host",
   "version": "0.0.1",
   "build": 1,
-  "capabilities": { "host": ["host.*"] }
+  "capabilities": {
+    "host": ["host.*", "shell.openCustomTab", "auth.tokens.*"],
+    "network": { "hosts": ["auth.openai.com"] },
+    "clipboard": true
+  }
 }

@@ -8,28 +8,14 @@ import org.junit.Test
 
 /** The android-shell's host.call router, played against a fake NshView (the native seam, #19). */
 class HostCallRouterTest {
-    private class FakeView : HostCallTarget {
-        val handlers = mutableMapOf<String, HostCallHandler>()
-        override fun handle(name: String, handler: HostCallHandler) {
-            handlers[name] = handler
-        }
-
-        /** What the Host's JS would get back from `host.call(name, data)`. */
-        fun call(name: String, data: Any? = null): FakeReply =
-            FakeReply().also { reply -> handlers.getValue(name).handle(data, reply) }
-    }
-
-    private class FakeReply : HostReply {
-        var resolved: Any? = null
-        var rejected: String? = null
-        override fun resolve(value: Any?) { resolved = value }
-        override fun reject(message: String) { rejected = message }
+    private object NoShellActions : ShellActions {
+        override fun openCustomTab(url: String) = error("unexpected")
     }
 
     @Test
     fun `host ping answers pong with the shell's version`() {
-        val view = FakeView()
-        HostCallRouter().apply { registerShellCalls(this, shellVersion = "1.2.3") }.installOn(view)
+        val view = FakeHostView()
+        HostCallRouter().apply { registerShellCalls(this, shellVersion = "1.2.3", actions = NoShellActions) }.installOn(view)
 
         val reply = view.call("host.ping")
 
@@ -40,7 +26,7 @@ class HostCallRouterTest {
 
     @Test
     fun `a handler that throws rejects the call instead of crashing the Host`() {
-        val view = FakeView()
+        val view = FakeHostView()
         HostCallRouter().apply {
             register("host.boom") { _, _ -> throw IllegalStateException("secret detail") }
         }.installOn(view)
