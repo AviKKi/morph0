@@ -13,6 +13,7 @@ import { CrashScreen } from "./CrashScreen";
 import { Home } from "./Home";
 import { Settings } from "./Settings";
 import { SignIn } from "./SignIn";
+import { createWorking } from "./working";
 
 /** What the Host UI asks of the android-shell. */
 export type Shell = {
@@ -20,6 +21,8 @@ export type Shell = {
   ping(): Promise<string>;
   /** Opens an https URL in a Custom Tab over the Host. */
   openCustomTab(url: string): Promise<void>;
+  /** Starts (true) or stops (false) the "Morph0 is working…" foreground service (#26). */
+  turnService?(running: boolean): Promise<void>;
 };
 
 type Route = { name: "loading" } | { name: "signIn" } | { name: "home" } | { name: "settings" } | { name: "crash"; report: CrashReport; problem?: string };
@@ -72,7 +75,9 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
   const goSignIn = () => nav.setRoutes([{ name: "signIn" }]);
 
   // Conversations (#24): saved as they go; home's composer starts a new one, the drawer resumes one.
-  const chats = createChats({ ...props.agent, conversations: services.conversations });
+  // A turn in flight keeps the shell's "Morph0 is working…" service on (#26).
+  const working = shell.turnService ? createWorking((running) => shell.turnService!(running)) : undefined;
+  const chats = createChats({ ...props.agent, conversations: services.conversations, working });
   const chatOpen = signal(false);
   const drawerOpen = signal(false);
 
