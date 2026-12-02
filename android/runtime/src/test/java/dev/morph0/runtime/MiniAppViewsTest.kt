@@ -18,6 +18,12 @@ class MiniAppViewsTest {
 
     private class FakeView(val spec: ViewSpec, val onError: (String) -> Unit) : MiniAppView {
         val loads = mutableListOf<File>()
+        val posts = mutableMapOf<String, (Any?) -> Unit>()
+        /** The view's JS posts `name` (as `host.post`). */
+        fun post(name: String, data: Any?) = posts.getValue(name)(data)
+        /** The console shim posts one line. */
+        fun log(text: String, level: String = "log") = post("morph0.console", mapOf("lines" to listOf(mapOf("level" to level, "text" to text, "at" to 1.0))))
+        override fun onPost(name: String, listener: (Any?) -> Unit) { check(loads.isEmpty()) { "handlers go on before the bundle loads" }; posts[name] = listener }
         var destroyed = false
         var backStack = 0
         var refuse = false
@@ -39,12 +45,16 @@ class MiniAppViewsTest {
     private val root by lazy { tmp.newFolder("store") }
     private val screen = FakeScreen()
     private val events = mutableListOf<Pair<String, Map<String, Any?>>>()
+    /** Flushes of batched console lines, run by the test ([flush]); null runs them at once. */
+    private var scheduled: MutableList<Runnable>? = null
     private val views by lazy {
-        MiniAppViews(screen, { path -> require(!path.contains("..")); File(root, path) }) { name, data ->
+        MiniAppViews(screen, { path -> require(!path.contains("..")); File(root, path) }, { name, data ->
             HostCallSchemas.assertValid(name, "data", data)
             events += name to data
-        }
+        }, schedule = { task -> scheduled?.add(task) ?: task.run() })
     }
+    private fun flush() { val tasks = scheduled!!.toList(); scheduled!!.clear(); tasks.forEach { it.run() } }
+    private fun texts(event: Map<String, Any?>, key: String) = (event[key] as List<*>).map { (it as Map<*, *>)["text"] }
 
     private fun built(app: String, version: String = "stable"): Map<String, Any?> {
         File(root, "apps/$app/build/$version").mkdirs()
@@ -148,5 +158,84 @@ class MiniAppViewsTest {
         assertThrows(IllegalStateException::class.java) { views.open(built("a")) }
         assertTrue(screen.created.single().destroyed)
         assertTrue(screen.onScreen.isEmpty())
+    }
+
+    @Test
+    fun `console posts reach the Host as runtime_console, stamped with the view's app and version`() {
+        views.open(built("budget", "draft"))
+        val view = screen.created.single()
+        view.log("hello")
+        view.log("careful", level = "warn")
+        view.post("morph0.console", mapOf("lines" to listOf(mapOf("level" to "trace", "text" to "bad level", "at" to 1.0), "junk")))
+        view.post("morph0.console", "junk")
+        assertEquals(listOf("runtime.console", "runtime.console"), events.map { it.first })
+        assertEquals(mapOf("app" to "budget", "version" to "draft"), events[0].second.filterKeys { it != "lines" })
+        assertEquals(listOf("hello"), texts(events[0].second, "lines"))
+        assertEquals(listOf(mapOf("level" to "warn", "text" to "careful", "at" to 1.0)), events[1].second["lines"])
+    }
+
+    @Test
+    fun `console lines are batched into one event per flush`() {
+        scheduled = mutableListOf()
+        views.open(built("budget"))
+        repeat(3) { screen.created[0].log("line $it") }
+        assertTrue(events.isEmpty())
+        assertEquals(1, scheduled!!.size)
+        flush()
+        assertEquals(listOf("line 0", "line 1", "line 2"), texts(events.single().second, "lines"))
+    }
+
+    @Test
+    fun `a crash carries the last 200 console lines of that app and version, flushed first`() {
+        scheduled = mutableListOf()
+        views.open(built("budget", "stable"))
+        repeat(250) { screen.created[0].log("stable ${it + 1}") }
+        flush()
+        views.open(built("budget", "draft"))
+        val draft = screen.created[1]
+        draft.log("draft 1")
+        draft.onError("Error: boom\n    at f (bundle.js:3:4)")
+        assertEquals(listOf("runtime.console", "runtime.console", "runtime.crashed"), events.map { it.first })
+        assertEquals(listOf("draft 1"), texts(events[2].second, "console"))
+
+        views.open(built("budget", "stable"))
+        screen.created[2].onError("Error: again")
+        val console = texts(events.last().second, "console")
+        assertEquals(200, console.size)
+        assertEquals("stable 51", console.first())
+        assertEquals("stable 250", console.last())
+    }
+
+    @Test
+    fun `a crashed view is hidden but kept, Back leaves it to the Host, and Restart shows it again`() {
+        views.open(built("a"))
+        val view = screen.created[0]
+        view.onError("Error: boom")
+        assertTrue(screen.onScreen.isEmpty())
+        assertFalse(view.destroyed)
+        assertEquals("a" to "stable", views.current)
+        assertFalse(views.back())
+        // Only the first error until Restart: a crashed app's later errors are the same crash.
+        view.onError("Error: boom again")
+        assertEquals(1, events.count { it.first == "runtime.crashed" })
+
+        views.restart(mapOf("app" to "a"))
+        assertEquals(listOf<MiniAppView>(view), screen.onScreen)
+        assertEquals(2, view.loads.size)
+        view.onError("Error: second")
+        assertEquals(2, events.count { it.first == "runtime.crashed" })
+    }
+
+    @Test
+    fun `closing a crashed view destroys it, and a closed view's late errors are dropped`() {
+        views.open(built("a"))
+        val view = screen.created[0]
+        view.onError("Error: boom")
+        views.close(mapOf("app" to "a"))
+        assertTrue(view.destroyed)
+        assertNull(views.current)
+        view.onError("Error: late")
+        view.log("late")
+        assertEquals(listOf("runtime.crashed"), events.map { it.first })
     }
 }

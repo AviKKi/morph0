@@ -9,13 +9,28 @@
 //
 // Kotlin decides what the view may do: it grants only the `morph0.*` calls of `capabilities` and gives
 // the view `dataDir` as its storage. This side only names them.
+//
+// Crashes (#29): every bundle has the console shim (src/console-shim.ts) after the prelude, so Kotlin hears the
+// view's console and sends its last lines with each crash. A crash, or a build that fails on open, is
+// mapped to source paths, kept as the version's crash record (`crashFile`, and in its logs, which
+// `read_logs` reads), then reported to `onCrash` (the crash screen). Kotlin keeps a crashed view hidden
+// until "Restart app" reloads it; after a failed build, Restart builds and opens again.
 import { AppStoreError, CRASH_CONSOLE_LINES, formatDiagnostic, RUN_DRAFT_MS } from "@morph0/contracts";
 import type { AppStore, Builder, ConsoleLine, CrashReport, Diagnostic, HostCall, HostFiles, Json, RunResult, Runtime, RuntimeError, Version } from "@morph0/contracts";
+import { consoleShim, shiftSourceMap, unshiftSourceMap } from "./console-shim";
 
 /** Where a Mini App's bundles and data live in the Host's files (the app-store's layout). */
 export type RuntimeLayout = {
   bundleDir(app: string, version: Version): string;
   dataDir(app: string, version: Version): string;
+  /** The version's last crash record (a CrashReport as JSON). */
+  crashFile(app: string, version: Version): string;
+};
+
+/** The runtime, plus the crash records it keeps for the fix loop. */
+export type MiniAppRuntime = Runtime & {
+  /** The last crash of a version (a runtime error or a failed build), or null if it never crashed. */
+  lastCrash(app: string, version: Version): Promise<CrashReport | null>;
 };
 
 export type RuntimeDeps = {
@@ -39,14 +54,18 @@ export type RuntimeDeps = {
 type Built = { ok: true; sourceMap: string } | { ok: false; errors: Diagnostic[] };
 type RawCrash = { app: string; version: Version; error: RuntimeError; console: ConsoleLine[] };
 
-export function createRuntime(deps: RuntimeDeps): Runtime {
+export function createRuntime(deps: RuntimeDeps): MiniAppRuntime {
   const { call, apps, builder, files, layout } = deps;
   const now = deps.now ?? Date.now;
   const prelude = deps.prelude === undefined || deps.prelude === "" || deps.prelude.endsWith("\n") ? (deps.prelude ?? "") : `${deps.prelude}\n`;
-  const preludeLines = prelude.split("\n").length - 1;
+  /** What every bundle starts with: the prelude, then the console shim's one line. */
+  const header = `${prelude}${consoleShim()}\n`;
+  const headerLines = header.split("\n").length - 1;
   const listeners = new Set<(report: CrashReport) => void>();
   /** Shown views: app → the version and the source map of the bundle it runs. */
   const shown = new Map<string, { version: Version; sourceMap: string }>();
+  /** Apps whose last open failed to build: Restart opens them again. */
+  const failed = new Map<string, Version>();
 
   deps.on("runtime.crashed", (data) => {
     const raw = data as RawCrash;
@@ -58,30 +77,37 @@ export function createRuntime(deps: RuntimeDeps): Runtime {
   });
   deps.on("runtime.action", (data) => {
     const { app, action } = data as { app: string; action: string };
-    if (action === "back") shown.delete(app);
+    if (action === "back") {
+      shown.delete(app);
+      failed.delete(app);
+    }
   });
 
   async function crashed(raw: RawCrash) {
-    const sourceMap = shown.get(raw.app)?.sourceMap ?? (await files.read(`${layout.bundleDir(raw.app, raw.version)}/bundle.js.map`)) ?? "";
+    const sourceMap = shown.get(raw.app)?.sourceMap ?? (await linkedMap(layout.bundleDir(raw.app, raw.version))) ?? "";
     const error = { message: raw.error.message, stack: mapStack(raw.error.stack, sourceMap) };
-    emit({ app: raw.app, version: raw.version, error, console: raw.console.slice(-CRASH_CONSOLE_LINES), at: now() });
+    await report({ app: raw.app, version: raw.version, error, console: raw.console.slice(-CRASH_CONSOLE_LINES), at: now() });
   }
 
   /**
-   * Maps a view's stack to source paths. `bundle.js` is the prelude and then the linked bundle the
-   * source map describes: positions below the prelude move up by its lines first; positions in it name
-   * the Bridge's code, which is no Mini App file.
+   * Maps a view's stack to source paths, when NSH hasn't already (it maps with the shifted map beside
+   * the bundle). `bundle.js` is the header (the prelude and the console shim) and then the linked bundle
+   * the source map describes: positions below the header move up by its lines first; positions in it
+   * name the Bridge's code, which is no Mini App file.
    */
   function mapStack(stack: string, sourceMap: string): string {
-    if (preludeLines === 0) return builder.mapStack(stack, sourceMap);
     const shifted = stack.replace(/((?:[^\s()]*\/)?)bundle\.js:(\d+):(\d+)/g, (_whole, dir: string, line: string, col: string) =>
-      Number(line) > preludeLines ? `${dir}bundle.js:${Number(line) - preludeLines}:${col}` : `morph0-bridge.js:${line}:${col}`,
+      Number(line) > headerLines ? `${dir}bundle.js:${Number(line) - headerLines}:${col}` : `morph0-bridge.js:${line}:${col}`,
     );
     return builder.mapStack(shifted, sourceMap);
   }
 
-  function emit(report: CrashReport) {
-    for (const listener of [...listeners]) listener(report);
+  /** Tells the listeners (the crash screen), then keeps the crash record; one that can't be written is skipped. */
+  async function report(crash: CrashReport) {
+    for (const listener of [...listeners]) listener(crash);
+    await files.write(layout.crashFile(crash.app, crash.version), JSON.stringify(crash)).catch(() => {});
+    const lines = [crash.error.message, ...crash.error.stack.split("\n").filter((l) => l.trim() !== "" && l.trim() !== crash.error.message.trim())];
+    await apps.appendLogs(crash.app, crash.version, lines.map((l) => `[crash] ${l}`)).catch(() => {});
   }
 
   /**
@@ -92,28 +118,46 @@ export function createRuntime(deps: RuntimeDeps): Runtime {
     const dir = layout.bundleDir(app, version);
     const sources: Record<string, string> = {};
     for (const path of await apps.listFiles(app, version)) sources[path] = await apps.readFile(app, version, path);
-    const key = buildKey(`${deps.buildTag ?? ""}\u0000${prelude}`, sources);
+    const key = buildKey(`${deps.buildTag ?? ""}\u0000${header}`, sources);
 
     const meta = await files.read(`${dir}/build.json`);
     if (meta !== null && parseKey(meta) === key) {
-      const sourceMap = await files.read(`${dir}/bundle.js.map`);
+      const sourceMap = await linkedMap(dir);
       if (sourceMap !== null && (await files.exists(`${dir}/bundle.js`))) return { ok: true, sourceMap };
     }
 
     const linked = await builder.link(sources);
     if (!linked.ok) {
       if (lastGood) {
-        const sourceMap = await files.read(`${dir}/bundle.js.map`);
+        const sourceMap = await linkedMap(dir);
         if (sourceMap !== null && (await files.exists(`${dir}/bundle.js`))) return { ok: true, sourceMap };
       }
       return { ok: false, errors: linked.errors };
     }
     // build.json last, and removed first: a cache is current only once all of it is written.
     await files.remove(`${dir}/build.json`);
-    await files.write(`${dir}/bundle.js.map`, linked.sourceMap);
-    await files.write(`${dir}/bundle.js`, prelude + linked.bundle);
+    await files.write(`${dir}/bundle.js.map`, shiftSourceMap(linked.sourceMap, headerLines));
+    await files.write(`${dir}/bundle.js`, header + linked.bundle);
     await files.write(`${dir}/build.json`, JSON.stringify({ key }));
     return { ok: true, sourceMap: linked.sourceMap };
+  }
+
+  async function open(app: string, version: Version) {
+    failed.delete(app);
+    const built = await build(app, version);
+    if (!built.ok) {
+      failed.set(app, version);
+      await report({ app, version, error: { message: built.errors.map(formatDiagnostic).join("\n"), stack: "" }, console: [], at: now() });
+      return;
+    }
+    await call("runtime.open", await viewRequest(app, version));
+    shown.set(app, { version, sourceMap: built.sourceMap });
+  }
+
+  /** The linked map of a cached bundle, from the shimmed bundle's map beside it. */
+  async function linkedMap(dir: string): Promise<string | null> {
+    const beside = await files.read(`${dir}/bundle.js.map`);
+    return beside === null ? null : unshiftSourceMap(beside, headerLines);
   }
 
   /** What runtime.open and runtime.runHidden both take. */
@@ -123,24 +167,29 @@ export function createRuntime(deps: RuntimeDeps): Runtime {
   }
 
   return {
-    async open(app, version) {
-      const built = await build(app, version);
-      if (!built.ok) {
-        emit({ app, version, error: { message: built.errors.map(formatDiagnostic).join("\n"), stack: "" }, console: [], at: now() });
-        return;
-      }
-      await call("runtime.open", await viewRequest(app, version));
-      shown.set(app, { version, sourceMap: built.sourceMap });
-    },
+    open,
 
     async close(app) {
       shown.delete(app);
+      failed.delete(app);
       await call("runtime.close", { app });
     },
 
     async restart(app) {
+      const view = failed.get(app);
+      if (view !== undefined) return open(app, view);
       if (!shown.has(app)) throw new Error(`${app} is not open`);
       await call("runtime.restart", { app });
+    },
+
+    async lastCrash(app, version) {
+      const text = await files.read(layout.crashFile(app, version)).catch(() => null);
+      if (text === null) return null;
+      try {
+        return JSON.parse(text) as CrashReport;
+      } catch {
+        return null;
+      }
     },
 
     async runDraft(app, options = {}): Promise<RunResult> {

@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.WindowInsetsController
 import android.window.OnBackInvokedCallback
@@ -47,7 +49,9 @@ class MainActivity : Activity() {
         root.addView(view)
         // The Host's private storage: Mini Apps (apps/), Conversations. Never reachable from a Mini App.
         val store = HostFileStore(File(filesDir, "store"))
-        miniApps = MiniAppViews(NshMiniAppScreen(root, io, ::miniAppShown), store::resolve) { name, data -> view.send(name, data) }
+        // A Mini App's console reaches the Host in batches, at most every 100 ms (#29).
+        val ui = Handler(Looper.getMainLooper())
+        miniApps = MiniAppViews(NshMiniAppScreen(root, io, ::miniAppShown), store::resolve, { name, data -> view.send(name, data) }, schedule = { ui.postDelayed(it, 100) })
         val compiler = CompilerCalls(JniCompiler()) { what, ms -> Log.i(TAG, "perf %s %.1f ms".format(what, ms)) }
 
         // Installed on the Host's view only: no Mini App view ever gets these handlers (auth.tokens.* above all).

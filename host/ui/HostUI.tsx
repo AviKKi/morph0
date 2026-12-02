@@ -1,6 +1,7 @@
 // The Host UI's screens and how they connect: sign-in (first run, and whenever chat needs it), home
-// (the Mini App launcher, which opens signed out too), and settings (sign out).
-import type { AuthState, ProviderAuth } from "@morph0/contracts";
+// (the Mini App launcher, which opens signed out too), settings (sign out), and the crash screen over a
+// Mini App that crashed.
+import type { AuthState, CrashReport, ProviderAuth } from "@morph0/contracts";
 import type { Services } from "../services";
 import { cleanup, signal } from "nsh";
 import { createNavStack, NavPage, NavStack } from "nsh/base";
@@ -8,6 +9,7 @@ import { AskBar, ChatCard } from "./Chat";
 import { createChats } from "./chat-state";
 import type { AgentDeps } from "./chat-state";
 import { ConversationDrawer, HistoryButton } from "./Conversations";
+import { CrashScreen } from "./CrashScreen";
 import { Home } from "./Home";
 import { Settings } from "./Settings";
 import { SignIn } from "./SignIn";
@@ -20,7 +22,7 @@ export type Shell = {
   openCustomTab(url: string): Promise<void>;
 };
 
-type Route = { name: "loading" } | { name: "signIn" } | { name: "home" } | { name: "settings" };
+type Route = { name: "loading" } | { name: "signIn" } | { name: "home" } | { name: "settings" } | { name: "crash"; report: CrashReport };
 
 export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Services; agent: AgentDeps }) {
   const { auth, shell, services } = props;
@@ -41,6 +43,21 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
       nav.setRoutes([{ name: "signIn" }]);
     },
   );
+
+  // A Mini App crashed, or failed to build on open: the crash screen, over its hidden view (#29).
+  const crashed = (report: CrashReport) => {
+    const top = nav.routes()[nav.routes().length - 1];
+    if (top?.name === "crash" && top.report.app === report.app) nav.replace({ name: "crash", report });
+    else nav.push({ name: "crash", report });
+  };
+  cleanup(services.runtime.onCrash(crashed));
+  const restartAfterCrash = (route: Route & { name: "crash" }) => {
+    nav.remove(route);
+    services.runtime.restart(route.report.app).catch((e) => {
+      const message = `Couldn't restart (${e instanceof Error ? e.message : String(e)}). ${route.report.error.message}`;
+      crashed({ ...route.report, error: { ...route.report.error, message } });
+    });
+  };
 
   const goHome = () => nav.setRoutes([{ name: "home" }]);
   const goSignIn = () => nav.setRoutes([{ name: "signIn" }]);
@@ -117,6 +134,12 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
                     chats.forget(id);
                   }}
                 />
+              </NavPage>
+            );
+          case "crash":
+            return (
+              <NavPage headerVisible={false} class="flex-1 bg-background">
+                <CrashScreen services={services} report={route.report} onRestart={() => restartAfterCrash(route)} />
               </NavPage>
             );
           case "settings":

@@ -6,6 +6,8 @@ import java.io.File
 interface MiniAppView {
     /** `loadBundleFile`: false when NSH refuses the bundle. */
     fun load(bundle: File): Boolean
+    /** Handles the view's JS `host.post(name, data)` (and calls of it, answered null). Set before [load]. */
+    fun onPost(name: String, listener: (Any?) -> Unit)
     /** The view's own Back (a screen stack, an open sheet); false when it has nothing to go back to. */
     fun handleBack(): Boolean
     fun destroy()
@@ -34,7 +36,13 @@ interface MiniAppScreen {
 /**
  * The Kotlin side of `runtime.open`, `runtime.close` and `runtime.restart`: one Mini App shown at a
  * time, full screen, no Host header. Back goes to the view first, then closes it (`runtime.action`
- * `back` tells the Host). A view's errors go to the Host as `runtime.crashed`; the Host maps the stack.
+ * `back` tells the Host).
+ *
+ * Console and crashes (#29): the console shim in every bundle posts `morph0.console`; the lines go to
+ * [console] (the last [ConsoleBuffers.LINES] per app and version) and, batched by [schedule], to the
+ * Host as `runtime.console`. A view's first error hides it (the Host's crash screen shows underneath)
+ * and goes to the Host as `runtime.crashed` with the version's last console lines; the Host maps the
+ * stack. The crashed view is kept, out of Back's way, until Restart reloads and shows it, or close.
  *
  * [resolve] turns a Host path (`apps/<id>/build/stable`) into its folder in the Host's private storage
  * and refuses any path that could leave it. [send] sends an event to the Host's view.
@@ -43,10 +51,19 @@ class MiniAppViews(
     private val screen: MiniAppScreen,
     private val resolve: (String) -> File,
     private val send: (String, Map<String, Any?>) -> Unit,
+    /** Runs a flush of console lines later (the UI thread's queue in the app); at once by default. */
+    private val schedule: (Runnable) -> Unit = { it.run() },
+    private val console: ConsoleBuffers = ConsoleBuffers(),
 ) {
-    private class Shown(val spec: ViewSpec, val view: MiniAppView)
+    private class Shown(val spec: ViewSpec) {
+        lateinit var view: MiniAppView
+        var crashed = false
+    }
 
     private var shown: Shown? = null
+    /** Console lines not yet sent to the Host, in order. */
+    private val pending = ArrayDeque<Pair<Shown, Map<String, Any>>>()
+    private var flushScheduled = false
 
     /** The app id and version of the shown Mini App, if any. */
     val current: Pair<String, String>? get() = shown?.let { it.spec.app to it.spec.version }
@@ -55,13 +72,18 @@ class MiniAppViews(
         val request = data as? Map<*, *> ?: throw IllegalArgumentException("runtime.open takes an object")
         val spec = spec(request)
         shown?.let { close(it) }
-        val view = screen.create(spec) { message -> crashed(spec, message) }
+        val opened = Shown(spec)
+        val view = screen.create(spec) { message -> crashed(opened, message) }
+        opened.view = view
+        view.onPost(CONSOLE) { data -> logged(opened, data) }
+        // NSH runs the JS after loadBundleFile returns: its posts and errors come once it is shown. A
+        // refused bundle's error comes during load and is dropped; open fails instead.
         if (!view.load(spec.bundle)) {
             view.destroy()
             throw IllegalStateException("bundle refused")
         }
         screen.show(view)
-        shown = Shown(spec, view)
+        shown = opened
     }
 
     fun close(data: Any?) {
@@ -73,11 +95,15 @@ class MiniAppViews(
         val app = appOf(data)
         val current = shown?.takeIf { it.spec.app == app } ?: throw IllegalStateException("not shown")
         check(current.view.load(current.spec.bundle)) { "bundle refused" }
+        if (current.crashed) {
+            current.crashed = false
+            screen.show(current.view)
+        }
     }
 
-    /** The system Back. True when a Mini App took it. */
+    /** The system Back. True when a Mini App took it; a crashed one leaves it to the Host's crash screen. */
     fun back(): Boolean {
-        val current = shown ?: return false
+        val current = shown?.takeIf { !it.crashed } ?: return false
         if (current.view.handleBack()) return true
         close(current)
         send("runtime.action", mapOf("app" to current.spec.app, "version" to current.spec.version, "action" to "back"))
@@ -90,22 +116,54 @@ class MiniAppViews(
     }
 
     private fun close(it: Shown) {
-        screen.hide(it.view)
+        if (!it.crashed) screen.hide(it.view)
         it.view.destroy()
         if (shown === it) shown = null
     }
 
-    private fun crashed(spec: ViewSpec, error: String) {
+    private fun crashed(view: Shown, error: String) {
+        if (shown !== view || view.crashed) return
+        view.crashed = true
+        screen.hide(view.view)
+        flush()
+        val (app, version) = view.spec.app to view.spec.version
         val message = error.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: "Mini App error"
         send(
             "runtime.crashed",
             mapOf(
-                "app" to spec.app,
-                "version" to spec.version,
+                "app" to app,
+                "version" to version,
                 "error" to mapOf("message" to message, "stack" to error),
-                "console" to emptyList<Any>(),
+                "console" to console.last(app, version),
             ),
         )
+    }
+
+    /** A `morph0.console` post: its well-formed lines, kept and queued for the Host. Others are dropped. */
+    private fun logged(view: Shown, data: Any?) {
+        if (shown !== view) return
+        val lines = ((data as? Map<*, *>)?.get("lines") as? List<*>).orEmpty().mapNotNull(ConsoleBuffers::line)
+        if (lines.isEmpty()) return
+        for (line in lines) {
+            console.add(view.spec.app, view.spec.version, line)
+            pending.addLast(view to line)
+            if (pending.size > MAX_PENDING) pending.removeFirst()
+        }
+        if (!flushScheduled) {
+            flushScheduled = true
+            schedule(Runnable { flush() })
+        }
+    }
+
+    /** Sends the queued console lines, one `runtime.console` per run of lines from the same view. */
+    private fun flush() {
+        flushScheduled = false
+        while (pending.isNotEmpty()) {
+            val from = pending.first().first
+            val lines = mutableListOf<Map<String, Any>>()
+            while (pending.isNotEmpty() && pending.first().first === from) lines += pending.removeFirst().second
+            send("runtime.console", mapOf("app" to from.spec.app, "version" to from.spec.version, "lines" to lines))
+        }
     }
 
     private fun spec(request: Map<*, *>): ViewSpec {
@@ -133,6 +191,10 @@ class MiniAppViews(
     }
 
     private companion object {
+        /** The console shim's post (packages/runtime/src/console-shim.ts), granted to every view. */
+        const val CONSOLE = "morph0.console"
+        /** Console lines kept for the Host between flushes; older ones are dropped (still in [console]). */
+        const val MAX_PENDING = 1000
         /** `APP_ID` and `MAX_APP_ID_LENGTH` of packages/contracts (src/apps.ts). */
         val APP_ID = Regex("^[a-z0-9]+(?:-[a-z0-9]+)*$")
         const val MAX_APP_ID_LENGTH = 40

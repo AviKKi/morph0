@@ -30,6 +30,16 @@ class NshMiniAppScreen(private val container: FrameLayout, private val io: Execu
             })
             return loaded
         }
+        override fun onPost(name: String, listener: (Any?) -> Unit) {
+            // A post's reply goes nowhere; a call of the same name is answered null.
+            nsh.handle(name) { data, reply ->
+                try {
+                    listener(data)
+                } finally {
+                    reply.resolve(null)
+                }
+            }
+        }
         override fun handleBack() = nsh.handleBack()
         override fun destroy() = nsh.destroy()
     }

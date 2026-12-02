@@ -1,6 +1,6 @@
 // The launcher (#27): the Mini Apps as cards (emoji on its colour, name, "Draft" for one never kept).
-// Tapping a card builds it if needed and opens it full screen; a long press offers Delete, after a
-// confirmation. "Install demo Mini App" writes the checked-in ten-file demo and keeps it.
+// Tapping a card builds it if needed and opens it full screen (a crash or a failed build shows the crash
+// screen, #29); a long press offers Delete, after a confirmation. "Install demo Mini App" writes the checked-in ten-file demo and keeps it.
 import { signal, Text, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 import type { AppSummary } from "@morph0/contracts";
@@ -19,11 +19,6 @@ export function Launcher(props: { services: Services }) {
       status.set(`Couldn't read Mini Apps: ${messageOf(e)}`);
     }
   };
-
-  runtime.onCrash((report) => {
-    const name = list().find((a) => a.id === report.app)?.name ?? report.app;
-    status.set(`${name} stopped: ${report.error.message}`);
-  });
 
   const open = async (app: AppSummary) => {
     status.set(`Opening ${app.name}…`);

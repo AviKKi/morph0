@@ -119,6 +119,33 @@ tap "Tap me"
 wait_for "Tapped 1 time" || fail "the demo's button did nothing"
 echo "✓ the demo runs: its button works"
 
+# 5. A crash (#29): the demo's Crash button throws from lib/format.ts after Tap me logged. The crash
+#    screen shows the stack mapped to source and the console; Restart app reloads the view.
+tap "Crash"
+wait_for "Demo stopped" || fail "a crash did not show the crash screen"
+dump="$(screen)"
+grep -q "Demo crash after 1 tap" <<<"$dump" || fail "the crash screen does not show the error"
+grep -q "lib/format.ts:9:" <<<"$dump" || fail "the crash's stack is not mapped to lib/format.ts:9 (its throw)"
+grep -q "bundle.js:" <<<"$dump" && fail "the crash's stack still has bundle positions"
+grep -q "\[log\] tapped 1" <<<"$dump" || fail "the crash screen does not show the console"
+grep -q "Stable" <<<"$dump" || fail "the crash screen does not say Stable"
+echo "✓ a crash shows the crash screen: error, stack mapped to lib/format.ts, console, Stable"
+grep -oE "at [^&]*lib/format.ts:[0-9]+:[0-9]+\)?" <<<"$dump" | head -2 | sed 's/^/    /'
+tap "Restart app"
+wait_for "Tapped 0 times" || fail "Restart app did not reload the Mini App"
+wait_for "Demo stopped" gone || fail "Restart app left the crash screen up"
+tap "Tap me"
+wait_for "Tapped 1 time" || fail "the restarted demo does not run"
+echo "✓ Restart app reloads the Mini App from its bundle, and it runs"
+tap "Crash"
+wait_for "Demo stopped" || fail "a second crash after Restart did not show the crash screen"
+"$ADB" shell input keyevent KEYCODE_BACK
+wait_for "Demo stopped" gone || fail "Back did not leave the crash screen"
+wait_for "Install demo Mini App" || fail "Back from the crash screen did not return to the launcher"
+echo "✓ a second crash shows it again; Back from the crash screen closes the Mini App"
+tap "Demo"
+wait_for "Tapped 0 times" || fail "the demo did not open again after a crash"
+
 "$ADB" shell input keyevent KEYCODE_BACK
 wait_for "10 files, linked on device" gone || fail "Back did not close the Mini App"
 wait_for "Install demo Mini App" || fail "Back did not return to the launcher"
