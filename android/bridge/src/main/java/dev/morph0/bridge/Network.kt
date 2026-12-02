@@ -216,7 +216,10 @@ class NetworkCalls(private val session: MiniAppSession, transport: HttpTransport
         val hop = HttpHop(url, method.uppercase().takeIf { it in NORMALIZED } ?: method, headers, body)
 
         val call = InFlight(id, reply)
-        calls.put(id, call)?.finish(networkError("superseded by another request with the same id"))
+        calls.put(id, call)?.let {
+            it.cancel.cancel()
+            it.finish(networkError("superseded by another request with the same id"))
+        }
         session.check("network") { failure ->
             if (failure != null) return@check call.finish(failure.reply())
             if (call.cancel.cancelled) return@check call.finish(networkError("aborted"))

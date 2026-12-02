@@ -12,7 +12,8 @@ import java.util.concurrent.Executor
 
 /**
  * The Bridge's Host calls (#33), on the Host's view only: the consent dialog's answer and the settings
- * toggles. [onAnswered] hears each answer (the shell uncovers the Mini App once no prompt is left).
+ * toggles. [onAnswered] hears each answer and toggle (either can end a prompt: the shell uncovers the
+ * Mini App once none is left).
  */
 fun registerConsentCalls(router: HostCallRouter, consent: ConsentCalls, onAnswered: () -> Unit = {}) {
     router.register("bridge.consent.answer") { data, reply ->
@@ -21,7 +22,11 @@ fun registerConsentCalls(router: HostCallRouter, consent: ConsentCalls, onAnswer
         reply.resolve(null)
     }
     router.register("bridge.grants.get") { data, reply -> reply.resolve(consent.get(data)) }
-    router.register("bridge.grants.set") { data, reply -> reply.resolve(consent.set(data)) }
+    router.register("bridge.grants.set") { data, reply ->
+        consent.set(data)
+        onAnswered()
+        reply.resolve(null)
+    }
     router.register("bridge.forget") { data, reply -> reply.resolve(consent.forget(data)) }
 }
 

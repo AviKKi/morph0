@@ -24,7 +24,7 @@ export function CapabilitySettings(props: { services: Services }) {
       }
       rows.set(out);
     } catch (e) {
-      problem.set(`Couldn't read Mini App permissions: ${e instanceof Error ? e.message : String(e)}`);
+      problem.set(`Couldn't read Mini Apps' Capabilities: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
   void load();
@@ -42,7 +42,7 @@ export function CapabilitySettings(props: { services: Services }) {
 
   return (
     <View testID="capability-settings" class="gap-2">
-      <Text class="text-sm font-semibold text-muted-foreground">Mini App permissions</Text>
+      <Text class="text-sm font-semibold text-muted-foreground">Mini App Capabilities</Text>
       <If when={rows().length === 0}>
         <Text class="text-sm text-muted-foreground">No Mini App uses the internet, SMS, sensors or location.</Text>
       </If>

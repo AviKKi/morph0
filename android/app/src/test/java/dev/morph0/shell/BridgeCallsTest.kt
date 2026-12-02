@@ -93,4 +93,16 @@ class BridgeCallsTest {
         assertEquals("morph0.network.fetch failed", view.call("morph0.network.fetch", fetch + ("url" to "http://api.example.com/")).rejected)
         assertEquals("bridge.grants.set failed", host().call("bridge.grants.set", mapOf("app" to "rates", "capability" to "storage", "state" to "denied")).rejected)
     }
+
+    @Test
+    fun `a settings toggle also tells the shell, which uncovers the Mini App once no prompt waits`() {
+        val view = miniApp("rates", listOf("network"))
+        var heard = 0
+        val host = host { heard++ }
+        view.call("morph0.network.fetch", fetch)
+        assertEquals(true, gate.prompting())
+        host.ask("bridge.grants.set", mapOf("app" to "rates", "capability" to "network", "state" to "denied"))
+        assertEquals(1, heard)
+        assertEquals(false, gate.prompting())
+    }
 }

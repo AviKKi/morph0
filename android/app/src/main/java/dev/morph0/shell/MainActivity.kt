@@ -44,6 +44,7 @@ class MainActivity : Activity() {
     private val network: ExecutorService = Executors.newCachedThreadPool()
     private lateinit var screen: NshMiniAppScreen
     private lateinit var osPermissions: ActivityOsPermissions
+    private lateinit var gate: CapabilityGate
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -64,9 +65,9 @@ class MainActivity : Activity() {
         // Capability consent (#33): kept outside store/, so nothing that reaches Mini App files reaches it. A
         // prompt shows in the Host's view, so the Mini App steps aside until it's answered.
         osPermissions = ActivityOsPermissions(this)
-        val gate = CapabilityGate(ConsentStore(File(filesDir, "bridge/grants.tsv")), osPermissions) { name, data ->
+        gate = CapabilityGate(ConsentStore(File(filesDir, "bridge/grants.tsv")), osPermissions) { name, data ->
             view.send(name, data)
-            if (name == "bridge.consent.request") ui.post { screen.cover(true) }
+            if (name == "bridge.consent.request") ui.post(::syncCover)
         }
         screen = NshMiniAppScreen(root, io, ::miniAppShown, MiniAppBridge(gate, UrlConnectionTransport(), network))
         miniApps = MiniAppViews(screen, store::resolve, { name, data -> view.send(name, data) }, schedule = { ui.postDelayed(it, 100) })
@@ -80,7 +81,7 @@ class MainActivity : Activity() {
         registerRuntimeCalls(router, compiler, miniApps, compile)
         turns = TurnForeground(AndroidTurnService(this))
         registerTurnServiceCalls(router, turns)
-        registerConsentCalls(router, ConsentCalls(gate)) { screen.cover(gate.prompting()) }
+        registerConsentCalls(router, ConsentCalls(gate), ::syncCover)
         router.installOn(NshViewTarget(view))
 
         setContentView(root)
@@ -108,6 +109,9 @@ class MainActivity : Activity() {
      * with predictive back never calls onBackPressed, so the Mini App's callback sits above the Host's.
      */
     private val miniAppBack: Any? = if (Build.VERSION.SDK_INT >= 33) OnBackInvokedCallback { back() } else null
+
+    /** The shown Mini App steps aside exactly while a consent prompt waits (an answer, or a settings toggle, ends it). */
+    private fun syncCover() = screen.cover(gate.prompting())
 
     /** Back with a Mini App shown: to the Host while it asks for consent (Back there is Not now), else to the Mini App. */
     private fun back(): Boolean {

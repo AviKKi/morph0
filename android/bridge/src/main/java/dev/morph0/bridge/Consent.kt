@@ -69,18 +69,24 @@ class ConsentStore(private val file: File) {
     @Synchronized
     fun all(app: String): Map<String, GrantState> = PROMPTING.associateWith { get(app, it) }
 
+    /** Saved first: a failed save changes nothing, in memory or on disk. */
     @Synchronized
     fun set(app: String, capability: String, state: GrantState) {
         require(capability in PROMPTING) { "not a prompting Capability" }
-        val answers = grants.getOrPut(app) { linkedMapOf() }
+        val next = grants.mapValuesTo(linkedMapOf()) { LinkedHashMap(it.value) }
+        val answers = next.getOrPut(app) { linkedMapOf() }
         if (state == GrantState.ASK) answers.remove(capability) else answers[capability] = state
-        if (answers.isEmpty()) grants.remove(app)
-        save()
+        if (answers.isEmpty()) next.remove(app)
+        save(next)
+        grants.clear()
+        grants.putAll(next)
     }
 
     @Synchronized
     fun forget(app: String) {
-        if (grants.remove(app) != null) save()
+        if (app !in grants) return
+        save(grants.filterKeys { it != app })
+        grants.remove(app)
     }
 
     private fun load(): MutableMap<String, MutableMap<String, GrantState>> {
@@ -95,7 +101,7 @@ class ConsentStore(private val file: File) {
         return out
     }
 
-    private fun save() {
+    private fun save(grants: Map<String, Map<String, GrantState>>) {
         file.parentFile?.mkdirs()
         val text = buildString {
             for ((app, answers) in grants) for ((capability, state) in answers) append("$app\t$capability\t${state.wire}\n")
@@ -222,18 +228,21 @@ class CapabilityGate(
     internal fun check(session: MiniAppSession, capability: String, done: (CapabilityFailure?) -> Unit) {
         if (capability == "storage") return done(null)
         if (capability !in session.declared || capability !in PROMPTING) return done(CapabilityFailure.undeclared(capability))
-        when (store.get(session.app, capability)) {
+        // Decided under the lock, so a call racing an answer never opens a second prompt.
+        val (state, prompt) = synchronized(lock) {
+            val state = store.get(session.app, capability)
+            if (state != GrantState.ASK || session.saidNotNow(capability)) return@synchronized state to null
+            val open = prompts.values.firstOrNull { it.app == session.app && it.capability == capability }
+            val prompt = open ?: Prompt("c${++nextId}", session.app, capability).also { prompts[it.id] = it }
+            prompt.waiters += Waiter(session, done)
+            state to prompt.takeIf { open == null }
+        }
+        when (state) {
             GrantState.DENIED -> done(CapabilityFailure.denied(capability))
             GrantState.GRANTED -> withOs(session.app, capability, done)
             GrantState.ASK -> {
-                if (session.saidNotNow(capability)) return done(CapabilityFailure.notNow(capability))
-                val (prompt, fresh) = synchronized(lock) {
-                    val open = prompts.values.firstOrNull { it.app == session.app && it.capability == capability }
-                    val prompt = open ?: Prompt("c${++nextId}", session.app, capability).also { prompts[it.id] = it }
-                    prompt.waiters += Waiter(session, done)
-                    prompt to (open == null)
-                }
-                if (fresh) send("bridge.consent.request", mapOf("requestId" to prompt.id, "app" to prompt.app, "capability" to capability))
+                if (prompt != null) send("bridge.consent.request", mapOf("requestId" to prompt.id, "app" to prompt.app, "capability" to capability))
+                else if (session.saidNotNow(capability)) done(CapabilityFailure.notNow(capability))
             }
         }
     }

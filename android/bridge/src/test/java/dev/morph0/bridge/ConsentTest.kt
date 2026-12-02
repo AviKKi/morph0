@@ -346,4 +346,19 @@ class ConsentTest {
         val w = World()
         assertEquals(mapOf("network" to "ask", "sms.read" to "ask", "sensors" to "ask", "location" to "denied"), w.grants("budget"))
     }
+
+    @Test
+    fun `a consent change that can't be saved changes nothing`() {
+        val dir = File(tmp.root, "readonly").apply { mkdirs() }
+        val store = ConsentStore(File(dir, "grants.tsv"))
+        store.set("budget", "network", GrantState.GRANTED)
+        dir.setWritable(false)
+        try {
+            org.junit.Assert.assertThrows(Exception::class.java) { store.set("budget", "network", GrantState.DENIED) }
+            assertEquals(GrantState.GRANTED, store.get("budget", "network"))
+            assertEquals(GrantState.GRANTED, ConsentStore(File(dir, "grants.tsv")).get("budget", "network"))
+        } finally {
+            dir.setWritable(true)
+        }
+    }
 }
