@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    # Headless `nsh test` uses the Linux CLI (needs only libc). Fall back to a macOS runner if it ever can't run here.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: gradle/actions/setup-gradle@v4
+
+      # NSH CLI, nsh.aar, patched NSH source and the compiler .so, keyed by the pin, the patches and the crate.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .cache/nsh-cli
+            .cache/nsh-aar
+            .cache/nsh-src
+            .cache/compiler
+          key: nsh-${{ runner.os }}-${{ hashFiles('third_party/nsh/**', 'native/compiler/**', '!native/compiler/target/**') }}
+          restore-keys: nsh-${{ runner.os }}-
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/compiler/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('native/compiler/Cargo.lock', 'third_party/nsh/**') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - run: pnpm install --frozen-lockfile
+      - name: TS typecheck
+        run: pnpm typecheck
+      - name: TS tests (headless nsh test, scripted SSE)
+        run: pnpm test
+
+      - name: On-device compiler (tests on the runner, then the arm64 .so)
+        run: scripts/build-compiler.sh --test
+      - name: NSH Android runtime
+        run: scripts/fetch-nsh-aar.sh
+
+      - name: Gradle unit tests, Host bundle and APK
+        working-directory: android
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          ./gradlew --no-daemon testDebugUnitTest assembleRelease
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: morph0-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error

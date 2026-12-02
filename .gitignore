@@ -1,0 +1,16 @@
+# Downloaded tools, NSH source/runtime and built native artifacts (scripts/*.sh).
+/.cache/
+
+node_modules/
+.nsh/
+target/
+
+# Android
+android/.gradle/
+android/build/
+android/*/build/
+android/local.properties
+.kotlin/
+
+.DS_Store
+/.claude/worktrees/

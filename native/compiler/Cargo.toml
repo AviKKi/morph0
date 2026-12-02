@@ -1,0 +1,36 @@
+[package]
+name = "morph0-compiler"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# libmorph0_compiler.so: NSH's TSX compiler for Mini Apps, on device (#6, #15).
+# Built by scripts/build-compiler.sh. Pinned to NSH v0.7.2 (0c29b5e), the same
+# tag as the nsh.aar runtime: the compiler checks UI tags against nsh/base's
+# registry, so the two must match (third_party/nsh/README.md).
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+nsh-bundler = { git = "https://github.com/longbridge/nsh", tag = "v0.7.2", default-features = false }
+nsh-base = { git = "https://github.com/longbridge/nsh", tag = "v0.7.2", default-features = false }
+nsh-core = { git = "https://github.com/longbridge/nsh", tag = "v0.7.2", default-features = false }
+jni = "0.21"
+
+[dev-dependencies]
+serde_json = "1"
+
+# The git crates come from NSH v0.7.2 with third_party/nsh/patches applied.
+# scripts/build-compiler.sh prepares that checkout and points .cache/nsh-src/current at it.
+[patch."https://github.com/longbridge/nsh"]
+nsh-base = { path = "../../.cache/nsh-src/current/crates/nsh-base" }
+nsh-bundler = { path = "../../.cache/nsh-src/current/crates/nsh-bundler" }
+nsh-core = { path = "../../.cache/nsh-src/current/crates/nsh-core" }
+nsh-macros = { path = "../../.cache/nsh-src/current/crates/nsh-macros" }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"

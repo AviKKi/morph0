@@ -1,0 +1,35 @@
+--- a/crates/nsh-bundler/src/lib.rs
++++ b/crates/nsh-bundler/src/lib.rs
+@@ -63,6 +63,22 @@
+     Ok(compiled.code)
+ }
+ 
++/// [`compile_module`] and the source map (JSON) from its code back to
++/// `name`, for hosts that join modules themselves (Morph0 #15).
++pub fn compile_module_with_map(
++    name: &str,
++    source: &str,
++    ui_sets: &[nsh_core::element::description::SetDescription],
++) -> Result<(String, String), String> {
++    let path = std::path::Path::new(name);
++    let source_type = oxc::span::SourceType::from_path(path).map_err(|e| e.to_string())?;
++    let modules = compile::NativeModules::new(ui_sets);
++    let compiled =
++        compile::compile_native(path, source_type, source, None, None, Some(name), &modules)
++            .map_err(|e| compile::strip_ansi(&e))?;
++    Ok((compiled.code, compiled.map.to_json_string()))
++}
++
+ #[cfg(test)]
+ mod tests {
+     #[test]
+--- a/crates/nsh-bundler/src/compile.rs
++++ b/crates/nsh-bundler/src/compile.rs
+@@ -90,7 +90,6 @@
+ pub(crate) struct Compiled {
+     pub(crate) code: String,
+     /// What bundling keeps (`compile_module` returns the code alone).
+-    #[cfg_attr(not(feature = "bundle"), expect(dead_code))]
+     pub(crate) map: SourceMap<'static>,
+     /// Components taking their props apart ([`crate::props`]), to warn of.
+     pub(crate) destructured: Vec<crate::props::DestructuredProps>,

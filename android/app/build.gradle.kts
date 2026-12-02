@@ -1,0 +1,101 @@
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import javax.inject.Inject
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+}
+
+// Everything NSH comes from the pin in third_party/nsh/VERSION, fetched/built into .cache/ by scripts/.
+val repoRoot: File = rootProject.projectDir.parentFile
+val nshTag: String = File(repoRoot, "third_party/nsh/VERSION").readText().trim().split(" ")[0]
+val nshAar = File(repoRoot, ".cache/nsh-aar/$nshTag/nsh.aar")
+val compilerJniLibs = File(repoRoot, ".cache/compiler/current/jniLibs")
+
+if (!nshAar.isFile) {
+    throw GradleException("NSH runtime missing: run scripts/fetch-nsh-aar.sh (expected $nshAar)")
+}
+
+android {
+    namespace = "dev.morph0.shell"
+    compileSdk = libs.versions.compileSdk.get().toInt()
+    defaultConfig {
+        applicationId = "dev.morph0"
+        minSdk = libs.versions.minSdk.get().toInt()
+        targetSdk = libs.versions.targetSdk.get().toInt()
+        versionCode = 1
+        versionName = "0.0.1"
+        // nsh.aar ships arm64 only in practice for Morph0 (Pixel 8 emulator, mid-range phones).
+        ndk { abiFilters += "arm64-v8a" }
+    }
+    buildFeatures { buildConfig = true }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            // Personal sideloaded app: signed with the debug key.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin { jvmToolchain(17) }
+
+dependencies {
+    implementation(files(nshAar))
+    implementation(project(":runtime"))
+    implementation(project(":bridge"))
+    implementation(project(":tokenstore"))
+    testImplementation(libs.junit)
+}
+
+/** Prebuilds the Host UI (host/, TSX) with the pinned NSH CLI into assets/host/. */
+abstract class BuildHostBundle @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val script: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun build() {
+        val out = outputDir.get().dir("host").asFile
+        out.deleteRecursively()
+        exec.exec { commandLine(script.get().asFile.path, out.path) }
+    }
+}
+
+val buildHostBundle = tasks.register<BuildHostBundle>("buildHostBundle") {
+    sources.from(fileTree(File(repoRoot, "host")) {
+        include("**/*.ts", "**/*.tsx", "nsh.json")
+        exclude(".nsh/**", "node_modules/**", "**/*.test.ts", "**/*.test.tsx")
+    })
+    script.set(File(repoRoot, "scripts/build-host.sh"))
+}
+
+/** The APK must carry the on-device compiler; scripts/build-compiler.sh makes it. */
+val checkCompilerSo = tasks.register("checkCompilerSo") {
+    val so = File(compilerJniLibs, "arm64-v8a/libmorph0_compiler.so")
+    doLast {
+        if (!so.isFile) throw GradleException("on-device compiler missing: run scripts/build-compiler.sh (expected $so)")
+    }
+}
+
+extensions.configure<ApplicationAndroidComponentsExtension> {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(buildHostBundle, BuildHostBundle::outputDir)
+        variant.sources.jniLibs?.addStaticSourceDirectory(compilerJniLibs.path)
+    }
+}
+
+tasks.configureEach {
+    if (name.startsWith("merge") && name.endsWith("JniLibFolders")) dependsOn(checkCompilerSo)
+}

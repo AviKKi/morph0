@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Runs the pinned NSH CLI (third_party/nsh/VERSION), downloading it into .cache/ once.
+#   scripts/nsh test        scripts/nsh build        scripts/nsh --version
+# Uses an `nsh` on PATH only if it is exactly the pinned build.
+set -euo pipefail
+source "$(dirname "$0")/lib.sh"
+
+if command -v nsh >/dev/null 2>&1 && nsh --version 2>/dev/null | grep -q "${NSH_TAG#v} ($NSH_COMMIT)"; then
+  exec nsh "$@"
+fi
+
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) asset=nsh-macos-arm64.tar.gz ;;
+  Darwin-x86_64) asset=nsh-macos-x86_64.tar.gz ;;
+  Linux-x86_64) asset=nsh-linux-x86_64.tar.gz ;;
+  Linux-aarch64) asset=nsh-linux-arm64.tar.gz ;;
+  *) die "no NSH CLI release for $(uname -s)-$(uname -m)" ;;
+esac
+
+dir="$CACHE/nsh-cli/$NSH_TAG"
+bin="$dir/nsh/bin/nsh"
+if [ ! -x "$bin" ]; then
+  echo "→ downloading NSH CLI $NSH_TAG ($asset) into $dir" >&2
+  download "https://github.com/longbridge/nsh/releases/download/$NSH_TAG/$asset" "$dir/$asset"
+  tar xzf "$dir/$asset" -C "$dir"
+  rm "$dir/$asset"
+  [ "$(uname -s)" = Darwin ] && xattr -dr com.apple.quarantine "$dir/nsh" 2>/dev/null || true
+fi
+"$bin" --version | grep -q "${NSH_TAG#v} ($NSH_COMMIT)" || die "cached NSH CLI is not $NSH_TAG ($NSH_COMMIT); delete $dir"
+exec "$bin" "$@"
