@@ -62,6 +62,11 @@ abstract class BuildHostBundle @Inject constructor(private val exec: ExecOperati
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val script: RegularFileProperty
 
+    /** The NSH pin and the CLI launcher: a new pin must rebuild the bundle. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val toolchain: ConfigurableFileCollection
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -79,6 +84,7 @@ val buildHostBundle = tasks.register<BuildHostBundle>("buildHostBundle") {
         exclude(".nsh/**", "node_modules/**", "**/*.test.ts", "**/*.test.tsx")
     })
     script.set(File(repoRoot, "scripts/build-host.sh"))
+    toolchain.from(File(repoRoot, "third_party/nsh/VERSION"), File(repoRoot, "scripts/nsh"), File(repoRoot, "scripts/lib.sh"))
 }
 
 /** The APK must carry the on-device compiler; scripts/build-compiler.sh makes it. */

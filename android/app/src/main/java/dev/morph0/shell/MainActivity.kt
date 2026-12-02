@@ -10,21 +10,19 @@ import java.io.File
 
 internal const val TAG = "morph0"
 
-/**
- * Capabilities of the Host's own view: only the Host namespace of host.call. Never granted to a
- * Mini App view (#8). Matches host/nsh.json.
- */
-private const val HOST_GRANTS = """{"host":["host.*"]}"""
-
 /** The android-shell: one full-screen NshView running the prebuilt Host bundle (assets/host/). */
 class MainActivity : Activity() {
     private lateinit var view: NshView
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        val bundleDir = copyHostBundle()
         view = NshView(this)
         view.setErrorListener { Log.e(TAG, "Host NSH error: $it") }
-        check(view.setGrantedCapabilities(HOST_GRANTS)) { "Host grants rejected" }
+        // The Host view's NSH grants are exactly what host/nsh.json declares (built into
+        // capabilities.json): the Host namespace of host.call. Never given to a Mini App view (#8).
+        val grants = File(bundleDir, "capabilities.json").readText()
+        check(view.setGrantedCapabilities(grants)) { "Host grants rejected" }
 
         val router = HostCallRouter()
         registerShellCalls(router, BuildConfig.VERSION_NAME)
@@ -38,7 +36,7 @@ class MainActivity : Activity() {
                 WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
             )
         }
-        check(view.loadBundleFile(File(copyHostBundle(), "bundle.js"))) { "Host bundle failed to load" }
+        check(view.loadBundleFile(File(bundleDir, "bundle.js"))) { "Host bundle failed to load" }
     }
 
     /** NshView loads from files, with app.json and capabilities.json beside the bundle. */

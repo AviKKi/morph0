@@ -34,12 +34,15 @@ echo "→ installing on $ANDROID_SERIAL"
 "$ADB" logcat -c
 "$ADB" shell am start -W -n "$PKG/dev.morph0.shell.MainActivity" >/dev/null
 
+# Captured before grepping: with pipefail, `adb … | grep -q` can fail on SIGPIPE and flip a check.
+log() { "$ADB" logcat -d -s "morph0:$1"; }
+
 # 1. The Host's JS called Kotlin.
 for _ in $(seq 1 30); do
-  "$ADB" logcat -d -s morph0:I | grep -q "host.call host.ping" && break
+  out="$(log I)"; grep -q "host.call host.ping" <<<"$out" && break
   sleep 1
 done
-"$ADB" logcat -d -s morph0:I | grep -q "host.call host.ping" || fail "Host never called host.ping"
+grep -q "host.call host.ping" <<<"$out" || fail "Host never called host.ping"
 echo "✓ host.call host.ping reached Kotlin"
 
 # 2. The Host rendered Kotlin's reply.
@@ -53,7 +56,8 @@ grep -q "Morph0" <<<"$dump" || fail "Host screen does not show 'Morph0'"
 grep -q "Shell: android-shell" <<<"$dump" || fail "Host screen does not show the shell's ping reply"
 echo "✓ Host rendered 'Morph0' and the shell's reply"
 
-# 3. Nothing went to Android backup, and the NSH runtime reported no errors.
-"$ADB" shell dumpsys package "$PKG" | grep -q "ALLOW_BACKUP" && fail "allowBackup is on"
-"$ADB" logcat -d -s morph0:E | grep -q "NSH error" && fail "NSH reported an error"
+# 3. No Android backup, and the NSH runtime reported no errors.
+pkg="$("$ADB" shell dumpsys package "$PKG")"
+grep -q "ALLOW_BACKUP" <<<"$pkg" && fail "allowBackup is on"
+grep -q "NSH error" <<<"$(log E)" && fail "NSH reported an error"
 echo "✓ e2e passed on $ANDROID_SERIAL"

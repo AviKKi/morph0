@@ -43,7 +43,7 @@ Gradle prebuilds `host/` with the pinned NSH CLI into the APK's assets on every 
 pnpm typecheck                              # nsh check (TypeScript) on every TS package
 pnpm test                                   # headless `nsh test` on every TS package
 scripts/build-compiler.sh --test            # the compiler crate's tests on this machine
-(cd android && ./gradlew testDebugUnitTest) # Kotlin JVM tests, no emulator
+(cd android && ./gradlew testDebugUnitTest) # Kotlin JVM tests, no emulator (needs scripts/fetch-nsh-aar.sh once)
 ANDROID_SERIAL=emulator-5554 scripts/e2e.sh # build, install and check on an emulator
 ```
 

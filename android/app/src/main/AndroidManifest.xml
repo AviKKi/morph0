@@ -2,11 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Conversations, tokens and Mini App data stay on this device: no Android backup. -->
+    <!-- Conversations, tokens and Mini App data stay on this device: no cloud backup and no
+         device-to-device transfer (dataExtractionRules covers Android 12+, the rest the older ones). -->
     <application
         android:label="Morph0"
         android:allowBackup="false"
         android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
             android:name=".MainActivity"

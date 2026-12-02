@@ -25,8 +25,6 @@ fun interface HostCallTarget {
 class HostCallRouter {
     private val handlers = linkedMapOf<String, HostCallHandler>()
 
-    val names: Set<String> get() = handlers.keys
-
     fun register(name: String, handler: HostCallHandler) {
         check(name !in handlers) { "host.call $name is already registered" }
         handlers[name] = handler

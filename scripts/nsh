@@ -5,7 +5,8 @@
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
-if command -v nsh >/dev/null 2>&1 && nsh --version 2>/dev/null | grep -q "${NSH_TAG#v} ($NSH_COMMIT)"; then
+want="${NSH_TAG#v} ($NSH_COMMIT)"
+if command -v nsh >/dev/null 2>&1 && [[ "$(nsh --version 2>/dev/null)" == *"$want"* ]]; then
   exec nsh "$@"
 fi
 
@@ -26,5 +27,5 @@ if [ ! -x "$bin" ]; then
   rm "$dir/$asset"
   [ "$(uname -s)" = Darwin ] && xattr -dr com.apple.quarantine "$dir/nsh" 2>/dev/null || true
 fi
-"$bin" --version | grep -q "${NSH_TAG#v} ($NSH_COMMIT)" || die "cached NSH CLI is not $NSH_TAG ($NSH_COMMIT); delete $dir"
+[[ "$("$bin" --version)" == *"$want"* ]] || die "cached NSH CLI is not $NSH_TAG ($NSH_COMMIT); delete $dir"
 exec "$bin" "$@"

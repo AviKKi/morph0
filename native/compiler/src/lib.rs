@@ -11,15 +11,18 @@ use jni::sys::jstring;
 
 /// NSH's UI tag registry. Must be the runtime's own (same tag), or compiled
 /// Mini Apps name components the runtime doesn't have.
-fn sets() -> [nsh_core::element::description::SetDescription; 1] {
+fn ui_sets() -> [nsh_core::element::description::SetDescription; 1] {
     [nsh_base::registry().into()]
 }
 
 /// Compiles one TS/TSX module named `name` (a path relative to its app, which
 /// also picks TS vs TSX). Returns the JS and its source map (JSON) back to
-/// `name`, or the compiler's message.
+/// `name`, or the compiler's message. A panic inside the compiler is caught
+/// and reported as an error: the source is Agent-written and the compiler runs
+/// in the Host's process.
 pub fn compile(name: &str, source: &str) -> Result<(String, String), String> {
-    nsh_bundler::compile_module_with_map(name, source, &sets())
+    std::panic::catch_unwind(|| nsh_bundler::compile_module_with_map(name, source, &ui_sets()))
+        .unwrap_or_else(|_| Err(format!("internal compiler error while compiling {name}")))
 }
 
 /// `NativeCompiler.compile(name, source)`: "ok\n<js>\0<source map>" or "err\n<message>".
@@ -30,11 +33,13 @@ pub extern "system" fn Java_dev_morph0_runtime_NativeCompiler_compile<'a>(
     name: JString<'a>,
     source: JString<'a>,
 ) -> jstring {
-    let name: String = env.get_string(&name).map(Into::into).unwrap_or_default();
-    let source: String = env.get_string(&source).map(Into::into).unwrap_or_default();
-    let out = match compile(&name, &source) {
-        Ok((js, map)) => format!("ok\n{js}\u{0}{map}"),
-        Err(e) => format!("err\n{e}"),
+    let args = env.get_string(&name).map(String::from).and_then(|n| Ok((n, env.get_string(&source).map(String::from)?)));
+    let out = match args {
+        Err(e) => format!("err\nunreadable arguments: {e}"),
+        Ok((name, source)) => match compile(&name, &source) {
+            Ok((js, map)) => format!("ok\n{js}\u{0}{map}"),
+            Err(e) => format!("err\n{e}"),
+        },
     };
     env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
