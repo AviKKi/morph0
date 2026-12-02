@@ -21,6 +21,8 @@ mount(() => (
     shell={{
       ping: () => call("host.ping").then((reply) => (reply as { shell: string }).shell),
       openCustomTab: (url) => call("shell.openCustomTab", { url }).then(() => {}),
+      // "Morph0 is working…" while a turn is in flight (#26).
+      turnService: (running) => call("shell.turnService", { running }).then(() => {}),
     }}
     agent={{ runner, userMessage }}
   />

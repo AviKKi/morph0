@@ -46,6 +46,7 @@ pnpm test                                   # headless `nsh test` on every TS pa
 scripts/build-compiler.sh --test            # the compiler crate's tests on this machine
 (cd android && ./gradlew testDebugUnitTest :contracts:test) # Kotlin JVM tests, no emulator (needs scripts/fetch-nsh-aar.sh once)
 ANDROID_SERIAL=emulator-5554 scripts/e2e.sh # build, install and check on an emulator
+ANDROID_SERIAL=emulator-5554 scripts/e2e-turns.sh # a turn finishes in the background; a killed one offers "Continue?" (scripted Codex, no login)
 ANDROID_SERIAL=emulator-5554 packages/turn-runner/live/run.sh # live Codex turns on the device (uses the Pi CLI's ChatGPT login, never refreshes it)
 ```
 

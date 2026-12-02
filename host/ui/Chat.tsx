@@ -215,6 +215,15 @@ function Ending(props: { ending: ReplyEnding; last: boolean; chat: Chat; onSignI
         switch (e.kind) {
           case "stopped":
             return <Text class="text-sm text-muted-foreground">Stopped</Text>;
+          case "interrupted":
+            return (
+              <View class="gap-2 rounded-2xl bg-muted px-4 py-3">
+                <Text class="text-sm text-foreground">Morph0 was closed before this reply finished.</Text>
+                <If when={props.last}>
+                  <QuietButton label="Continue?" onPress={() => props.chat.retry()} />
+                </If>
+              </View>
+            );
           case "sign_in_again":
             return (
               <View class="gap-3 rounded-2xl border border-destructive px-4 py-3">

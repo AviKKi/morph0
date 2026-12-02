@@ -2,12 +2,15 @@
 // runner's events go into each reply row's own signals, so the list keeps its rows and a streaming reply
 // updates its text in place. Every user message and every turn's messages go to the ConversationStore as
 // they happen, so a Conversation reopened after a restart (`openChat`) shows them and sends them back.
+// A turn in flight is marked in the store and keeps the shell's foreground service on (#26); one whose
+// process died is offered again as "Continue?" when its Conversation is reopened.
 import { DEFAULT_EFFORT, UNTITLED } from "@morph0/contracts";
 import type {
   ConversationEntry, ConversationMeta, ConversationStore, Json, ModelChoice, TurnError, TurnEvent, TurnOutcome, TurnRunner, UserInput,
 } from "@morph0/contracts";
 import { signal } from "nsh";
 import type { Signal } from "nsh";
+import type { Working } from "./working";
 
 /** The default until the model sheet and per-Conversation choice arrive: the newest Codex model, effort medium. */
 export const DEFAULT_CHOICE: ModelChoice = { model: "gpt-6.2-sol", effort: DEFAULT_EFFORT };
@@ -30,6 +33,8 @@ export type ReplyPhase = "waiting" | "reasoning" | "streaming" | "done";
 /** How a reply ended, when not simply complete. */
 export type ReplyEnding =
   | { kind: "stopped" }
+  /** The process died mid-turn (#26): "Continue?" runs it again from the saved Conversation. */
+  | { kind: "interrupted" }
   | { kind: "sign_in_again" }
   | { kind: "usage_limit"; resetsAt: number | null }
   | { kind: "failed"; message: string; retryable: boolean };
@@ -61,7 +66,7 @@ export type Chat = {
   send(text: string): void;
   /** Stop: ends the turn in flight at once. */
   stop(): void;
-  /** Runs the last failed turn again (stalled, network, server errors). */
+  /** Runs the last failed turn again (stalled, network, server errors), or the interrupted one ("Continue?"). */
   retry(): void;
   /** Resolves once everything sent so far is written to the ConversationStore. */
   saved(): Promise<void>;
@@ -72,8 +77,8 @@ export type Chat = {
 /** The Agent's side of a chat: the turn runner, and what a user's message is in a Conversation's history. */
 export type AgentDeps = { runner: TurnRunner; userMessage: (input: UserInput, at?: number) => Json };
 
-/** What a chat needs: the Agent, and where its Conversation is kept. */
-export type ChatDeps = AgentDeps & { conversations: ConversationStore };
+/** What a chat needs: the Agent, where its Conversation is kept, and the turn service to hold while a turn runs. */
+export type ChatDeps = AgentDeps & { conversations: ConversationStore; working?: Working };
 
 /** Row ids are unique across chats, so a list that shows another chat never mistakes one row for another. */
 let nextRow = 0;
@@ -88,7 +93,8 @@ export async function openChat(deps: ChatDeps, id: string): Promise<Chat> {
 /** A new Conversation (created in the store with its first message), or `restored` one. */
 export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; entries: readonly ConversationEntry[] }): Chat {
   const { conversations } = deps;
-  const rows = signal<readonly ChatRow[]>(restored ? rowsOf(restored.entries) : []);
+  const interrupted = restored ? wasInterrupted(restored.meta, restored.entries) : null;
+  const rows = signal<readonly ChatRow[]>(restored ? [...rowsOf(restored.entries), ...(interrupted ? [interruptedReply()] : [])] : []);
   const busy = signal(false);
   const id = signal<string | null>(restored?.meta.id ?? null);
   const title = signal(restored?.meta.title ?? UNTITLED);
@@ -97,7 +103,7 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
   const entries: ConversationEntry[] = restored ? [...restored.entries] : [];
   let inFlight: AbortController | null = null;
   /** The last turn's input while that turn failed, and whether Retry may run it again. */
-  let unanswered: { input: UserInput; retryable: boolean } | null = null;
+  let unanswered: { input: UserInput; retryable: boolean } | null = interrupted && { input: interrupted, retryable: true };
 
   /** Writes run in order, after the Conversation exists; a failed write never stops the chat. */
   let writes: Promise<void> = Promise.resolve();
@@ -130,6 +136,19 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     });
   }
 
+  /** Marks the Conversation's turn in flight, after the writes before it, so a restart can tell it was cut off. */
+  function mark(inFlight: boolean) {
+    writes = writes.then(async () => {
+      const at = await ensureCreated();
+      if (at === null) return;
+      try {
+        await conversations.setTurnInFlight(at, inFlight);
+      } catch (error) {
+        console.warn(`Couldn't save Conversation ${at}'s turn state: ${messageOf(error)}`);
+      }
+    });
+  }
+
   function newReply(): ReplyRow {
     return { kind: "reply", id: rowId("r"), phase: signal<ReplyPhase>("waiting"), thinking: signal(""), text: signal(""), ending: signal<ReplyEnding | null>(null) };
   }
@@ -140,6 +159,8 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     const reply = newReply();
     rows.update((r) => [...r, reply]);
     busy.set(true);
+    const working = deps.working?.begin();
+    mark(true);
     const controller = (inFlight = new AbortController());
     const onEvent = (event: TurnEvent) => {
       switch (event.type) {
@@ -168,10 +189,12 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     // A failed turn's messages are dropped (Retry asks again); its user message stays in the Conversation.
     if (outcome.status !== "failed") save(outcome.messages.map((message): ConversationEntry => ({ type: "message", message, at: Date.now() })));
     else unanswered = { input, retryable: outcome.error !== null && retryableError(outcome.error) };
+    mark(false);
     reply.ending.set(endingOf(outcome));
     reply.phase.set("done");
     if (inFlight === controller) inFlight = null;
     busy.set(false);
+    working?.();
   }
 
   return {
@@ -207,6 +230,19 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
 /** A log entry as the model is sent it: the user's message as the runner makes it, turn messages verbatim. */
 function historyOf(entry: ConversationEntry, agent: AgentDeps): Json {
   return entry.type === "user" ? agent.userMessage(entry.input, entry.at) : entry.message;
+}
+
+/**
+ * The input of the turn the process died in, if it did: the store still says a turn is in flight, and the
+ * log ends with the user's message (the turn's messages are saved only once it ends).
+ */
+function wasInterrupted(meta: ConversationMeta, entries: readonly ConversationEntry[]): UserInput | null {
+  const last = entries[entries.length - 1];
+  return meta.turnInFlight && last?.type === "user" ? last.input : null;
+}
+
+function interruptedReply(): ReplyRow {
+  return { kind: "reply", id: rowId("r"), phase: signal<ReplyPhase>("done"), thinking: signal(""), text: signal(""), ending: signal<ReplyEnding | null>({ kind: "interrupted" }) };
 }
 
 /** A saved Conversation's rows: each user message, and one finished reply for the messages its turn added. */

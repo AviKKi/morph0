@@ -30,6 +30,8 @@ internal const val TAG = "morph0"
 class MainActivity : Activity() {
     private lateinit var view: NshView
     private lateinit var miniApps: MiniAppViews
+    /** The "Morph0 is working…" service while a turn is in flight (#26). */
+    private lateinit var turns: TurnForeground
     /** files.* in order, off the UI thread. */
     private val io: ExecutorService = Executors.newSingleThreadExecutor()
     /** compiler.*, off the UI thread. */
@@ -60,6 +62,8 @@ class MainActivity : Activity() {
         registerTokenStoreCalls(router, keystoreTokenStore(applicationContext))
         registerFileCalls(router, store, io)
         registerRuntimeCalls(router, compiler, miniApps, compile)
+        turns = TurnForeground(AndroidTurnService(this))
+        registerTurnServiceCalls(router, turns)
         router.installOn(NshViewTarget(view))
 
         setContentView(root)
@@ -102,6 +106,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        // The Host's view, and any turn its JS was running, go now: so does the service.
+        turns.release()
         miniApps.destroy()
         // Queued calls would answer a destroyed view: drop them.
         io.shutdownNow()

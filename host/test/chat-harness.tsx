@@ -33,5 +33,5 @@ host.on("test.stats", () => {
 (async () => {
   if (params.signedIn !== false) await auth.signIn(() => auth.approve());
   if (params.failNextRefresh) auth.failNextRefresh(params.failNextRefresh);
-  mount(() => <HostUI auth={auth} services={services} shell={{ ping: async () => "harness", openCustomTab: async () => {} }} agent={{ runner, userMessage }} />);
+  mount(() => <HostUI auth={auth} services={services} shell={{ ping: async () => "harness", openCustomTab: async () => {}, turnService: (running) => host.call("shell.turnService", { running }).then(() => {}) }} agent={{ runner, userMessage }} />);
 })();
