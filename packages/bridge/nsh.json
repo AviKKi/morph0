@@ -1,0 +1,8 @@
+{
+  "name": "Morph0 bridge",
+  "id": "dev.morph0.bridge",
+  "version": "0.0.0",
+  "build": 1,
+  "entry": "index.ts",
+  "capabilities": {}
+}

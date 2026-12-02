@@ -1,7 +1,9 @@
 // The demo Mini App (#27): ten files, checked in, that the launcher's "Install demo Mini App" action
 // writes as a new Mini App and keeps as its Stable. It exercises the linker on device: a default export,
 // named exports, a barrel (`export *`, `export { } from`), shared modules, and NSH imports in several
-// files. Its text is what the emulator e2e looks for.
+// files. Its counter is kept in `localStorage` (#28), so it survives restarts, and two installs of the
+// demo (`demo`, `demo-2`) show that each Mini App has its own data. Its text is what the emulator e2e
+// looks for.
 import type { NewApp } from "@morph0/contracts";
 
 export const DEMO_APP: NewApp = {
@@ -49,11 +51,17 @@ export default function Header(props: { title: string; subtitle: string }) {
   "components/Counter.tsx": `import { signal, Text, View } from "nsh";
 import { plural, theme } from "../lib";
 
+// The count is kept in localStorage: it is still there after a restart.
 export function Counter(props: { start: number }) {
-  const count = signal(props.start);
+  const saved = Number(localStorage.getItem("taps") ?? props.start);
+  const count = signal(Number.isFinite(saved) ? saved : props.start);
+  const tap = () => {
+    count.set(count() + 1);
+    localStorage.setItem("taps", String(count()));
+  };
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 16, borderRadius: 16, backgroundColor: theme.card }}>
-      <View onPress={() => count.set(count() + 1)} style={{ paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, backgroundColor: theme.accent }}>
+      <View onPress={tap} style={{ paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, backgroundColor: theme.accent }}>
         <Text style={{ color: "#ffffff", fontWeight: "600" }}>Tap me</Text>
       </View>
       <Text style={{ fontSize: 17, color: theme.text }}>{"Tapped " + plural(count(), "time")}</Text>
