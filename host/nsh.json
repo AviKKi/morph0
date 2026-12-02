@@ -1,0 +1,7 @@
+{
+  "name": "Morph0",
+  "id": "dev.morph0.host",
+  "version": "0.0.1",
+  "build": 1,
+  "capabilities": { "host": ["host.*"] }
+}

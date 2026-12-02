@@ -1,0 +1,16 @@
+# Pinned build versions for every Android module. NSH itself is pinned in third_party/nsh/VERSION.
+[versions]
+agp = "8.13.1"
+kotlin = "2.2.0"
+junit = "4.13.2"
+compileSdk = "36"
+targetSdk = "36"
+minSdk = "26"
+
+[libraries]
+junit = { module = "junit:junit", version.ref = "junit" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
