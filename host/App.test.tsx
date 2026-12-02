@@ -124,6 +124,19 @@ test("a Mini App that doesn't build says where, and opens nothing", async () => 
   expect(k.opened).toEqual([]);
 });
 
+test("a delete that fails says so and keeps the card", async () => {
+  const backing = FakeHostFiles.backing();
+  const store = createAppStore(new FakeHostFiles(backing));
+  await store.create(budget);
+  const k = kotlin(backing, { "files.remove": () => { throw new Error("disk full"); } });
+  const app = await open("./App.tsx", { host: { handlers: k.handlers } });
+  await app.waitFor("id:app-budget");
+  app.onDialog(() => "Delete");
+  await app.longPress("id:app-budget");
+  await app.waitUntil(() => app.texts().some((t) => t.startsWith("Couldn't delete Budget")));
+  expect(app.shows("id:app-budget")).toBe(true);
+});
+
 test("deleting asks first: Cancel keeps the Mini App, Delete removes its code, Draft and data", async () => {
   const backing = FakeHostFiles.backing();
   const files = new FakeHostFiles(backing);

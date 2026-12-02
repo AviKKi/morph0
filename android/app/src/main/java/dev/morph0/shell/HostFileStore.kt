@@ -59,6 +59,8 @@ class HostFileStore(val root: File) {
         val source = resolve(from)
         val target = resolve(to)
         if (!source.exists()) throw NotFound(from)
+        if (same(source, target)) return
+        requireNotInside(source, target)
         target.deleteRecursively()
         target.parentFile!!.mkdirs()
         if (!source.copyRecursively(target, overwrite = true)) throw IOException("could not copy $from")
@@ -69,7 +71,8 @@ class HostFileStore(val root: File) {
         val source = resolve(from)
         val target = resolve(to)
         if (!source.exists()) throw NotFound(from)
-        if (source.canonicalPath == target.canonicalPath) return
+        if (same(source, target)) return
+        requireNotInside(source, target)
         target.deleteRecursively()
         target.parentFile!!.mkdirs()
         if (!source.renameTo(target)) {
@@ -78,6 +81,13 @@ class HostFileStore(val root: File) {
     }
 
     private fun isTemp(name: String) = name.startsWith(".") && name.endsWith(".tmp")
+
+    private fun same(a: File, b: File) = a.canonicalPath == b.canonicalPath
+
+    /** A tree copied or moved into itself would destroy (or endlessly copy) itself. */
+    private fun requireNotInside(source: File, target: File) {
+        require(!target.canonicalPath.startsWith(source.canonicalPath + File.separator)) { "target is inside the source" }
+    }
 
     companion object {
         /** `HOST_PATH` of packages/contracts: relative, no `.`/`..`/empty segments. */

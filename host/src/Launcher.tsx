@@ -47,9 +47,13 @@ export function Launcher(props: { services: Services }) {
       ],
     });
     if (action !== "delete") return;
-    await runtime.close(app.id).catch(() => {});
-    await apps.deleteApp(app.id);
-    status.set(`Deleted ${app.name}`);
+    try {
+      await runtime.close(app.id).catch(() => {});
+      await apps.deleteApp(app.id);
+      status.set(`Deleted ${app.name}`);
+    } catch (e) {
+      status.set(`Couldn't delete ${app.name}: ${messageOf(e)}`);
+    }
     await refresh();
   };
 
@@ -76,13 +80,13 @@ export function Launcher(props: { services: Services }) {
         ))}
       </View>
       <If when={list().length === 0}>
-        <Text style={{ fontSize: 15, color: "#6b7280" }}>No Mini Apps yet.</Text>
+        <Text class="text-base text-muted-foreground">No Mini Apps yet.</Text>
       </If>
       <View testID="install-demo" onPress={installDemo} style={{ alignSelf: "flex-start", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, backgroundColor: "#ede9fe" }} activeStyle={{ opacity: 0.6 }}>
         <Text style={{ fontSize: 15, color: "#4c1d95", fontWeight: "600" }}>Install demo Mini App</Text>
       </View>
       <If when={status() !== ""}>
-        <Text testID="launcher-status" style={{ fontSize: 14, color: "#6b7280" }}>{status()}</Text>
+        <Text testID="launcher-status" class="text-sm text-muted-foreground">{status()}</Text>
       </If>
     </View>
   );
@@ -102,7 +106,7 @@ function AppCard(props: { app: AppSummary; onOpen: () => void; onDelete: () => v
       <View style={{ width: 64, height: 64, borderRadius: 18, backgroundColor: app.icon.color, alignItems: "center", justifyContent: "center" }}>
         <Text style={{ fontSize: 32 }}>{app.icon.emoji}</Text>
       </View>
-      <Text class="truncate" style={{ fontSize: 14, color: "#111827" }}>
+      <Text class="truncate text-sm text-foreground">
         {app.name}
       </Text>
       <If when={!app.hasStable}>

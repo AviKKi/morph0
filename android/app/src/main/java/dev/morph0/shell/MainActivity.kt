@@ -94,8 +94,9 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         miniApps.destroy()
-        io.shutdown()
-        compile.shutdown()
+        // Queued calls would answer a destroyed view: drop them.
+        io.shutdownNow()
+        compile.shutdownNow()
         view.destroy()
         super.onDestroy()
     }

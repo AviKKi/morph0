@@ -114,6 +114,17 @@ class FileCallsTest {
     }
 
     @Test
+    fun `a tree copied or moved onto itself is untouched, and into itself is refused`() {
+        write("apps/a/stable/App.tsx", "app")
+        assertNull(call("files.copy", mapOf("from" to "apps/a/stable", "to" to "apps/a/stable")).rejected)
+        assertNull(call("files.move", mapOf("from" to "apps/a/stable", "to" to "apps/a/stable")).rejected)
+        assertEquals("files.copy failed", call("files.copy", mapOf("from" to "apps/a", "to" to "apps/a/stable/nested")).rejected)
+        assertEquals("files.move failed", call("files.move", mapOf("from" to "apps/a", "to" to "apps/a/stable/nested")).rejected)
+        assertEquals("app", read("apps/a/stable/App.tsx"))
+        assertEquals(listOf("App.tsx"), list("apps/a/stable"))
+    }
+
+    @Test
     fun `an atomic write leaves no temp file behind`() {
         write("apps/a/app.json", "1")
         write("apps/a/app.json", "2")

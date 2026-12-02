@@ -25,7 +25,8 @@ class CompilerCalls(private val compiler: Compiler, private val timing: (String,
         val request = data as? Map<*, *> ?: throw IllegalArgumentException("compiler.link takes an object")
         val modules = (request["modules"] as? List<*> ?: throw IllegalArgumentException("missing modules")).map {
             val m = it as? Map<*, *> ?: throw IllegalArgumentException("a module is an object")
-            Triple(m["path"] as String, m["code"] as String, m["map"] as String)
+            fun field(key: String) = m[key] as? String ?: throw IllegalArgumentException("a module's $key is missing")
+            Triple(field("path"), field("code"), field("map"))
         }
         val start = System.nanoTime()
         val reply = compiler.link(

@@ -128,11 +128,13 @@ class MiniAppViews(
 
     private fun appOf(data: Any?): String {
         val app = (data as? Map<*, *>)?.get("app") as? String ?: throw IllegalArgumentException("missing app")
-        require(APP_ID.matches(app) && app.length <= 40) { "bad app id" }
+        require(APP_ID.matches(app) && app.length <= MAX_APP_ID_LENGTH) { "bad app id" }
         return app
     }
 
     private companion object {
+        /** `APP_ID` and `MAX_APP_ID_LENGTH` of packages/contracts (src/apps.ts). */
         val APP_ID = Regex("^[a-z0-9]+(?:-[a-z0-9]+)*$")
+        const val MAX_APP_ID_LENGTH = 40
     }
 }
