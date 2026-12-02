@@ -102,7 +102,7 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
   /** The Conversation's log as it is in the store: what the next turn sends back, verbatim. */
   const entries: ConversationEntry[] = restored ? [...restored.entries] : [];
   let inFlight: AbortController | null = null;
-  /** The last turn's input while that turn failed, and whether Retry may run it again. */
+  /** The last turn's input while that turn failed or was interrupted, and whether Retry (or "Continue?") may run it again. */
   let unanswered: { input: UserInput; retryable: boolean } | null = interrupted && { input: interrupted, retryable: true };
 
   /** Writes run in order, after the Conversation exists; a failed write never stops the chat. */
@@ -122,35 +122,29 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     );
     return created;
   }
-  function save(added: ConversationEntry[]) {
-    entries.push(...added);
+  /** Queues a write to the Conversation, once it exists; `what` names it in the warning when it fails. */
+  function write(what: string, op: (at: string) => Promise<void>) {
     writes = writes.then(async () => {
       const at = await ensureCreated();
       if (at === null) return;
       try {
-        await conversations.append(at, added);
-        if (title() === UNTITLED) title.set((await conversations.get(at)).title);
+        await op(at);
       } catch (error) {
-        console.warn(`Couldn't save to Conversation ${at}: ${messageOf(error)}`);
+        console.warn(`Couldn't save ${what} of Conversation ${at}: ${messageOf(error)}`);
       }
+    });
+  }
+  function save(added: ConversationEntry[]) {
+    entries.push(...added);
+    write("messages", async (at) => {
+      await conversations.append(at, added);
+      if (title() === UNTITLED) title.set((await conversations.get(at)).title);
     });
   }
 
   /** Marks the Conversation's turn in flight, after the writes before it, so a restart can tell it was cut off. */
   function mark(inFlight: boolean) {
-    writes = writes.then(async () => {
-      const at = await ensureCreated();
-      if (at === null) return;
-      try {
-        await conversations.setTurnInFlight(at, inFlight);
-      } catch (error) {
-        console.warn(`Couldn't save Conversation ${at}'s turn state: ${messageOf(error)}`);
-      }
-    });
-  }
-
-  function newReply(): ReplyRow {
-    return { kind: "reply", id: rowId("r"), phase: signal<ReplyPhase>("waiting"), thinking: signal(""), text: signal(""), ending: signal<ReplyEnding | null>(null) };
+    write("the turn state", (at) => conversations.setTurnInFlight(at, inFlight));
   }
 
   /** Runs a turn for the user's message at `entries[at]`, sending back everything before it. */
@@ -232,6 +226,10 @@ function historyOf(entry: ConversationEntry, agent: AgentDeps): Json {
   return entry.type === "user" ? agent.userMessage(entry.input, entry.at) : entry.message;
 }
 
+function newReply(): ReplyRow {
+  return { kind: "reply", id: rowId("r"), phase: signal<ReplyPhase>("waiting"), thinking: signal(""), text: signal(""), ending: signal<ReplyEnding | null>(null) };
+}
+
 /**
  * The input of the turn the process died in, if it did: the store still says a turn is in flight, and the
  * log ends with the user's message (the turn's messages are saved only once it ends).
@@ -241,8 +239,12 @@ function wasInterrupted(meta: ConversationMeta, entries: readonly ConversationEn
   return meta.turnInFlight && last?.type === "user" ? last.input : null;
 }
 
+/** The reply a turn cut off by the process dying never got: "Continue?". */
 function interruptedReply(): ReplyRow {
-  return { kind: "reply", id: rowId("r"), phase: signal<ReplyPhase>("done"), thinking: signal(""), text: signal(""), ending: signal<ReplyEnding | null>({ kind: "interrupted" }) };
+  const reply = newReply();
+  reply.phase.set("done");
+  reply.ending.set({ kind: "interrupted" });
+  return reply;
 }
 
 /** A saved Conversation's rows: each user message, and one finished reply for the messages its turn added. */

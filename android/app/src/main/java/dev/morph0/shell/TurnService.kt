@@ -7,6 +7,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -47,15 +48,48 @@ class TurnService : Service() {
             .build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(NOTIFICATION, notification)
+        synchronized(lock) {
+            foreground = true
+            if (stopWanted) {
+                stopWanted = false
+                stopSelf()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        synchronized(lock) { foreground = false }
+        super.onDestroy()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private companion object {
-        const val CHANNEL = "turns"
-        const val NOTIFICATION = 26
+    companion object {
+        private const val CHANNEL = "turns"
+        private const val NOTIFICATION = 26
+        private val lock = Any()
+        /** onCreate has called startForeground, and the service hasn't been destroyed since. */
+        private var foreground = false
+        /** A stop asked for before onCreate: done there, right after startForeground. */
+        private var stopWanted = false
+
+        fun start(context: Context) {
+            synchronized(lock) { stopWanted = false }
+            context.startForegroundService(Intent(context, TurnService::class.java))
+        }
+
+        /**
+         * Stopping a service started with startForegroundService before it called startForeground crashes
+         * the app on Android 9–11 ("did not then call startForeground"): a turn that ends that fast waits.
+         */
+        fun stop(context: Context) {
+            synchronized(lock) {
+                if (foreground) context.stopService(Intent(context, TurnService::class.java))
+                else stopWanted = true
+            }
+        }
     }
 }
 
@@ -69,12 +103,15 @@ internal class AndroidTurnService(private val activity: Activity) : TurnServiceH
         ) {
             askedForNotifications = true
             // Without it the service still runs; only its notification is hidden.
-            activity.runOnUiThread { activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 26) }
+            activity.runOnUiThread { activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATIONS_REQUEST) }
         }
-        activity.startForegroundService(Intent(activity, TurnService::class.java))
+        TurnService.start(activity)
     }
 
-    override fun stop() {
-        activity.stopService(Intent(activity, TurnService::class.java))
+    override fun stop() = TurnService.stop(activity)
+
+    private companion object {
+        /** The request code of the notifications permission request; its answer needs no handling. */
+        const val NOTIFICATIONS_REQUEST = 26
     }
 }
