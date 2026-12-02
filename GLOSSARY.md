@@ -36,3 +36,7 @@ The version of a **Mini App** the user runs.
 **Draft**:
 A **Mini App**'s in-progress edit, which the **Agent** iterates on until it either replaces **Stable** or is thrown away.
 _Avoid_: revision, version history
+
+**Draft data**:
+A copy of a **Mini App**'s data, taken when its **Draft** starts, that the Draft reads and writes instead of the real data. Thrown away when the Draft is kept or discarded.
+_Avoid_: sandbox, test data
