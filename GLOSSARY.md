@@ -27,7 +27,7 @@ _Avoid_: GPUI (a different framework, not used here)
 The API through which **Mini App** code reaches native device features, the same regardless of **Renderer**.
 
 **Capability**:
-A named device feature a **Mini App** declares and the **Bridge** gates (`storage`, `network`, `sms.read`, `sensors`). The user grants or revokes each one per **Mini App**, at any time.
+A named device feature a **Mini App** declares and the **Bridge** gates (`storage`, `network`, `sms.read`, `sensors`, `location`). The user grants or revokes each one per **Mini App**, at any time.
 _Avoid_: permission (reserved for Android's own permissions)
 
 **Stable**:
