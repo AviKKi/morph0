@@ -63,11 +63,15 @@ const MESSAGES: { [R in LintRule]: (name: string) => string } = {
   "desktop-window": () => "`Window` from `nsh/desktop` is the desktop: a Mini App calls `mount(App)`.",
 };
 
+/** Not right after `const`/`let`/`var` (a variable of that name, not a JSX attribute). */
+const NOT_DECLARED = "(?<!\\b(?:const|let|var)\\s+)";
+
 const DOM_TAGS = "div|span|p|button|input|img|ul|ol|li|a|h[1-6]|section|form|label|br|table|textarea|select";
 
 /** The lint of every `.ts`/`.tsx` file, path by path. */
 export function lintFiles(files: SourceFiles): LintWarning[] {
   return Object.keys(files)
+    .filter((path) => /\.tsx?$/.test(path))
     .sort()
     .flatMap((path) => lintSource(path, files[path]));
 }
@@ -82,12 +86,13 @@ export function lintSource(path: string, source: string): LintWarning[] {
   };
   const add = (at: number, rule: LintRule, name = "") => found.push({ at, rule, name });
 
-  each(/\bclassName\s*=/, code, (m) => add(m.index, "className"));
-  each(/\bonClick\s*=/, code, (m) => add(m.index, "onClick"));
+  // As JSX attributes only: `const className = …` is a variable.
+  each(new RegExp(`${NOT_DECLARED}\\bclassName\\s*=(?![=>])`), code, (m) => add(m.index, "className"));
+  each(new RegExp(`${NOT_DECLARED}\\bonClick\\s*=(?![=>])`), code, (m) => add(m.index, "onClick"));
   each(/\.target\.value\b/, code, (m) => add(m.index + 1, "target-value"));
   each(/(?<![.\w$])(window|document)\s*\./, code, (m) => add(m.index, "dom-global", m[1]));
   each(/\bclass\s*=\s*\{\s*(?:\([^()]*\)|[A-Za-z_$][\w$]*)\s*=>/, code, (m) => add(m.index, "class-function"));
-  each(/\bnumberOfLines\s*=(?!=)/, code, (m) => add(m.index, "number-of-lines"));
+  each(new RegExp(`${NOT_DECLARED}\\bnumberOfLines\\s*=(?![=>])`), code, (m) => add(m.index, "number-of-lines"));
   each(new RegExp(`(?<![\\w$).\\]/])<(${DOM_TAGS})(?=[\\s>/])`), code, (m) => add(m.index + 1, "dom-element", m[1]));
   each(/\bimport\s*\{([^}]*)\}\s*from\s*["']nsh["']/, withStrings, (m) => {
     const at = m[1].search(/(?<![\w$])Storage(?![\w$])/);
@@ -102,14 +107,14 @@ export function lintSource(path: string, source: string): LintWarning[] {
   const signals = new Set<string>();
   each(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:signal|computed)\s*[<(]/, code, (m) => signals.add(m[1]));
   for (const name of signals) {
-    // The same name as a parameter somewhere is another binding: too ambiguous without scopes.
-    if (new RegExp(`[(,]\\s*${escape(name)}\\s*(?:[:,)]|=(?![=>]))`).test(code)) continue;
+    // The same name as a function's parameter somewhere is another binding: too ambiguous without scopes.
+    if (new RegExp(`(?<!\\b(?:if|while|for|switch)\\s*)\\([^()]*(?<![.\\w$])${escape(name)}(?![\\w$])[^()]*\\)\\s*(?::[^=;{]*)?(?:=>|\\{)`).test(code)) continue;
     // `{name}` as a JSX child: right after a tag or another child, or right before a tag.
     each(new RegExp(`\\{\\s*${escape(name)}\\s*\\}`), code, (m) => {
       const before = code.slice(0, m.index).trimEnd();
       const after = code.slice(m.index + m[0].length).trimStart();
       const child = (before.endsWith(">") && !before.endsWith("=>")) || before.endsWith("}") || after.startsWith("<");
-      if (child && !/[=(,]$/.test(before) && !/\b(?:return|const|let|import)$/.test(before)) add(m.index, "signal-call", name);
+      if (child && !/[=(,]$/.test(before) && !/\b(?:return|const|let|import|export)$/.test(before)) add(m.index, "signal-call", name);
     });
     each(new RegExp(`(?<![.\\w$])${escape(name)}\\(\\)\\s*\\.\\s*(?:push|pop|splice|shift|unshift|sort|reverse|fill)\\s*\\(`), code, (m) => add(m.index, "signal-mutation", name));
     each(new RegExp(`(?<![.\\w$])${escape(name)}\\(\\)\\s*(?:\\.[\\w$]+|\\[[^\\]]*\\])\\s*=(?![=>])`), code, (m) => add(m.index, "signal-mutation", name));
@@ -153,6 +158,15 @@ function blank(source: string, strings: boolean): string {
   const clear = (from: number, to: number) => {
     for (let i = from; i < to && i < n; i++) if (out[i] !== "\n") out[i] = " ";
   };
+  /**
+   * A quote or `//` right after a word character (or a URL's `:`) is JSX text, never the start of a string
+   * or comment: code puts an operator, a bracket or a space there.
+   */
+  const inText = (i: number) => {
+    const before = source[i - 1] ?? "";
+    if (source[i] === "/") return before === ":" && /\w/.test(source[i - 2] ?? "");
+    return /[\w.]/.test(before);
+  };
   /** Scans code from `i`; inside a template expression it stops at the `}` that closes it. */
   const code = (start: number, inTemplate: boolean): number => {
     let depth = 0;
@@ -160,7 +174,10 @@ function blank(source: string, strings: boolean): string {
     while (i < n) {
       const c = source[i];
       const next = source[i + 1];
-      if (c === "/" && next === "/") {
+      if ((c === '"' || c === "'" || c === "`" || (c === "/" && next === "/")) && inText(i)) {
+        // JSX text (`<Text>Don't</Text>`, `https://…`): a word character right before it.
+        i++;
+      } else if (c === "/" && next === "/") {
         const end = source.indexOf("\n", i);
         clear(i, end < 0 ? n : end);
         i = end < 0 ? n : end;

@@ -365,6 +365,35 @@ describe("the turn-end auto-run", () => {
   });
 });
 
+describe("the stopping rule in chat", () => {
+  test("5 failed runs in a row: the card says it stopped, the Agent reports; \"keep trying\" is a new turn whose runs go through", async () => {
+    const agent = agentTools();
+    agent.runtime.scriptView("broken", { throws: { message: "Error: boom", marker: "boom-marker" } });
+    const run = (i: number) => codexReplies.toolCall({ name: "run_draft", args: { app: "broken" }, callId: `r${i}` }, { id: `r${i}` });
+    const w = await world([
+      create,
+      write,
+      ...[1, 2, 3, 4, 5].map(run),
+      codexReplies.text("I stopped: App.tsx still throws at line 2.", { id: "t1" }),
+      run(6),
+      codexReplies.text("Still broken; trying another way.", { id: "t2" }),
+    ]);
+    const chat = createChat({ ...w.deps, tools: agent.tools });
+    chat.send("Build me something");
+    await settled(chat);
+    const first = cards(chat);
+    expect(first.length).toBe(7);
+    expect(first[6]).toMatchObject({ text: "Ran: Error: boom. Stopped after 5 failed runs in a row", problem: true });
+    expect((chat.rows()[1] as ReplyRow).text()).toContain("I stopped");
+    // No auto-run: the last change was run.
+    expect(first.some((c) => c.text.includes("end of the turn"))).toBe(false);
+
+    chat.send("keep trying");
+    await settled(chat);
+    expect(cards(chat).map((c) => c.text)).toEqual(["Ran: Error: boom"]);
+  });
+});
+
 /** A Stable crash, as the crash screen hands it over. */
 const CRASH: CrashReport = {
   app: "totals",

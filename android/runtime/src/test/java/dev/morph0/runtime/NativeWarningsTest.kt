@@ -44,7 +44,7 @@ class NativeWarningsTest {
         val commands = mutableListOf<List<String>>()
         val background = mutableListOf<Runnable>()
         val posted = mutableListOf<Runnable>()
-        val logcat = LogcatWarnings({ background += it }, { posted += it }, pid = 4242) { command -> commands += command; log }
+        val logcat = LogcatWarnings({ posted += it }, pid = 4242, background = { background += it }) { command -> commands += command; log }
         var got: List<String>? = null
         logcat.during(1733212345_000, 1733212348_000) { got = it }
         assertEquals(null, got)
@@ -58,7 +58,7 @@ class NativeWarningsTest {
     @Test
     fun `a logcat that can't run gives no warnings`() {
         var got: List<String>? = null
-        LogcatWarnings({ it.run() }, { it.run() }, pid = 1) { throw java.io.IOException("no logcat") }.during(0, 1) { got = it }
+        LogcatWarnings({ it.run() }, pid = 1, background = { it.run() }) { throw java.io.IOException("no logcat") }.during(0, 1) { got = it }
         assertEquals(emptyList<String>(), got)
     }
 }

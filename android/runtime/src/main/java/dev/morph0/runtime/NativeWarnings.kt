@@ -1,6 +1,8 @@
 package dev.morph0.runtime
 
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * NSH's own warnings (#32): what NSH's Rust side logs with `log::warn!` (unknown Tailwind classes, a
@@ -9,8 +11,9 @@ import java.util.concurrent.Executor
  *
  * [during] gets the warnings logged between two times (ms since epoch), already cut to one line of text
  * each (`[nsh] unknown classes: shadow-glow`), and hands them to `done`, on whatever thread it likes.
- * All Mini App views and the Host share the process, so a warning of the Host's own view logged in that
- * window would come along too; the Host's UI is fixed and logs none in practice.
+ * All views share the process and logcat can't tell them apart, so a warning another view logged in that
+ * window (the Host's own, a Mini App on screen, another hidden run) comes along too. The Host's UI is
+ * fixed and logs none in practice; a Mini App on screen while a Draft runs is rare.
  */
 fun interface NativeWarnings {
     fun during(sinceMs: Long, untilMs: Long, done: (List<String>) -> Unit)
@@ -23,7 +26,7 @@ fun interface NativeWarnings {
         const val MAX = 50
 
         private val LINE = Regex("""^\s*(\d+)\.(\d{3})\d*\s+\d+\s+\d+\s+([VDIWEF])\s+nsh\s*:\s?(.*)$""")
-        /** The Rust target NSH's logger puts first (`nsh_core::core::classes: `). */
+        /** The Rust target NSH's Android logger always puts first (`nsh_core::core::classes: `, `js: `). */
         private val TARGET = Regex("""^[A-Za-z_][\w:]*:\s""")
 
         /**
@@ -48,13 +51,14 @@ fun interface NativeWarnings {
 
 /**
  * [NativeWarnings] from the app's own logcat (an app reads its own process's logs without a permission):
- * `logcat -d -v epoch --pid=<this process> -s nsh:W`, run on [background], the result posted with [post]
- * (back to the views' thread). A logcat that can't be run gives no warnings.
+ * `logcat -d -v epoch --pid=<this process> -s nsh:W`, run on [background] (a thread of its own by
+ * default, so it never holds up file calls), the result posted with [post] (back to the views' thread). A
+ * logcat that can't be run, or takes over [TIMEOUT_S] s, gives no warnings.
  */
 class LogcatWarnings(
-    private val background: Executor,
     private val post: (Runnable) -> Unit,
     private val pid: Int,
+    private val background: Executor = Executors.newSingleThreadExecutor { Thread(it, "morph0-logcat").apply { isDaemon = true } },
     private val read: (List<String>) -> List<String> = ::exec,
 ) : NativeWarnings {
     override fun during(sinceMs: Long, untilMs: Long, done: (List<String>) -> Unit) {
@@ -66,10 +70,20 @@ class LogcatWarnings(
         }
     }
 
-    private companion object {
-        fun exec(command: List<String>): List<String> {
+    companion object {
+        const val TIMEOUT_S = 3L
+
+        private fun exec(command: List<String>): List<String> {
             val process = ProcessBuilder(command).redirectErrorStream(true).start()
-            return process.inputStream.bufferedReader().use { it.readLines() }.also { process.waitFor() }
+            // `-d` dumps and exits; one that hangs is ended, and its reader with it.
+            val watchdog = Executors.newSingleThreadScheduledExecutor { Thread(it, "morph0-logcat-watchdog").apply { isDaemon = true } }
+            watchdog.schedule({ process.destroyForcibly() }, TIMEOUT_S, TimeUnit.SECONDS)
+            try {
+                val lines = process.inputStream.bufferedReader().use { it.readLines() }
+                return if (process.waitFor(TIMEOUT_S, TimeUnit.SECONDS) && process.exitValue() == 0) lines else emptyList()
+            } finally {
+                watchdog.shutdownNow()
+            }
         }
     }
 }

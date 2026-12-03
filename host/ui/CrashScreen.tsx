@@ -5,7 +5,8 @@
 // Kotlin keeps a crashed view hidden under this screen. Restart reloads it (or builds and opens again
 // after a failed build); leaving any other way (Back) closes it.
 import { cleanup, Scroll, signal, Text, View } from "nsh";
-import type { CrashReport } from "@morph0/contracts";
+import { ENTRY_FILE } from "@morph0/contracts";
+import type { AppStore, CrashReport } from "@morph0/contracts";
 import type { Services } from "../services";
 import { PrimaryButton, QuietButton, SafeArea } from "./parts";
 
@@ -25,7 +26,7 @@ export function CrashScreen(props: {
 }) {
   const { services, report } = props;
   const name = signal(report.app);
-  const note = signal(props.problem ?? "");
+  const note = props.problem ?? "";
   let restarting = false;
 
   services.apps.get(report.app).then((app) => name.set(app.name), () => {});
@@ -69,8 +70,8 @@ export function CrashScreen(props: {
             </If>
           </View>
         </Scroll>
-        <If when={note() !== ""}>
-          <Text testID="crash-note" class="text-sm text-muted-foreground">{note()}</Text>
+        <If when={note !== ""}>
+          <Text testID="crash-note" class="text-sm text-muted-foreground">{note}</Text>
         </If>
       </View>
       <View class="gap-2 px-4 pb-3 pt-2">
@@ -79,6 +80,18 @@ export function CrashScreen(props: {
       </View>
     </SafeArea>
   );
+}
+
+/**
+ * "Ask Agent to fix" on a Stable crash starts a Draft (#32), so the fix is tried before it replaces the
+ * user's app: the first write to a Mini App with no Draft makes one as a copy of Stable (and its Draft data
+ * as a copy of the data that crashed), and writing App.tsx back as it is changes nothing else. A Mini App
+ * that has a Draft already keeps it.
+ */
+export async function startDraftForFix(apps: AppStore, app: string): Promise<void> {
+  const summary = await apps.get(app);
+  if (summary.hasDraft || !summary.hasStable) return;
+  await apps.writeFile(app, ENTRY_FILE, await apps.readFile(app, "stable", ENTRY_FILE));
 }
 
 /** The stack without its first line when that line only repeats the message. */

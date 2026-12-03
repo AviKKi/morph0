@@ -2,6 +2,7 @@
 // looks like while it runs and once it has its result, from the TurnRunner's tool_start/tool_end events.
 // Pure, so the Host UI renders it and tests read it without a turn.
 import type { AgentToolName, Json } from "@morph0/contracts";
+import { MAX_FAILED_CYCLES } from "./tools";
 
 export type ToolCard = {
   /** One line of Markdown. */
@@ -40,6 +41,11 @@ export function runningCard(name: string, args: Json): ToolCard {
     }
   })();
   return { text, problem: false, app: typeof a.app === "string" ? a.app : null };
+}
+
+/** The card of the Host's own run of a Draft at the end of a turn (#32), while it runs. */
+export function autoRunningCard(app: string): ToolCard {
+  return { text: "Running the Draft at the end of the turn…", problem: false, app };
 }
 
 /** The card once the call returned (`text` is what the model saw, `details` the tool's own). */
@@ -83,7 +89,7 @@ export function doneCard(name: string, args: Json, result: { isError: boolean; t
         return { text: `Ran the Draft at the end of the turn: ${what}`, problem: build > 0 || !!runtime, app };
       }
       // The stopping rule fired on this run (#32).
-      const stop = d.stopped === true ? ". Stopped after 5 failed runs in a row" : "";
+      const stop = d.stopped === true ? `. Stopped after ${MAX_FAILED_CYCLES} failed runs in a row` : "";
       if (build > 0) return { text: `Built: ${plural(build, "error")}${stop}`, problem: true, app };
       if (runtime) return { text: `Ran: ${firstLine(runtime.message ?? "it threw")}${stop}`, problem: true, app };
       return { text: `Built and ran: no errors${note}`, problem: false, app };

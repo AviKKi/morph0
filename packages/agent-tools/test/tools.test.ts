@@ -340,6 +340,19 @@ describe("the turn-end auto-run", () => {
     expect(w.unrun()).toEqual([w.id]);
   });
 
+  test("a run_draft that couldn't run (aborted) leaves the Mini App for the auto-run", async () => {
+    const w = await throwing();
+    const controller = new AbortController();
+    const runDraft = w.runtime.runDraft.bind(w.runtime);
+    w.runtime.runDraft = async (app, options) => {
+      if (options?.signal?.aborted) throw new Error("run_draft was aborted");
+      return runDraft(app, options);
+    };
+    controller.abort();
+    await expect(w.tools.run_draft.execute("r", { app: w.id }, controller.signal)).rejects.toThrow("aborted");
+    expect(w.unrun()).toEqual([w.id]);
+  });
+
   test("reads change nothing; a failed write changes nothing; a discarded Draft isn't run", async () => {
     const w = world();
     await w.tools.list_apps.execute("l", {});

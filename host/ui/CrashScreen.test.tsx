@@ -221,6 +221,10 @@ describe("the crash screen", () => {
     expect(app.shows("label:Send")).toBe(true);
     await app.waitUntil(() => k.calls("runtime.close").length === 1);
     expect(k.calls("runtime.close")).toEqual([{ app: id }]);
+    // A Stable crash starts a Draft, a copy of Stable, where the fix goes; Stable is untouched.
+    for (let i = 0; i < 100 && !(await k.files.exists(`apps/${id}/draft/App.tsx`)); i++) await new Promise((r) => setTimeout(r, 10));
+    for (const path of Object.keys(THROWING)) expect(await k.files.read(`apps/${id}/draft/${path}`)).toBe(THROWING[path as keyof typeof THROWING]);
+    expect(await k.files.read(`apps/${id}/stable/App.tsx`)).toBe(THROWING["App.tsx"]);
   });
 
   test("the crash card can be removed before sending", async () => {
@@ -235,5 +239,7 @@ describe("the crash screen", () => {
     expect(app.shows("id:crash-attachment >> text:Draft")).toBe(true);
     await app.press("label:Remove the crash report");
     await app.waitFor("id:crash-attachment", { state: "gone" });
+    // A Draft crash is fixed in that Draft: no Stable to copy, nothing new written.
+    expect(await k.files.exists(`apps/${id}/stable`)).toBe(false);
   });
 });

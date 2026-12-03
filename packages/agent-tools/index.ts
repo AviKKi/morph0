@@ -6,7 +6,7 @@ export type { DocPage, NshDocs } from "./src/docs";
 export { applyEdits, prepareEditArguments } from "./src/edit-diff";
 export { systemPrompt } from "./src/instructions";
 export { NSH_OVERVIEW } from "./src/nsh-overview";
-export { doneCard, runningCard } from "./src/cards";
+export { autoRunningCard, doneCard, runningCard } from "./src/cards";
 export type { ToolCard } from "./src/cards";
 export { COMMON_MISTAKES, lintFiles, lintSource } from "./src/lint";
 export type { LintRule, LintWarning } from "./src/lint";

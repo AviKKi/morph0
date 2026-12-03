@@ -96,7 +96,7 @@ class MainActivity : Activity() {
         hiddenRuns = HiddenRuns(
             screen, miniApps::spec, { ms, task -> ui.postDelayed(task, ms); { ui.removeCallbacks(task) } },
             // NSH's own warnings while a Draft runs, read from this process's logcat (#32).
-            LogcatWarnings(io, { ui.post(it) }, android.os.Process.myPid()),
+            LogcatWarnings({ ui.post(it) }, android.os.Process.myPid()),
         )
         val compiler = CompilerCalls(JniCompiler()) { what, ms -> Log.i(TAG, "perf %s %.1f ms".format(what, ms)) }
 

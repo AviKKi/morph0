@@ -12,8 +12,8 @@
 // Draft (`TurnTools.autoRun`), shown as a tool card and kept in the Conversation as a Host note the Agent
 // reads next turn. "Ask Agent to fix" attaches a crash report to a new chat's composer; nothing is sent
 // until the user sends it, with a note of their own or none.
-import { doneCard, runningCard } from "@morph0/agent-tools";
-import type { ToolCard } from "@morph0/agent-tools";
+import { autoRunningCard, doneCard, runningCard } from "@morph0/agent-tools";
+import type { AutoRun, ToolCard } from "@morph0/agent-tools";
 import { DEFAULT_EFFORT, UNTITLED } from "@morph0/contracts";
 import type {
   AgentTool, ConversationEntry, ConversationMeta, ConversationStore, CrashReport, Json, ModelChoice, TurnError, TurnEvent, TurnOutcome, TurnRunner, Usage, UserInput,
@@ -136,11 +136,8 @@ export type TurnTools = {
   /** The Mini Apps the turn changed after their last run_draft: the turn-end auto-run runs these (#32). */
   unrun?(): string[];
   /** The turn-end auto-run: each `unrun` Mini App's Draft run as run_draft would, one result each. */
-  autoRun?(signal?: AbortSignal): Promise<AutoRunResult[]>;
+  autoRun?(signal?: AbortSignal): Promise<AutoRun[]>;
 };
-
-/** One turn-end auto-run, as the chat shows it (a run_draft tool card) and keeps it (a Host note). */
-export type AutoRunResult = { app: string; isError: boolean; text: string; details: Json };
 
 /** The mark on a Host note: a user-role message the Host adds to the Conversation (the auto-run's result). */
 export const HOST_NOTE = "morph0HostNote";
@@ -310,7 +307,7 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     };
     let outcome: TurnOutcome;
     let turn: TurnTools | null = null;
-    let autoRuns: AutoRunResult[] = [];
+    let autoRuns: AutoRun[] = [];
     try {
       // A new Conversation takes its choice from the store (the last one made) before its first turn.
       // The edit locks' owner: the Conversation, or (it couldn't be saved) a name for this turn alone.
@@ -320,8 +317,9 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
       const systemPrompt = turn?.systemPrompt ?? SYSTEM_PROMPT;
       outcome = await deps.runner.run({ messages, input, choice: choice(), systemPrompt, tools: turn?.tools ?? [], signal: controller.signal }, onEvent);
       // Files changed and never run: the Host runs them now, before the turn lets go of its Mini Apps.
-      if (outcome.status === "completed" && turn?.autoRun && (turn.unrun?.().length ?? 0) > 0) {
-        autoRuns = await autoRun(turn, reply, controller.signal);
+      const unrun = turn?.unrun?.() ?? [];
+      if (outcome.status === "completed" && turn?.autoRun && unrun.length > 0) {
+        autoRuns = await autoRun(unrun, turn.autoRun, reply, controller.signal);
       }
     } catch (error) {
       // TurnRunner.run never rejects; this keeps the chat usable if one ever did.
@@ -427,23 +425,23 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
  * The turn-end auto-run (#32): a running card per Mini App to run, then each one's result as run_draft's
  * card ("Ran the Draft at the end of the turn: …").
  */
-async function autoRun(turn: TurnTools, reply: ReplyRow, abort: AbortSignal): Promise<AutoRunResult[]> {
+async function autoRun(apps: readonly string[], run: (signal: AbortSignal) => Promise<AutoRun[]>, reply: ReplyRow, abort: AbortSignal): Promise<AutoRun[]> {
   const rows = new Map<string, ToolRow>();
-  for (const app of turn.unrun?.() ?? []) {
-    const row: ToolRow = { id: rowId("t"), card: signal({ text: "Running the Draft at the end of the turn…", problem: false, app }), running: signal(true) };
+  for (const app of apps) {
+    const row: ToolRow = { id: rowId("t"), card: signal(autoRunningCard(app)), running: signal(true) };
     rows.set(app, row);
     reply.tools.update((t) => [...t, row]);
   }
-  let runs: AutoRunResult[] = [];
+  let runs: AutoRun[] = [];
   try {
-    runs = await turn.autoRun!(abort);
+    runs = await run(abort);
   } catch (error) {
     console.warn(`The turn-end run failed: ${messageOf(error)}`);
   }
-  for (const run of runs) {
-    const row = rows.get(run.app);
+  for (const done of runs) {
+    const row = rows.get(done.app);
     if (!row) continue;
-    row.card.set(doneCard("run_draft", { app: run.app }, run));
+    row.card.set(doneCard("run_draft", { app: done.app }, done));
     row.running.set(false);
   }
   // A Mini App that wasn't run after all (its Draft was discarded) loses its card.
@@ -453,7 +451,7 @@ async function autoRun(turn: TurnTools, reply: ReplyRow, abort: AbortSignal): Pr
 }
 
 /** An auto-run as the Conversation keeps it: a Host note the Agent reads next turn, and the chat shows as a card. */
-function hostNote(run: AutoRunResult): Json {
+function hostNote(run: AutoRun): Json {
   const text = `[Morph0 Host] Your last turn changed files of ${run.app} without running them, so the Host ran its Draft when the turn ended:\n${run.text}`;
   return { role: "user", content: [{ type: "text", text }], timestamp: Date.now(), [HOST_NOTE]: { kind: "auto_run", app: run.app, isError: run.isError, details: run.details } };
 }

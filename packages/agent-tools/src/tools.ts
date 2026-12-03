@@ -89,9 +89,11 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
 
   /** Runs the Draft and reports it with the Host lint of its files: run_draft's result. */
   async function runAndReport(app: string, signal?: AbortSignal): Promise<{ result: RunResult; text: string; details: Record<string, Json> }> {
-    changed.delete(app);
     const result = await runtime.runDraft(app, { signal });
-    const lintWarnings = lintFiles(await draftFiles(apps, app)).map(formatDiagnostic);
+    // It ran: nothing left for the turn-end auto-run (a run that threw leaves the app to it).
+    changed.delete(app);
+    // A Draft gone meanwhile (discarded) has nothing to lint; the run's report still stands.
+    const lintWarnings = lintFiles(await draftFiles(apps, app).catch(() => ({}))).map(formatDiagnostic);
     const text = runReport(result) + (lintWarnings.length > 0 ? `\n\nLint warnings (common NSH mistakes: each renders wrong silently, so fix them):\n${lintWarnings.join("\n")}` : "");
     return { result, text, details: { app, ...(result as unknown as Record<string, Json>), lintWarnings } };
   }
@@ -229,8 +231,8 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
     async autoRun(signal) {
       const runs: AutoRun[] = [];
       for (const app of [...changed]) {
-        changed.delete(app);
         const summary = await apps.get(app).catch(() => null);
+        changed.delete(app);
         if (!summary?.hasDraft) continue;
         try {
           const { text, details } = await runAndReport(app, signal);

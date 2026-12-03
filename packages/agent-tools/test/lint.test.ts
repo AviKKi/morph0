@@ -1,7 +1,7 @@
 // The Host lint (#32): NSH's common-mistakes traps in a Mini App's source, as run_draft warnings. There is
 // no type check on the phone, so each of these renders wrong silently; the lint is the only thing that
 // says so. Each rule is checked on the mistake and on its correct form (no warning), and the fixture
-// Mini Apps (the build fixture, the launcher's ten-file demo) lint clean.
+// Mini Apps (the build fixture, the ten-file demo Mini App) lint clean.
 import { describe, expect, test } from "nsh/test";
 import { formatDiagnostic } from "@morph0/contracts";
 import { COMMON_MISTAKES, lintFiles, lintSource } from "../index";
@@ -71,6 +71,19 @@ describe("the common-mistakes lint", () => {
 
   test("comments and strings don't trip it", () => {
     expect(rules(`// className= and onClick= are React's\n/* <div> */\nconst s = "item.title className= <div>";\n`)).toEqual([]);
+  });
+
+  test("correct code that looks close doesn't trip it", () => {
+    // Variables of those names are not JSX attributes.
+    expect(rules(`const className = "p-4";\nlet onClick = 1;\nconst numberOfLines = 2;\n`)).toEqual([]);
+    // Re-exporting or passing a signal is fine, and passing one doesn't hide a real mistake.
+    expect(rules(`const count = signal(0);\nfunction f() {}\nexport { count };\n`)).toEqual([]);
+    expect(rules(`const count = signal(0);\nshow(count);\nmount(() => <Text>{count}</Text>);\n`)).toEqual(["signal-call"]);
+    // JSX text with quotes and URLs is text, not strings or comments: what follows is still checked.
+    expect(rules(`<Text>Don't panic</Text>\n<View className="x" />\n`)).toEqual(["className"]);
+    expect(rules(`<Text>See https://nsh.dev</Text>\n<View onClick={go} />\n`)).toEqual(["onClick"]);
+    // Only source files are linted.
+    expect(lintFiles({ "notes.md": `<div className="x">` })).toEqual([]);
   });
 
   test("the fixture Mini Apps lint clean", () => {
