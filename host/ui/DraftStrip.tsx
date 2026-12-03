@@ -1,33 +1,19 @@
 // The amber Draft strip (#31), drawn by the Host over the top of the screen while a Mini App is shown.
 // Kotlin starts the Mini App's view DRAFT_STRIP_HEIGHT below the status bar when its chrome.json asks for
 // the strip, so this sits in that gap, over the Host's own page (which the view otherwise covers):
-// - on a Draft: "Draft", Keep, Discard and "Reset data" (reset Draft data);
+// - on a Draft: "Draft", Keep, Discard and "Reset Draft data";
 // - on a Stable with a Draft pending: "Draft pending" and "Try Draft".
 // Only the user keeps. Discard and reset ask first.
 import { effect, signal, Text, View } from "nsh";
-import { AlertDialog, Button } from "nsh/base";
+import { Button } from "nsh/base";
 import type { AppSummary } from "@morph0/contracts";
 import type { Services } from "../services";
+import { confirmDiscard, confirmResetDraftData } from "./draft-dialogs";
 
 /** The strip's height under the status bar, in dp: Kotlin's DRAFT_STRIP_DP (NshMiniAppScreen.kt) is the same. */
 export const DRAFT_STRIP_HEIGHT = 48;
 
 const AMBER = { background: "#fde68a", text: "#78350f", button: "#fffbeb", border: "#f59e0b" };
-
-/** Asks before a Discard; true to go ahead. A never-kept Mini App is deleted with its Draft. */
-export async function confirmDiscard(app: AppSummary): Promise<boolean> {
-  const { action } = await AlertDialog.show({
-    title: `Discard the Draft of ${app.name}?`,
-    description: app.hasStable
-      ? `Its changes and Draft data are thrown away. ${app.name} stays as it was, with your data.`
-      : `${app.name} was never kept, so it is deleted.`,
-    actions: [
-      { label: "Cancel", role: "cancel", id: "cancel" },
-      { label: "Discard", role: "destructive", id: "discard" },
-    ],
-  });
-  return action === "discard";
-}
 
 export function DraftStrip(props: { services: Services }) {
   const { apps, view } = props.services;
@@ -75,15 +61,7 @@ export function DraftStrip(props: { services: Services }) {
     });
   const reset = () =>
     run("reset Draft data", async (app) => {
-      const { action } = await AlertDialog.show({
-        title: "Reset Draft data?",
-        description: `The Draft's data becomes a fresh copy of ${app.name}'s real data, and the Draft starts again on it.`,
-        actions: [
-          { label: "Cancel", role: "cancel", id: "cancel" },
-          { label: "Reset", id: "reset" },
-        ],
-      });
-      if (action === "reset") await view.resetDraftData(app.id);
+      if (await confirmResetDraftData(app)) await view.resetDraftData(app.id);
     });
   const tryDraft = () => run("open the Draft", (app) => view.tryDraft(app.id));
 
@@ -103,7 +81,7 @@ export function DraftStrip(props: { services: Services }) {
             when={kind() === "draft"}
             else={<StripButton testID="strip-try-draft" label="Try Draft" onPress={tryDraft} primary />}
           >
-            <StripButton testID="strip-reset" label="Reset data" onPress={reset} />
+            <StripButton testID="strip-reset" label="Reset Draft data" onPress={reset} />
             <StripButton testID="strip-discard" label="Discard" onPress={discard} />
             <StripButton testID="strip-keep" label="Keep" onPress={keep} primary />
           </If>

@@ -212,7 +212,7 @@ describe("views", () => {
     expect(await chrome("stable")).toEqual({ draftStrip: true });
     await w.runtime.open(id, "draft");
     expect(await chrome("draft")).toEqual({ draftStrip: true });
-    // run_draft's hidden view has no chrome: it writes none.
+    // run_draft's hidden view isn't shown, so it writes none (Kotlin's HiddenRuns ignores one left from an open).
     await w.files.remove(`apps/${id}/build/draft/chrome.json`);
     await w.runtime.runDraft(id);
     expect(await w.files.exists(`apps/${id}/build/draft/chrome.json`)).toBe(false);

@@ -84,7 +84,7 @@ export type MiniAppActions = {
   open(app: string): Promise<void>;
   keep(app: string): Promise<void>;
   /** Discards the Draft after the user confirms (#31); a never-kept Mini App goes with it. */
-  discard?(app: string): Promise<void>;
+  discard(app: string): Promise<void>;
   /** Changes whenever a Mini App does: cards read their app again. */
   changed: () => number;
 };
@@ -455,7 +455,7 @@ function EditingHint(props: { app: string; miniApps?: MiniAppActions }) {
 
 /** The reply's Agent called propose_keep for `app` (#31). */
 function proposedKeep(row: ReplyRow, app: string): boolean {
-  return row.tools().some((t) => t.card().keep === true && t.card().app === app);
+  return row.tools().some((t) => t.card().proposedKeep === true && t.card().app === app);
 }
 
 /**
@@ -523,10 +523,10 @@ function MiniAppCard(props: { app: string; actions: MiniAppActions; proposed?: b
               <Text class="text-center text-sm font-semibold text-foreground">Keep</Text>
             </Button>
           </If>
-          <If when={summary()?.hasDraft === true && props.actions.discard !== undefined}>
+          <If when={summary()?.hasDraft === true}>
             <Button
               testID={`discard-${props.app}`}
-              onPress={() => run("discard it", () => props.actions.discard!(props.app))}
+              onPress={() => run("discard it", () => props.actions.discard(props.app))}
               class="flex-1 rounded-xl border border-border px-4 py-2.5 active:bg-muted"
             >
               <Text class="text-center text-sm font-semibold text-destructive">Discard</Text>

@@ -12,7 +12,7 @@ export type ToolCard = {
   /** The Mini App the call created, changed or ran, for the chat's Mini App card. */
   app: string | null;
   /** propose_keep (#31): the Agent asked the user to Keep `app`'s Draft; its Mini App card asks "Ready to keep?". */
-  keep?: boolean;
+  proposedKeep?: boolean;
 };
 
 type Args = Record<string, unknown>;
@@ -103,7 +103,7 @@ export function doneCard(name: string, args: Json, result: { isError: boolean; t
     case "nsh_docs":
       return { text: `Read NSH docs: ${topics(a.topics)}`, problem: false, app: null };
     case "propose_keep":
-      return { text: "Ready to keep?", problem: false, app, keep: true };
+      return { text: "Ready to keep?", problem: false, app, proposedKeep: true };
     case "discard_draft":
       return { text: "Discarded the Draft", problem: false, app: null };
     default:

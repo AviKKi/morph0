@@ -57,7 +57,8 @@ export type RuntimeDeps = {
 
 /**
  * The file beside a shown view's bundle that says what Host chrome is drawn over it (#31):
- * `{"draftStrip": boolean}`. Kotlin's MiniAppViews reads it on runtime.open; runtime.runHidden has none.
+ * `{"draftStrip": boolean}`, written before every runtime.open. Kotlin's MiniAppViews reads it; a hidden
+ * run (runtime.runHidden) is never shown, so whatever is there is ignored.
  */
 export const CHROME_FILE = "chrome.json";
 

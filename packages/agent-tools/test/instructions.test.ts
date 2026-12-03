@@ -87,8 +87,8 @@ describe("tool cards", () => {
       app: "a",
     });
     // propose_keep (#31): its Mini App card asks "Ready to keep?"; a failed one asks nothing.
-    expect(doneCard("propose_keep", { app: "a" }, { isError: false, text: "", details: { app: "a" } })).toEqual({ text: "Ready to keep?", problem: false, app: "a", keep: true });
-    expect(doneCard("propose_keep", { app: "a" }, { isError: true, text: "A has no Draft to keep.", details: null }).keep).toBe(undefined);
+    expect(doneCard("propose_keep", { app: "a" }, { isError: false, text: "", details: { app: "a" } })).toEqual({ text: "Ready to keep?", problem: false, app: "a", proposedKeep: true });
+    expect(doneCard("propose_keep", { app: "a" }, { isError: true, text: "A has no Draft to keep.", details: null }).proposedKeep).toBe(undefined);
     expect(doneCard("write_file", { app: "a", path: "App.tsx" }, { isError: false, text: "", details: { app: "a", errors: ["App.tsx:2:3: x", "App.tsx:4:1: y"] } })).toMatchObject({
       text: "Wrote `App.tsx`: 2 syntax errors",
       problem: true,

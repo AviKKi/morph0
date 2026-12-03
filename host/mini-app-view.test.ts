@@ -13,12 +13,24 @@ function world() {
   const views: string[] = [];
   const listeners = new Set<(data: unknown) => void>();
   const forgotten: string[] = [];
+  const crashListeners = new Set<(report: CrashReport) => void>();
+  /** The next open's build fails: the runtime reports a crash and shows nothing. */
+  let failNext = false;
   const inner: Runtime = {
-    open: async (app: string, version: Version) => void views.push(`open ${app}:${version}`),
+    open: async (app: string, version: Version) => {
+      // Stable builds slower here, so two opens at once can finish out of order.
+      await new Promise((r) => setTimeout(r, version === "stable" ? 10 : 0));
+      if (failNext) {
+        failNext = false;
+        crashListeners.forEach((l) => l({ app, version, error: { message: "no build", stack: "" }, console: [], at: 1 }));
+        return;
+      }
+      views.push(`open ${app}:${version}`);
+    },
     close: async (app: string) => void views.push(`close ${app}`),
     restart: async (app: string) => void views.push(`restart ${app}`),
     runDraft: async () => ({ ok: true, buildErrors: [], runtimeError: null, console: [] }),
-    onCrash: (_listener: (report: CrashReport) => void) => () => {},
+    onCrash: (listener: (report: CrashReport) => void) => (crashListeners.add(listener), () => void crashListeners.delete(listener)),
   };
   const view = createMiniAppView({
     apps,
@@ -30,7 +42,8 @@ function world() {
     forget: async (app) => void forgotten.push(app),
   });
   const action = (app: string, version: Version, action: string) => listeners.forEach((l) => l({ app, version, action }));
-  return { apps, views, view, action, forgotten };
+  const crash = (app: string, version: Version) => crashListeners.forEach((l) => l({ app, version, error: { message: "boom", stack: "" }, console: [], at: 1 }));
+  return { apps, views, view, action, forgotten, crash, failNextOpen: () => void (failNext = true) };
 }
 
 /** A Mini App kept once with real data, then edited: Stable plus a Draft on a copy of the data. */
@@ -60,6 +73,27 @@ describe("the shown Mini App", () => {
     expect(w.view.shown()).toBe(null);
   });
 
+  test("a crash hides it (no strip over the crash screen) until Restart app; a build that fails on open shows nothing", async () => {
+    const w = world();
+    const id = await edited(w);
+    await w.view.runtime.open(id, "draft");
+    w.crash(id, "draft");
+    expect(w.view.shown()).toBe(null);
+    await w.view.runtime.restart(id);
+    expect(w.view.shown()).toEqual({ app: id, version: "draft" });
+    await w.view.runtime.close(id);
+    w.failNextOpen();
+    await w.view.runtime.open(id, "stable");
+    expect(w.view.shown()).toBe(null);
+  });
+
+  test("of two opens at once, the later one is what shows", async () => {
+    const w = world();
+    const id = await edited(w);
+    await Promise.all([w.view.runtime.open(id, "stable"), w.view.runtime.open(id, "draft")]);
+    expect(w.view.shown()).toEqual({ app: id, version: "draft" });
+  });
+
   test("Edit with chat closes the app and hands its id on, whichever version was shown", async () => {
     const w = world();
     const id = await edited(w);
@@ -83,7 +117,8 @@ describe("Keep, Discard, reset Draft data and Try Draft", () => {
     expect(await w.apps.readFile(id, "stable", "App.tsx")).toBe("v2");
     expect(await w.apps.get(id)).toMatchObject({ hasStable: true, hasDraft: false });
     expect(await w.apps.readData(id, "stable")).toEqual({ entries: "[1]" });
-    expect(w.views.slice(-1)).toEqual([`open ${id}:stable`]);
+    // The Draft's view stopped before its Draft data went, then the new Stable opened.
+    expect(w.views).toEqual([`open ${id}:draft`, `close ${id}`, `open ${id}:stable`]);
     expect(w.view.shown()).toEqual({ app: id, version: "stable" });
   });
 
@@ -99,6 +134,7 @@ describe("Keep, Discard, reset Draft data and Try Draft", () => {
     const id = await edited(w);
     await w.view.runtime.open(id, "draft");
     expect(await w.view.discard(id)).toBe("discarded");
+    expect(w.views).toEqual([`open ${id}:draft`, `close ${id}`, `open ${id}:stable`]);
     expect(await w.apps.get(id)).toMatchObject({ hasStable: true, hasDraft: false });
     expect(await w.apps.readFile(id, "stable", "App.tsx")).toBe("v1");
     expect(await w.apps.readData(id, "stable")).toEqual({ entries: "[1]" });

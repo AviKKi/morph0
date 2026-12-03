@@ -39,23 +39,43 @@ export type MiniAppViewDeps = {
 export function createMiniAppView(deps: MiniAppViewDeps): MiniAppView {
   const { apps, runtime: inner } = deps;
   const shown = signal<ShownApp | null>(null);
+  /** The app a crash hid (Kotlin keeps its view for Restart app), and the version it ran. */
+  let crashed: ShownApp | null = null;
+  /** Opens in order: only the latest open request says what is shown. */
+  let opens = 0;
   const editListeners = new Set<(app: string) => void>();
   const isShown = (app: string) => shown()?.app === app;
 
   const runtime: Runtime = {
     async open(app, version) {
+      const request = ++opens;
+      crashed = null;
       await inner.open(app, version);
-      shown.set({ app, version });
+      // A build that failed on open reported a crash instead of showing anything.
+      if (request === opens && crashed === null) shown.set({ app, version });
     },
     async close(app) {
+      opens++;
       if (isShown(app)) shown.set(null);
+      if (crashed?.app === app) crashed = null;
       await inner.close(app);
     },
-    restart: (app) => inner.restart(app),
+    async restart(app) {
+      await inner.restart(app);
+      if (crashed?.app === app) {
+        shown.set(crashed);
+        crashed = null;
+      }
+    },
     runDraft: (app, options) => inner.runDraft(app, options),
     onCrash: (listener) => inner.onCrash(listener),
   };
 
+  // A crash hides the view under the crash screen: no strip over it.
+  inner.onCrash((report) => {
+    crashed = { app: report.app, version: report.version };
+    if (isShown(report.app)) shown.set(null);
+  });
   deps.on("runtime.action", (data) => {
     const { app, action } = data as { app: string; action: string };
     if (action === "back" && isShown(app)) shown.set(null);
@@ -63,6 +83,18 @@ export function createMiniAppView(deps: MiniAppViewDeps): MiniAppView {
       void runtime.close(app).catch(() => {}).then(() => editListeners.forEach((listener) => listener(app)));
     }
   });
+
+  /**
+   * Runs a change to the app's Draft with its view stopped first when it shows the Draft: the view keeps
+   * localStorage in memory and writes it back, and logs as it runs, so it must not outlive its Draft data.
+   * Returns whether it stopped one.
+   */
+  async function withDraftStopped(app: string, change: () => Promise<void>): Promise<boolean> {
+    const stop = shown()?.app === app && shown()?.version === "draft";
+    if (stop) await runtime.close(app);
+    await change();
+    return stop;
+  }
 
   return {
     runtime,
@@ -72,15 +104,16 @@ export function createMiniAppView(deps: MiniAppViewDeps): MiniAppView {
       return () => void editListeners.delete(listener);
     },
     async keep(app) {
-      await apps.keep(app);
-      if (isShown(app)) await runtime.open(app, "stable");
+      const wasShown = isShown(app);
+      await withDraftStopped(app, () => apps.keep(app));
+      if (wasShown) await runtime.open(app, "stable");
     },
     async discard(app) {
       const { hasStable } = await apps.get(app);
       const wasShown = isShown(app);
       // A never-kept Mini App goes entirely: its view first, so nothing runs on deleted files.
       if (!hasStable && wasShown) await runtime.close(app);
-      await apps.discard(app);
+      await withDraftStopped(app, () => apps.discard(app));
       if (!hasStable) {
         await deps.forget(app).catch(() => {});
         return "deleted";
@@ -89,11 +122,7 @@ export function createMiniAppView(deps: MiniAppViewDeps): MiniAppView {
       return "discarded";
     },
     async resetDraftData(app) {
-      // The view keeps its localStorage in memory and writes it back: it stops before the copy.
-      const reopen = shown()?.app === app && shown()?.version === "draft";
-      if (reopen) await runtime.close(app);
-      await apps.resetDraftData(app);
-      if (reopen) await runtime.open(app, "draft");
+      if (await withDraftStopped(app, () => apps.resetDraftData(app))) await runtime.open(app, "draft");
     },
     tryDraft: (app) => runtime.open(app, "draft"),
   };
