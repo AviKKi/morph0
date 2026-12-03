@@ -64,6 +64,56 @@ describe("on disk", () => {
     expect(await files.exists("apps/budget-tracker")).toBe(false);
   });
 
+  test("Keep and Discard leave nothing of the old Draft for the next one: its bundle, logs and crash record go (#31)", async () => {
+    for (const end of ["keep", "discard"] as const) {
+      const files = new FakeHostFiles();
+      const store = createAppStore(files);
+      const { id } = await store.create(budget);
+      await store.keep(id);
+      await store.writeFile(id, "App.tsx", "v2");
+      await files.write(`${appPaths(id).bundle("draft")}/bundle.js`, "built v2");
+      await store.appendLogs(id, "draft", ["[error] v2 broke"]);
+      await files.write(appPaths(id).crash("draft"), "{}");
+      await store.appendLogs(id, "stable", ["[log] stable ran"]);
+
+      await store[end](id);
+      expect(await files.exists(appPaths(id).bundle("draft"))).toBe(false);
+      expect(await files.exists(appPaths(id).crash("draft"))).toBe(false);
+      expect(await store.readLogs(id, "draft")).toEqual([]);
+      expect(await store.readLogs(id, "stable")).toEqual(["[log] stable ran"]);
+    }
+  });
+
+  test("the Draft starts from Stable's data as it is at the first edit, not at Keep or open", async () => {
+    const files = new FakeHostFiles();
+    const store = createAppStore(files);
+    const { id } = await store.create(budget);
+    await writeData(files, id, "draft", "entries", "[draft only]");
+    // Keeping a never-kept Mini App: its Draft data goes too, and Stable starts on empty real data.
+    await store.keep(id);
+    expect(await store.readData(id, "stable")).toEqual({});
+    await writeData(files, id, "stable", "entries", "[1]");
+    await store.writeFile(id, "App.tsx", "v2");
+    await writeData(files, id, "stable", "entries", "[1,2]");
+    expect(await store.readData(id, "draft")).toEqual({ entries: "[1]" });
+  });
+
+  test("one Draft per Mini App: a second Conversation's edit lands in the same Draft, after the first one's turn", async () => {
+    const files = new FakeHostFiles();
+    const store = createAppStore(files);
+    const { id } = await store.create(budget);
+    await store.keep(id);
+    const first = await store.lockForEdit(id, "conversation-1");
+    await store.writeFile(id, "App.tsx", "from 1");
+    await expect(store.lockForEdit(id, "conversation-2")).rejects.toMatchObject({ code: "locked", message: "Budget Tracker is being edited in another Conversation" });
+    first();
+    const second = await store.lockForEdit(id, "conversation-2");
+    await store.writeFile(id, "lib/more.ts", "from 2");
+    second();
+    expect(await store.listFiles(id, "draft")).toEqual(["App.tsx", "lib/more.ts"]);
+    expect(await store.readFile(id, "draft", "App.tsx")).toBe("from 1");
+  });
+
   test("a folder without app.json is not a Mini App", async () => {
     const files = new FakeHostFiles();
     await files.write("apps/stray/draft/App.tsx", "x");

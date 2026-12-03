@@ -50,6 +50,7 @@ ANDROID_SERIAL=emulator-5554 scripts/e2e-sms.sh # sms.read: injected SMS, consen
 ANDROID_SERIAL=emulator-5554 scripts/e2e-turns.sh # a turn finishes in the background; a killed one offers "Continue?" (scripted Codex, no login)
 ANDROID_SERIAL=emulator-5554 scripts/e2e-controls.sh # Regenerate, edit-and-resend, the model sheet, thinking, the nearly-full banner (scripted Codex, no login)
 ANDROID_SERIAL=emulator-5554 scripts/e2e-agent.sh # the Agent builds a Mini App from chat, with a scripted Codex (debug APK)
+ANDROID_SERIAL=emulator-5554 scripts/e2e-edit.sh  # Edit with chat, the Draft strip, Keep, reset Draft data, Try Draft, Discard (debug APK)
 ANDROID_SERIAL=emulator-5554 packages/turn-runner/live/run.sh # live Codex turns on the device (uses the Pi CLI's ChatGPT login, never refreshes it)
 ```
 

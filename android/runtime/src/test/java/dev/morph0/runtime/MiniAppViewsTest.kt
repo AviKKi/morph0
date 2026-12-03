@@ -130,6 +130,34 @@ class MiniAppViewsTest {
     }
 
     @Test
+    fun `chrome_json beside the bundle asks for room for the Host's Draft strip, and none or a broken one means none`() {
+        views.open(built("a"))
+        assertFalse(screen.created.last().spec.draftStrip)
+        val request = built("a", "draft")
+        File(root, "apps/a/build/draft/chrome.json").writeText("""{"draftStrip":true}""")
+        views.open(request)
+        assertTrue(screen.created.last().spec.draftStrip)
+        File(root, "apps/a/build/draft/chrome.json").writeText("not json")
+        views.open(request)
+        assertFalse(screen.created.last().spec.draftStrip)
+    }
+
+    @Test
+    fun `Edit with chat tells the Host which app and version, and does nothing with no app shown or a crashed one`() {
+        views.editWithChat()
+        views.open(built("a", "draft"))
+        views.editWithChat()
+        assertEquals(listOf("runtime.action" to mapOf<String, Any?>("app" to "a", "version" to "draft", "action" to "edit_with_chat")), events)
+        // The Host decides what happens to the view.
+        assertEquals(listOf<MiniAppView>(screen.created[0]), screen.onScreen)
+        events.clear()
+        screen.created[0].onError("Error: boom")
+        events.clear()
+        views.editWithChat()
+        assertEquals(emptyList<Pair<String, Map<String, Any?>>>(), events)
+    }
+
+    @Test
     fun `Back goes to the Mini App first, then closes it and tells the Host`() {
         assertFalse(views.back())
         views.open(built("a"))

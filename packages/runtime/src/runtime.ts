@@ -55,6 +55,12 @@ export type RuntimeDeps = {
   now?: () => number;
 };
 
+/**
+ * The file beside a shown view's bundle that says what Host chrome is drawn over it (#31):
+ * `{"draftStrip": boolean}`. Kotlin's MiniAppViews reads it on runtime.open; runtime.runHidden has none.
+ */
+export const CHROME_FILE = "chrome.json";
+
 /** A build: its source map and the compiler's warnings (kept in build.json, so a cached build has them too). */
 type Built = { ok: true; sourceMap: string; warnings: Diagnostic[] } | { ok: false; errors: Diagnostic[] };
 type RawCrash = { app: string; version: Version; error: RuntimeError; console: ConsoleLine[] };
@@ -155,7 +161,12 @@ export function createRuntime(deps: RuntimeDeps): MiniAppRuntime {
       await report({ app, version, error: { message: built.errors.map(formatDiagnostic).join("\n"), stack: "" }, console: [], at: now() });
       return;
     }
-    await call("runtime.open", await viewRequest(app, version));
+    const request = await viewRequest(app, version);
+    // Beside the bundle, for Kotlin: whether the Host draws its Draft strip over the top of the view
+    // (#31), on the Draft and on a Stable with a Draft pending. Kotlin starts the view below it.
+    const draftStrip = version === "draft" || (await apps.get(app)).hasDraft;
+    await files.write(`${request.bundleDir}/${CHROME_FILE}`, JSON.stringify({ draftStrip }));
+    await call("runtime.open", request);
     shown.set(app, { version, sourceMap: built.sourceMap });
   }
 

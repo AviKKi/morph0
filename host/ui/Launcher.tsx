@@ -1,4 +1,5 @@
-// The launcher (#27): the Mini Apps as cards (emoji on its colour, name, "Draft" for one never kept).
+// The launcher (#27): the Mini Apps as cards (emoji on its colour, name, "Draft" for one never kept,
+// "Draft pending" for one with an unkept edit, #31: it opens its Stable, whose Draft strip offers Try Draft).
 // Tapping a card builds it if needed and opens it full screen (a crash or a failed build shows the crash
 // screen, #29); a long press offers Delete, after a confirmation, and Keep for a Mini App never kept
 // (#30). "Install demo Mini App" writes the checked-in ten-file demo and keeps it. The list follows every
@@ -193,8 +194,8 @@ function AppCard(props: { app: AppSummary; onOpen: () => void; onLongPress: () =
       <Text class="truncate text-sm text-foreground">
         {app.name}
       </Text>
-      <If when={!app.hasStable}>
-        <Text style={{ fontSize: 11, color: "#b45309", fontWeight: "600" }}>Draft</Text>
+      <If when={app.hasDraft}>
+        <Text style={{ fontSize: 11, color: "#b45309", fontWeight: "600" }}>{app.hasStable ? "Draft pending" : "Draft"}</Text>
       </If>
     </View>
   );

@@ -26,6 +26,11 @@ data class ViewSpec(
     val bundle: File,
     /** What its app.json declares, for the Bridge's consent (#33). */
     val capabilities: List<String> = emptyList(),
+    /**
+     * The Host draws its Draft strip over the top of the screen (#31): the view starts below it. From
+     * `chrome.json` beside the bundle, which the Host's runtime writes before `runtime.open`.
+     */
+    val draftStrip: Boolean = false,
 )
 
 /** Where views come from and go: full screen over the Host's view in the app. */
@@ -104,6 +109,15 @@ class MiniAppViews(
             current.crashed = false
             screen.show(current.view)
         }
+    }
+
+    /**
+     * The floating "Edit with chat" button over the shown Mini App (#31): tells the Host, which opens a
+     * new Conversation about it. Nothing when no app is shown or it crashed (the crash screen is up).
+     */
+    fun editWithChat() {
+        val current = shown?.takeIf { !it.crashed } ?: return
+        send("runtime.action", mapOf("app" to current.spec.app, "version" to current.spec.version, "action" to "edit_with_chat"))
     }
 
     /** The system Back. True when a Mini App took it; a crashed one leaves it to the Host's crash screen. */
@@ -187,7 +201,14 @@ class MiniAppViews(
         File(bundleDir, "app.json").writeText("""{"id":"$storageId","name":"$app"}""")
         File(bundleDir, "capabilities.json").writeText(grants)
         dataDir.mkdirs()
-        return ViewSpec(app, version, grants, storageId, dataDir, bundle, capabilities)
+        return ViewSpec(app, version, grants, storageId, dataDir, bundle, capabilities, draftStrip(File(bundleDir, CHROME)))
+    }
+
+    /** `{"draftStrip": true}` in [file]; anything else (no file, not JSON) is no strip. */
+    private fun draftStrip(file: File): Boolean = try {
+        file.isFile && org.json.JSONObject(file.readText()).optBoolean("draftStrip", false)
+    } catch (e: org.json.JSONException) {
+        false
     }
 
     private fun appOf(data: Any?): String {
@@ -199,6 +220,8 @@ class MiniAppViews(
     private companion object {
         /** The console shim's post (packages/runtime/src/console-shim.ts), granted to every view. */
         const val CONSOLE = "morph0.console"
+        /** Beside the bundle: the Host chrome over the view (packages/runtime CHROME_FILE). */
+        const val CHROME = "chrome.json"
         /** Console lines kept for the Host between flushes; older ones are dropped (still in [console]). */
         const val MAX_PENDING = 1000
         /** `APP_ID` and `MAX_APP_ID_LENGTH` of packages/contracts (src/apps.ts). */

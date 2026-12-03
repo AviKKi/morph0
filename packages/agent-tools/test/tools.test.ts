@@ -419,4 +419,55 @@ describe("what the Agent can't do", () => {
     w.releaseLocks();
     await other.tools.write_file.execute("t2", { app: w.id, path: "lib/x.ts", content: "export {};\n" });
   });
+
+  test("edits to different Mini Apps run in parallel; the same one waits for the other Conversation's turn (#31)", async () => {
+    const w = await withApp();
+    const other = createAgentTools({ apps: w.apps, builder: w.builder, runtime: w.runtime, conversationId: "c2", confirmDiscard: async () => true });
+    await other.tools.create_app.execute("t1", { ...budget, name: "Steps" });
+    // Both turns are in flight at once, each on its own Mini App.
+    await Promise.all([
+      w.tools.write_file.execute("t2", { app: w.id, path: "lib/a.ts", content: "export {};\n" }),
+      other.tools.write_file.execute("t3", { app: "steps", path: "lib/b.ts", content: "export {};\n" }),
+    ]);
+    await expect(other.tools.edit_file.execute("t4", { app: w.id, path: "lib/a.ts", edits: [{ oldText: "export", newText: "export" }] })).rejects.toThrow(
+      "Budget Tracker is being edited in another Conversation",
+    );
+    await expect(other.tools.discard_draft.execute("t5", { app: w.id })).rejects.toThrow("Budget Tracker is being edited in another Conversation");
+    expect(await w.apps.listFiles("steps", "draft")).toEqual(["App.tsx", "lib/b.ts"]);
+  });
 });
+
+describe("editing an existing Mini App (#31)", () => {
+  test("the first edit makes the Draft from Stable's files, on a copy of the real data; reads see Stable until then", async () => {
+    const w = await withApp();
+    await w.tools.write_file.execute("t1", { app: w.id, path: "lib/util.ts", content: "export const v = 1;\n" });
+    await w.apps.keep(w.id);
+    await w.apps.writeData(w.id, "stable", "entries", "[1]");
+    w.releaseLocks();
+
+    expect(text(await w.tools.list_files.execute("t2", { app: w.id }))).toContain("Stable: no Draft yet");
+    await w.tools.edit_file.execute("t3", { app: w.id, path: "lib/util.ts", edits: [{ oldText: "v = 1", newText: "v = 2" }] });
+    expect(await w.apps.get(w.id)).toMatchObject({ hasStable: true, hasDraft: true });
+    expect(await w.apps.listFiles(w.id, "draft")).toEqual(["App.tsx", "lib/util.ts"]);
+    expect(await w.apps.readFile(w.id, "stable", "lib/util.ts")).toBe("export const v = 1;\n");
+    expect(await w.apps.readData(w.id, "draft")).toEqual({ entries: "[1]" });
+    expect(text(await w.tools.read_data.execute("t4", { app: w.id, version: "draft" }))).toContain("[1]");
+  });
+
+  test("propose_keep never keeps; discard_draft asks first and a no leaves the Draft", async () => {
+    let asked = 0;
+    let answer = false;
+    const proposed: string[] = [];
+    const w = await withApp({ confirmDiscard: async () => (asked++, answer), proposeKeep: (app) => proposed.push(app) });
+    expect(text(await w.tools.propose_keep.execute("t1", { app: w.id }))).toContain("Only the user can Keep");
+    expect(proposed).toEqual([w.id]);
+    expect(await w.apps.get(w.id)).toMatchObject({ hasStable: false, hasDraft: true });
+    await expect(w.tools.discard_draft.execute("t2", { app: w.id })).rejects.toThrow("The user chose to keep the Draft");
+    expect(await w.apps.get(w.id)).toMatchObject({ hasDraft: true });
+    answer = true;
+    expect(text(await w.tools.discard_draft.execute("t3", { app: w.id }))).toContain("never kept, so it is deleted");
+    expect(asked).toBe(2);
+    expect(await w.apps.list()).toEqual([]);
+  });
+});
+
