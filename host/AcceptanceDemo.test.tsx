@@ -52,9 +52,14 @@ describe("the scripted Agent's sign-in (#36)", () => {
 type Step = { tool: string; args: Record<string, unknown> } | { text: string };
 type Turn = { name: string; ask: string; steps: Step[] };
 const TURNS: Turn[] = [{ name: "build", ask: build.ask, steps: build.steps as Step[] }, ...(demo.turns as Turn[])];
-const turn = (name: string) => TURNS.find((t) => t.name === name)!;
-/** The script from turn `from` on: the scripted backend starts at its first step again after a restart. */
-const scriptFrom = (from: string) => ({ signIn: "device-code", steps: TURNS.slice(TURNS.findIndex((t) => t.name === from)).flatMap((t) => t.steps) });
+function turnIndex(name: string): number {
+  const i = TURNS.findIndex((t) => t.name === name);
+  if (i < 0) throw new Error(`no turn ${name}`);
+  return i;
+}
+const turn = (name: string) => TURNS[turnIndex(name)];
+/** The script from turn `from` on (as scripts/e2e-demo.sh's script_from): the scripted backend starts at its first step again after a restart. */
+const scriptFrom = (from: string) => ({ signIn: "device-code", steps: TURNS.slice(turnIndex(from)).flatMap((t) => t.steps) });
 
 const APP = "budget-tracker";
 const ENTRIES = dataKeyFile("entries");
@@ -83,7 +88,8 @@ async function snapshot(files: FakeHostFiles, dir: string): Promise<Record<strin
   return out;
 }
 
-const cards = (app: App) => app.texts().join("\n").replace(/`/g, "");
+/** Everything on screen as one text, tool cards' Markdown code marks dropped. */
+const screenText = (app: App) => app.texts().join("\n").replace(/`/g, "");
 
 async function ask(app: App, input: "composer" | "chat-input", text: string) {
   await app.type(`id:${input}`, text);
@@ -112,7 +118,7 @@ describe("the acceptance demo (#36), headless", () => {
     // 2. "Build me a budget tracker": a Draft; Keep makes it Stable.
     await ask(app, "composer", turn("build").ask);
     await app.waitFor(`id:keep-${APP}`, { timeout: 15_000 });
-    expect(cards(app)).toContain("Built and ran: no errors");
+    expect(screenText(app)).toContain("Built and ran: no errors");
     await app.press(`id:keep-${APP}`);
     await app.waitFor("text:Kept");
 
@@ -132,7 +138,7 @@ describe("the acceptance demo (#36), headless", () => {
     // 4. "Add a monthly chart by category", from Edit with chat: a Draft on a copy of the data; Keep.
     await editWithChat(app, turn("chart").ask);
     await app.waitFor(`id:ready-to-keep-${APP}`, { timeout: 15_000 });
-    expect(cards(app)).toContain("Wrote components/Chart.tsx");
+    expect(screenText(app)).toContain("Wrote components/Chart.tsx");
     expect(await files.read(`${appPaths(APP).data("draft")}/${ENTRIES}`)).toBe(entries);
     expect(await files.read(`${appPaths(APP).code("stable")}/App.tsx`)).not.toContain("MonthlyChart");
     await app.press(`id:keep-${APP}`);
@@ -145,7 +151,7 @@ describe("the acceptance demo (#36), headless", () => {
     const stableBefore = await snapshot(files, appPaths(APP).code("stable"));
     await editWithChat(app, turn("broken").ask);
     await app.waitFor(`id:ready-to-keep-${APP}`, { timeout: 15_000 });
-    const broken = cards(app);
+    const broken = screenText(app);
     expect(broken).toContain("Edited App.tsx: 1 syntax error");
     expect(broken).toContain("Ran: Error: biggest is not defined");
     expect(broken.indexOf("Ran: Error")).toBeLessThan(broken.lastIndexOf("Built and ran: no errors"));
@@ -172,7 +178,7 @@ describe("the acceptance demo (#36), headless", () => {
     await ask(app, "chat-input", turn("fix").ask);
     await app.waitFor(`id:ready-to-keep-${APP}`, { timeout: 15_000 });
     expect(app.shows("id:crash-card")).toBe(true);
-    expect(cards(app)).toContain("Built and ran: no errors");
+    expect(screenText(app)).toContain("Built and ran: no errors");
     expect(await snapshot(files, appPaths(APP).code("stable"))).toEqual(keptBefore);
     await app.press(`id:keep-${APP}`);
     await app.waitFor(`id:keep-${APP}`, { state: "gone" });
