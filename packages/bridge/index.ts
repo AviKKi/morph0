@@ -5,3 +5,4 @@ export { startDevices } from "./src/devices";
 export type { BridgeOn } from "./src/devices";
 export { startLocalStorage } from "./src/local-storage";
 export { bridgePrelude } from "./src/prelude";
+export { startSms } from "./src/sms";

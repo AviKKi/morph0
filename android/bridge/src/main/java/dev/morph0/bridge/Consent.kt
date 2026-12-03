@@ -257,6 +257,11 @@ class CapabilityGate(
         return { synchronized(lock) { tracked -= entry } }
     }
 
+    internal fun osDenied(app: String, capability: String): CapabilityFailure {
+        send("bridge.osDenied", mapOf("app" to app, "capability" to capability))
+        return CapabilityFailure.osDenied(capability)
+    }
+
     internal fun close(session: MiniAppSession) {
         synchronized(lock) {
             tracked.removeAll { it.session === session }
@@ -307,6 +312,12 @@ class MiniAppSession internal constructor(private val gate: CapabilityGate, val 
      * (at most once). Returns the unregister, for when it ends by itself.
      */
     fun track(capability: String, onRevoked: (CapabilityFailure) -> Unit): () -> Unit = gate.track(this, capability, onRevoked)
+
+    /**
+     * Android refused [capability]'s permission after [check] allowed it (pulled meanwhile): the Host is
+     * sent `bridge.osDenied`, as when the check itself finds it refused. Returns the `os_denied` failure.
+     */
+    fun osDenied(capability: String): CapabilityFailure = gate.osDenied(app, capability)
 
     /** The view is gone: its waits and in-flight calls are forgotten. */
     fun close() {

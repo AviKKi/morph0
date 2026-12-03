@@ -65,8 +65,8 @@ pub struct Linked {
 }
 
 /// What the Bridge's `morph0` module exports at run time (packages/bridge's prelude; the types of
-/// packages/contracts bridge/morph0.d.ts vanish when compiled). `sms` joins when its Capability lands.
-pub const MORPH0_EXPORTS: &[&str] = &["CapabilityError", "location", "sensors"];
+/// packages/contracts bridge/morph0.d.ts vanish when compiled). A test keeps it in step with the prelude.
+pub const MORPH0_EXPORTS: &[&str] = &["CapabilityError", "location", "sensors", "sms"];
 
 /// Where `morph0` lives at run time: the Bridge's prelude (packages/bridge) puts its exports on this
 /// frozen object before any Mini App code runs. NSH has no `morph0` module, so its imports never reach

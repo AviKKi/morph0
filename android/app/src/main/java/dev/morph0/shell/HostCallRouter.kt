@@ -47,11 +47,13 @@ class HostCallRouter {
 interface ShellActions {
     /** Opens an https URL in a Custom Tab over the Host. */
     fun openCustomTab(url: String)
+    /** Opens Morph0's App info in Android's settings (#35: "Allow restricted settings", then SMS). */
+    fun openAppInfo()
 }
 
 /**
  * The shell's own calls. `host.ping` proves the Host's JS reaches Kotlin; `shell.openCustomTab` opens
- * the device-code sign-in page (#22).
+ * the device-code sign-in page (#22); `shell.openAppInfo` is the SMS onboarding's deep link (#35).
  */
 fun registerShellCalls(router: HostCallRouter, shellVersion: String, actions: ShellActions) {
     router.register("host.ping") { _, reply ->
@@ -61,6 +63,11 @@ fun registerShellCalls(router: HostCallRouter, shellVersion: String, actions: Sh
         val url = (data as? Map<*, *>)?.get("url") as? String
         require(url != null && url.startsWith("https://")) { "not an https URL" }
         actions.openCustomTab(url)
+        reply.resolve(null)
+    }
+    router.register("shell.openAppInfo") { data, reply ->
+        require(data == null) { "shell.openAppInfo takes no data" }
+        actions.openAppInfo()
         reply.resolve(null)
     }
 }

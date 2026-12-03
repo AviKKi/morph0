@@ -46,6 +46,7 @@ pnpm test                                   # headless `nsh test` on every TS pa
 scripts/build-compiler.sh --test            # the compiler crate's tests on this machine
 (cd android && ./gradlew testDebugUnitTest :contracts:test) # Kotlin JVM tests, no emulator (needs scripts/fetch-nsh-aar.sh once)
 ANDROID_SERIAL=emulator-5554 scripts/e2e.sh # build, install and check on an emulator
+ANDROID_SERIAL=emulator-5554 scripts/e2e-sms.sh # sms.read: injected SMS, consent, restricted-settings onboarding
 ANDROID_SERIAL=emulator-5554 scripts/e2e-turns.sh # a turn finishes in the background; a killed one offers "Continue?" (scripted Codex, no login)
 ANDROID_SERIAL=emulator-5554 scripts/e2e-controls.sh # Regenerate, edit-and-resend, the model sheet, thinking, the nearly-full banner (scripted Codex, no login)
 ANDROID_SERIAL=emulator-5554 scripts/e2e-agent.sh # the Agent builds a Mini App from chat, with a scripted Codex (debug APK)
@@ -59,6 +60,8 @@ The Agent's tools (`packages/agent-tools`) serve NSH's docs at the pinned versio
 `e2e-agent.sh` installs the debug APK, puts a scripted Agent's script into the Host's private files with `run-as` (`host/scripted-agent.ts`: a fake session, and scripted Codex replies instead of chatgpt.com), asks "Build me a budget tracker" from home and checks the tool cards, `run_draft`'s hidden run, the Mini App card, the launcher's Draft label and Keep, then a Draft that throws.
 
 CI (`.github/workflows/ci.yml`) runs everything except `e2e.sh` on every PR. Emulator integration runs locally. `e2e.sh` clears Morph0's data on the device, installs the launcher's ten-file demo Mini App (`host/ui/demo-app.ts`), opens, closes, reopens and deletes it, checks that its `localStorage` counter survives a force-stop and that a second install keeps data of its own, and prints the on-device build timings.
+
+`e2e-sms.sh` reinstalls Morph0 without `-g`, injects SMS into the emulator (`adb emu sms send`), and walks the SMS demo (`host/ui/sms-demo.ts`) through consent, Android's SMS dialog and the inbox query; then Android refusing READ_SMS, and a real Android 15+ restricted-settings install (`pm install --package-source 3`, as a downloaded file), each showing the Host's onboarding and its way through App info.
 
 ## Contracts
 

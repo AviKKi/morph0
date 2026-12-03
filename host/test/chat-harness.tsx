@@ -30,7 +30,7 @@ const open = runtime.open.bind(runtime);
 runtime.open = (app, version) => (opened.push(`${app}:${version}`), open(app, version));
 const files = createHostFiles((name, data) => host.call(name, data ?? null));
 // No consent prompts either: the Bridge's calls answer as for a Mini App never asked.
-const consent = { onRequest: () => () => {}, answer: async () => {}, grants: async () => ({}), set: async () => {}, forget: async () => {} };
+const consent = { onRequest: () => () => {}, answer: async () => {}, grants: async () => ({}), set: async () => {}, forget: async () => {}, onOsDenied: () => () => {} };
 const services = { apps, runtime, builder, appsChanged: changed, conversations: createConversationStore(files, { defaultChoice: DEFAULT_CHOICE }), consent };
 const runner = createTurnRunner({ auth, fetch: codex.fetch, stallTimeoutMs: params.stallTimeoutMs ?? 400 });
 

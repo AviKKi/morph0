@@ -351,7 +351,7 @@ fn a_name_morph0_does_not_export_is_an_error_at_the_import() {
     let e = errors(&build(&files(&[("App.tsx", app)])));
     assert_eq!(e.len(), 1, "{e:?}");
     assert_eq!((e[0].0.as_str(), e[0].1, e[0].2), ("App.tsx", 1, 19));
-    assert_eq!(e[0].3, "'morph0' has no export named 'camera' (it exports: CapabilityError, location, sensors)");
+    assert_eq!(e[0].3, "'morph0' has no export named 'camera' (it exports: CapabilityError, location, sensors, sms)");
     let lib = "export { camera } from \"morph0\";\n";
     let e = errors(&build(&files(&[("App.tsx", "import { camera } from \"./lib\";\nconsole.log(camera);\n"), ("lib.ts", lib)])));
     assert!(e.iter().any(|(p, l, _, m)| p == "lib.ts" && *l == 1 && m.contains("no export named 'camera'")), "{e:?}");
@@ -383,4 +383,29 @@ fn morph0_is_reached_only_by_static_imports_and_never_re_exported_from_the_entry
     assert!(e.iter().any(|(p, l, _, m)| p == "App.tsx" && *l == 1 && m.contains("can't re-export morph0")), "{e:?}");
     let e = errors(&build(&files(&[("App.tsx", "async function f() { return import(\"morph0\"); }\nf();\n")])));
     assert!(e.iter().any(|(_, _, _, m)| m.contains("import() is not supported")), "{e:?}");
+}
+
+/// The names the linker lets a Mini App import from `morph0` are exactly what packages/bridge puts on
+/// its module (`Object.defineProperty(<module>, "<name>", …)`): one added on either side alone fails here.
+#[test]
+fn morph0_exports_match_what_the_bridge_prelude_provides() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/bridge/src");
+    let mut provided: Vec<String> = Vec::new();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        for (i, _) in text.match_indices("Object.defineProperty(") {
+            let call = &text[i..];
+            let args = &call["Object.defineProperty(".len()..];
+            let Some((target, rest)) = args.split_once(',') else { continue };
+            if !(target.trim() == "module" || target.trim().ends_with(".module")) {
+                continue;
+            }
+            let name = rest.trim_start().trim_start_matches('"');
+            provided.push(name[..name.find('"').unwrap()].to_owned());
+        }
+    }
+    provided.sort();
+    let mut expected: Vec<String> = crate::link::MORPH0_EXPORTS.iter().map(|s| s.to_string()).collect();
+    expected.sort();
+    assert_eq!(provided, expected);
 }

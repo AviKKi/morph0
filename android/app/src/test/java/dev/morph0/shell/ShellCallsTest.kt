@@ -5,13 +5,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** The shell's own host.calls: shell.openCustomTab opens the device-code page (#22). */
+/** The shell's own host.calls: shell.openCustomTab opens the device-code page (#22), shell.openAppInfo Morph0's App info (#35). */
 class ShellCallsTest {
     private val opened = mutableListOf<String>()
+    private var appInfo = 0
     private val view = FakeHostView().also { view ->
         HostCallRouter().apply {
             registerShellCalls(this, "1.0", object : ShellActions {
                 override fun openCustomTab(url: String) { opened += url }
+                override fun openAppInfo() { appInfo++ }
             })
         }.installOn(view)
     }
@@ -35,5 +37,16 @@ class ShellCallsTest {
             assertEquals("shell.openCustomTab failed", view.call("shell.openCustomTab", data).rejected)
         }
         assertEquals(emptyList<String>(), opened)
+    }
+
+    @Test
+    fun `openAppInfo opens Morph0's App info and answers null (the SMS onboarding's deep link)`() {
+        HostCallSchemas.assertValid("shell.openAppInfo", "request", null)
+        val reply = view.call("shell.openAppInfo", null)
+        assertNull(reply.rejected)
+        HostCallSchemas.assertValid("shell.openAppInfo", "reply", reply.resolved)
+        assertEquals(1, appInfo)
+        assertEquals("shell.openAppInfo failed", view.call("shell.openAppInfo", mapOf("package" to "com.other")).rejected)
+        assertEquals(1, appInfo)
     }
 }

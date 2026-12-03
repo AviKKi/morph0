@@ -4,6 +4,7 @@ import dev.morph0.bridge.LocalStorageFiles
 import dev.morph0.bridge.LocationCalls
 import dev.morph0.bridge.NetworkCalls
 import dev.morph0.bridge.SensorCalls
+import dev.morph0.bridge.SmsCalls
 import dev.morph0.bridge.StorageCalls
 import java.io.File
 import java.util.concurrent.Executor
@@ -19,7 +20,7 @@ import java.util.concurrent.Executor
  *
  * [network] is the view's `fetch` (#33), behind its consent: answered when the user and the network
  * have, on whatever thread that is (NSH takes a reply from any thread). [sensors] and [location] (#34)
- * likewise, their readings and fixes coming as events.
+ * likewise, their readings and fixes coming as events; and [sms], its `sms.query` (#35).
  */
 fun miniAppRouter(
     storageDir: File,
@@ -27,6 +28,7 @@ fun miniAppRouter(
     network: NetworkCalls?,
     sensors: SensorCalls? = null,
     location: LocationCalls? = null,
+    sms: SmsCalls? = null,
 ): HostCallRouter {
     val router = HostCallRouter()
     val storage = StorageCalls(LocalStorageFiles(storageDir))
@@ -48,6 +50,7 @@ fun miniAppRouter(
         router.register("morph0.location.watch") { data, reply -> location.watch(data) { reply.resolve(it) } }
         router.register("morph0.location.unwatch") { data, reply -> reply.resolve(location.unwatch(data)) }
     }
+    if (sms != null) router.register("morph0.sms.query") { data, reply -> sms.query(data, { reply.resolve(it) }, { reply.reject(it) }) }
     return router
 }
 

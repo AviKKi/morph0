@@ -74,6 +74,8 @@ export type Consent = {
   set(app: string, capability: PromptingCapability, state: GrantState): Promise<void>;
   /** Drops a deleted Mini App's consent. */
   forget(app: string): Promise<void>;
+  /** Android refused a granted Capability (`bridge.osDenied`): for sms.read, the Host's onboarding (#35). Returns the unsubscribe. */
+  onOsDenied(listener: (denied: { app: string; capability: PromptingCapability }) => void): () => void;
 };
 
 /** [Consent] over the Bridge's host.calls and Kotlin's events. */
@@ -84,6 +86,7 @@ export function createConsent(call: HostCall, on: (event: string, listener: (dat
     grants: async (app) => ((await call("bridge.grants.get", { app })) as { grants: Partial<Record<PromptingCapability, GrantState>> }).grants,
     set: async (app, capability, state) => void (await call("bridge.grants.set", { app, capability, state })),
     forget: async (app) => void (await call("bridge.forget", { app })),
+    onOsDenied: (listener) => on("bridge.osDenied", (data) => listener(data as { app: string; capability: PromptingCapability })),
   };
 }
 
