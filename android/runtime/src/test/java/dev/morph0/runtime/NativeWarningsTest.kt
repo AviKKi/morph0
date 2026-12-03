@@ -61,4 +61,14 @@ class NativeWarningsTest {
         LogcatWarnings({ it.run() }, pid = 1, background = { it.run() }) { throw java.io.IOException("no logcat") }.during(0, 1) { got = it }
         assertEquals(emptyList<String>(), got)
     }
+
+    @Test
+    fun `reads the format logcat prints on the emulator (leading spaces, -v epoch)`() {
+        val captured = listOf(
+            "--------- beginning of main",
+            "         1796256937.541 16641 16763 E nsh     : js: uncaught exception: Error: Demo crash after 2 taps",
+            "         1796256937.600 16641 16707 W nsh     : nsh_core::core::classes: unknown classes: shadow-glow",
+        )
+        assertEquals(listOf("[nsh] unknown classes: shadow-glow"), NativeWarnings.parse(captured, 1796256937_000, 1796256938_000))
+    }
 }
