@@ -83,6 +83,8 @@ export type MiniAppActions = {
   /** Opens the Draft when there is one (what the Agent just made), else Stable. */
   open(app: string): Promise<void>;
   keep(app: string): Promise<void>;
+  /** Discards the Draft after the user confirms (#31); a never-kept Mini App goes with it. */
+  discard(app: string): Promise<void>;
   /** Changes whenever a Mini App does: cards read their app again. */
   changed: () => number;
 };
@@ -170,6 +172,9 @@ export function ChatCard(props: {
           </View>
           <View class="w-11" />
         </View>
+        <If when={chat.app() !== null && chat.rows().length === 0}>
+          <EditingHint app={chat.app()!} miniApps={props.miniApps} />
+        </If>
         <List
           testID="chat-list"
           each={chat.rows()}
@@ -413,7 +418,7 @@ function Reply(props: { row: () => ReplyRow; last: () => boolean; chat: Chat; on
         </Button>
       </If>
       <If when={props.miniApps && row().phase() === "done"}>
-        <Each of={row().apps()}>{(app) => <MiniAppCard app={app()} actions={props.miniApps!} />}</Each>
+        <Each of={row().apps()}>{(app) => <MiniAppCard app={app()} actions={props.miniApps!} proposed={proposedKeep(row(), app())} />}</Each>
       </If>
       <If when={row().ending()}>{(ending) => <Ending ending={ending()} last={props.last()} chat={props.chat} onSignInAgain={props.onSignInAgain} />}</If>
     </View>
@@ -437,11 +442,28 @@ function ToolLine(props: { tool: ToolRow }) {
   );
 }
 
+/** An empty Conversation opened with "Edit with chat" (#31): which Mini App it is about, and how edits land. */
+function EditingHint(props: { app: string; miniApps?: MiniAppActions }) {
+  const name = signal(props.app);
+  props.miniApps?.get(props.app).then((s) => name.set(s.name), () => {});
+  return (
+    <Text testID="chat-editing" class="px-5 py-2 text-sm text-muted-foreground">
+      {`Ask for a change to ${name()}. Edits go into a Draft that runs on a copy of its data; ${name()} stays as it is until you Keep.`}
+    </Text>
+  );
+}
+
+/** The reply's Agent called propose_keep for `app` (#31). */
+function proposedKeep(row: ReplyRow, app: string): boolean {
+  return row.tools().some((t) => t.card().proposedKeep === true && t.card().app === app);
+}
+
 /**
  * A Mini App the reply created or changed: its icon and name, "Draft" while it was never kept, Open, and
- * Keep while it has a Draft. Only the user keeps.
+ * Keep and Discard while it has a Draft. Only the user keeps. After the Agent's propose_keep it asks
+ * "Ready to keep?" (#31).
  */
-function MiniAppCard(props: { app: string; actions: MiniAppActions }) {
+function MiniAppCard(props: { app: string; actions: MiniAppActions; proposed?: boolean }) {
   const summary = signal<AppSummary | null>(null);
   const gone = signal(false);
   const busy = signal(false);
@@ -469,6 +491,11 @@ function MiniAppCard(props: { app: string; actions: MiniAppActions }) {
   return (
     <View testID={`miniapp-card-${props.app}`} class="gap-3 rounded-2xl border border-border bg-background px-4 py-3">
       <If when={!gone()} else={<Text class="text-sm text-muted-foreground">{`${props.app} was removed`}</Text>}>
+        <If when={props.proposed === true && summary()?.hasDraft === true}>
+          <Text testID={`ready-to-keep-${props.app}`} class="text-base font-semibold text-foreground">
+            Ready to keep?
+          </Text>
+        </If>
         <View class="flex-row items-center gap-3">
           <View style={{ width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: summary()?.icon.color ?? "#e5e7eb" }}>
             <Text style={{ fontSize: 22 }}>{summary()?.icon.emoji ?? ""}</Text>
@@ -494,6 +521,15 @@ function MiniAppCard(props: { app: string; actions: MiniAppActions }) {
               class="flex-1 rounded-xl border border-border px-4 py-2.5 active:bg-muted"
             >
               <Text class="text-center text-sm font-semibold text-foreground">Keep</Text>
+            </Button>
+          </If>
+          <If when={summary()?.hasDraft === true}>
+            <Button
+              testID={`discard-${props.app}`}
+              onPress={() => run("discard it", () => props.actions.discard(props.app))}
+              class="flex-1 rounded-xl border border-border px-4 py-2.5 active:bg-muted"
+            >
+              <Text class="text-center text-sm font-semibold text-destructive">Discard</Text>
             </Button>
           </If>
         </View>

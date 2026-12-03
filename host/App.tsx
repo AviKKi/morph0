@@ -33,7 +33,7 @@ const services = createServices();
         // The SMS onboarding's deep link (#35).
         openAppInfo: () => call("shell.openAppInfo").then(() => {}),
       }}
-      agent={{ runner, userMessage, tools: (id) => agentTurn(services, id) }}
+      agent={{ runner, userMessage, tools: (id, app) => agentTurn(services, id, app) }}
     />
   ));
 })();

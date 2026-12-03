@@ -1,8 +1,16 @@
 package dev.morph0.shell
 
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.ViewTreeObserver
+import android.view.WindowInsets
 import android.widget.FrameLayout
+import android.widget.TextView
 import com.longbridge.nsh.NshView
 import dev.morph0.runtime.MiniAppScreen
 import dev.morph0.runtime.MiniAppView
@@ -14,19 +22,26 @@ import java.util.concurrent.Executor
  * Mini App views full screen over the Host's view, in [container]. [onShown] hears whether one is shown.
  * Each view answers its Bridge calls on [io] ([miniAppRouter]); with a [bridge], its `fetch` too, behind
  * consent (#33).
+ *
+ * Over a shown view floats the "Edit with chat" button ([onEditWithChat], #31). A view with the Draft
+ * strip ([ViewSpec.draftStrip]) starts [DRAFT_STRIP_DP] below the status bar: the Host's view underneath
+ * draws the amber strip (Keep, Discard, reset Draft data, or Try Draft) in that gap, and NSH gives the
+ * Mini App no top safe area there, since no system bar overlaps it.
  */
 class NshMiniAppScreen(
     private val container: FrameLayout,
     private val io: Executor,
     private val onShown: (Boolean) -> Unit = {},
     private val bridge: MiniAppBridge? = null,
+    private val onEditWithChat: () -> Unit = {},
 ) : MiniAppScreen {
     /** The views on screen, with their Bridge (whose sensors and location run only while seen). */
     private val shown = linkedMapOf<NshView, ViewBridge?>()
     private var covered = false
     private var foreground = true
+    private val editButton: TextView by lazy { editWithChatButton() }
 
-    private class View(val nsh: NshView, val bridge: ViewBridge?) : MiniAppView {
+    private class View(val nsh: NshView, val bridge: ViewBridge?, val draftStrip: Boolean) : MiniAppView {
         override fun load(bundle: File): Boolean {
             val start = System.nanoTime()
             val loaded = nsh.loadBundleFile(bundle)
@@ -65,6 +80,7 @@ class NshMiniAppScreen(
     fun cover(covered: Boolean) {
         this.covered = covered
         for (nsh in shown.keys) nsh.visibility = if (covered) android.view.View.INVISIBLE else android.view.View.VISIBLE
+        editButton.visibility = if (covered) android.view.View.INVISIBLE else android.view.View.VISIBLE
         syncSeen()
     }
 
@@ -97,15 +113,18 @@ class NshMiniAppScreen(
         // nothing of the Host's.
         val viewBridge = bridge?.open(spec.app, spec.capabilities) { name, data -> nsh.send(name, data) }
         miniAppRouter(spec.storageDir, io, viewBridge?.network, viewBridge?.sensors, viewBridge?.location, viewBridge?.sms).installOn(NshViewTarget(nsh))
-        return View(nsh, viewBridge)
+        return View(nsh, viewBridge, spec.draftStrip)
     }
 
     override fun show(view: MiniAppView) {
         val nsh = (view as View).nsh
         nsh.visibility = if (covered) android.view.View.INVISIBLE else android.view.View.VISIBLE
-        container.addView(nsh, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val params = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        if (view.draftStrip) params.topMargin = systemBars().top + dp(DRAFT_STRIP_DP)
+        container.addView(nsh, params)
         shown[nsh] = view.bridge
         view.bridge?.shown(!covered && foreground)
+        showEditButton()
         onShown(true)
     }
 
@@ -113,8 +132,50 @@ class NshMiniAppScreen(
         container.removeView((view as View).nsh)
         shown.remove(view.nsh)
         view.bridge?.shown(false)
+        if (shown.isEmpty()) container.removeView(editButton)
         onShown(false)
     }
+
+    /** "Edit with chat", bottom right above the navigation bar, over the shown view. */
+    private fun showEditButton() {
+        container.removeView(editButton)
+        editButton.visibility = if (covered) android.view.View.INVISIBLE else android.view.View.VISIBLE
+        val params = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END)
+        params.rightMargin = dp(16) + systemBars().right
+        params.bottomMargin = dp(16) + systemBars().bottom
+        container.addView(editButton, params)
+    }
+
+    private fun editWithChatButton() = TextView(container.context).apply {
+        text = "Edit with chat"
+        contentDescription = "Edit with chat"
+        setTextColor(Color.WHITE)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setPadding(dp(16), dp(10), dp(16), dp(10))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(22).toFloat()
+            setColor(Color.parseColor("#E6111827"))
+        }
+        elevation = dp(6).toFloat()
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onEditWithChat() }
+    }
+
+    /** The system bars and cutout over the window, in px, as NSH measures its safe area. */
+    private fun systemBars(): Rect {
+        val insets = container.rootWindowInsets ?: return Rect()
+        return if (Build.VERSION.SDK_INT >= 30) {
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            Rect(bars.left, bars.top, bars.right, bars.bottom)
+        } else {
+            @Suppress("DEPRECATION")
+            Rect(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+        }
+    }
+
+    private fun dp(value: Int) = (value * container.resources.displayMetrics.density).toInt()
 
     /**
      * run_draft's view (#30): full size, under the Host's view (whose opaque background covers it), out of
@@ -131,3 +192,6 @@ class NshMiniAppScreen(
         container.removeView((view as View).nsh)
     }
 }
+
+/** The Host's Draft strip under the status bar (host/ui/DraftStrip.tsx DRAFT_STRIP_HEIGHT): the same height. */
+const val DRAFT_STRIP_DP = 48

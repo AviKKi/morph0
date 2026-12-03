@@ -2,7 +2,7 @@
 // so later changes can be matched to them), with NSH's agent overview adapted for Mini Apps, the Bridge's
 // .d.ts and the Mini App rules. NSH's pages themselves come on demand through nsh_docs.
 import { AGENT_TOOLS, MAX_FILES, MAX_SOURCE_BYTES } from "@morph0/contracts";
-import type { AgentToolName } from "@morph0/contracts";
+import type { AgentToolName, AppStore } from "@morph0/contracts";
 import { BRIDGE_DTS } from "./docs";
 import { COMMON_MISTAKES } from "./lint";
 import { MAX_FAILED_CYCLES } from "./tools";
@@ -23,6 +23,8 @@ const RULES = [
   "If a turn changes files and doesn't call run_draft, the Host runs the Draft when the turn ends and shows the user the result; you see it next turn. Run it yourself before you say it works.",
   "Crash report (from \"Ask Agent to fix\", attached to the user's message as JSON): it has the error, the stack mapped to path:line:col, the last console lines and whether the Stable or the Draft crashed. Read the files it points at, fix the cause, and run_draft until it runs clean. A fix of a Stable crash goes into a Draft like every edit; the user tries it and Keeps it.",
   "When the Draft runs clean, tell the user in a sentence or two what you built and that they can open it from the card in chat. Only the user can Keep: you may call propose_keep, but never claim the app is kept.",
+  "To edit an existing app, read its files first (list_files, read_file). The first edit creates its Draft: a copy of Stable's files, running on Draft data (a copy of the user's data). There is one Draft per app, shared by every Conversation: build on what is there.",
+  "If a tool says an app is being edited in another Conversation, tell the user and wait; don't create a copy of the app.",
   "Never discard a Draft unless the user asks; discard_draft asks them to confirm.",
   "Read NSH's docs (nsh_docs) for any element or module whose props you aren't sure of: there is no type check on the phone, so a wrong prop renders wrong silently.",
   "Be concise. Show file paths as `path`.",
@@ -32,7 +34,7 @@ const MINI_APP_RULES = `- Files: \`.ts\`/\`.tsx\` by relative path (\`App.tsx\`,
 - Imports: relative paths to the app's files, \`nsh\` and its modules, and \`morph0\` (the Bridge). No npm packages, no import cycles, no dynamic \`import()\` of local files.
 - Capabilities: declare every Capability the code uses in app.json (create_app, or update_app_info later): "storage" (always granted, no prompt), "network" (fetch to any https URL), "sms.read", "sensors", "location". The user grants each at its first use. An undeclared one throws a CapabilityError with code "undeclared" at once.
 - Handle a CapabilityError (denied, revoked, os_denied) in the UI: the app keeps running without the feature.
-- Data: keep it in \`localStorage\` (5 MB per app). The Draft runs on a copy of the real data. Keep data formats backward compatible, or migrate old data when the app loads, so a new version keeps the user's entries.
+- Data: keep it in \`localStorage\` (5 MB per app). The Draft runs on a copy of the real data, and once kept, the new Stable runs on the real data itself. Keep data formats backward compatible, or migrate old data when the app loads, so a new version keeps the user's entries: read old keys and shapes, add fields with defaults, never rename or drop a key without moving its data, and never clear the user's data. Before changing a format, read_data the Stable's to see what is stored.
 - The app id never changes; its name, description, icon and Capabilities can.`;
 
 /** The system prompt every Agent turn runs with. */
@@ -47,4 +49,28 @@ export function systemPrompt(): string {
     `<nsh>\n${NSH_OVERVIEW.trim()}\n</nsh>`,
     `<bridge>\nWhat a Mini App reaches beyond NSH: \`localStorage\` and \`fetch\` as on the web, and the \`morph0\` module. Its declarations:\n\n\`\`\`ts\n${BRIDGE_DTS.trim()}\n\`\`\`\n</bridge>`,
   ].join("\n\n");
+}
+
+/**
+ * What a Conversation opened from a Mini App ("Edit with chat", #31) starts with, after the system
+ * prompt: the app's id, its app.json and its file list (the Draft's when there is one, else Stable's).
+ * Only those: the Agent reads the files it needs.
+ */
+export async function editingContext(apps: AppStore, app: string): Promise<string> {
+  let body: string;
+  try {
+    const { hasStable, hasDraft, ...info } = await apps.get(app);
+    const version = hasDraft ? "draft" : "stable";
+    const files = await apps.listFiles(app, version);
+    const which = hasDraft ? (hasStable ? "Draft, not kept yet" : "Draft, never kept") : "Stable, no Draft yet";
+    body = [
+      `The user opened this Conversation from the Mini App "${info.name}" (id \`${app}\`) with "Edit with chat": unless they say otherwise, their requests are about this app. Edit it with its id; don't create a new app.`,
+      `app.json:\n${JSON.stringify(info, null, 2)}`,
+      `Files (${which}):\n${files.map((f) => `- ${f}`).join("\n")}`,
+      "Your first edit creates the Draft. Keep its data backward compatible, or migrate on load.",
+    ].join("\n\n");
+  } catch {
+    body = `The user opened this Conversation from the Mini App \`${app}\`, which no longer exists.`;
+  }
+  return `<editing_app>\n${body}\n</editing_app>`;
 }

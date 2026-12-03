@@ -10,6 +10,7 @@ import { createTurnRunner, userMessage } from "@morph0/turn-runner";
 import type { CrashReport } from "@morph0/contracts";
 import { effect, host, mount, Storage } from "nsh";
 import { agentTurn } from "../agent";
+import { createMiniAppView } from "../mini-app-view";
 import { watchApps } from "../services";
 import { chatStats } from "../ui/Chat";
 import { DEFAULT_CHOICE } from "../ui/chat-state";
@@ -32,7 +33,9 @@ runtime.open = (app, version) => (opened.push(`${app}:${version}`), open(app, ve
 const files = createHostFiles((name, data) => host.call(name, data ?? null));
 // No consent prompts either: the Bridge's calls answer as for a Mini App never asked.
 const consent = { onRequest: () => () => {}, answer: async () => {}, grants: async () => ({}), set: async () => {}, forget: async () => {}, onOsDenied: () => () => {} };
-const services = { apps, runtime, builder, appsChanged: changed, conversations: createConversationStore(files, { defaultChoice: DEFAULT_CHOICE }), consent };
+// The shown Mini App (#31): Kotlin's runtime.action events come as host.send("runtime.action", …).
+const view = createMiniAppView({ apps, runtime, on: (event, listener) => host.on(event, listener), forget: consent.forget });
+const services = { apps, runtime: view.runtime, builder, appsChanged: changed, conversations: createConversationStore(files, { defaultChoice: DEFAULT_CHOICE }), consent, view };
 const runner = createTurnRunner({ auth, fetch: codex.fetch, stallTimeoutMs: params.stallTimeoutMs ?? 400 });
 
 host.on("test.approve", () => auth.approve());
@@ -50,7 +53,17 @@ host.on("test.crash", (report) => {
 host.on("test.stats", () => {
   const requests = codex.requests();
   const lastBody = requests.length > 0 ? JSON.stringify(requests[requests.length - 1].body) : "";
-  Storage.setItem("stats", JSON.stringify({ ...chatStats, requests: requests.length, aborted: requests.filter((r) => r.aborted).length, lastBody, opened, apps: summaries }));
+  Storage.setItem("stats", JSON.stringify({ ...chatStats, requests: requests.length, aborted: requests.filter((r) => r.aborted).length, lastBody, opened, apps: summaries, shown: view.shown() }));
+});
+// A Mini App kept once, with files and real data, before the test edits it (#31).
+host.on("test.seed", async (data) => {
+  const seed = data as { name: string; files: Record<string, string>; data?: Record<string, string>; draft?: Record<string, string> };
+  const { id } = await apps.create({ name: seed.name, description: "Seeded.", icon: { emoji: "💰", color: "#22aa55" }, capabilities: ["storage"] });
+  for (const [path, content] of Object.entries(seed.files)) await apps.writeFile(id, path, content);
+  await apps.keep(id);
+  for (const [key, value] of Object.entries(seed.data ?? {})) await store.writeData(id, "stable", key, value);
+  for (const [path, content] of Object.entries(seed.draft ?? {})) await apps.writeFile(id, path, content);
+  Storage.setItem("seeded", id);
 });
 /** The Mini Apps as they are after each change, for test.stats. */
 let summaries: { id: string; hasStable: boolean; hasDraft: boolean }[] = [];
@@ -62,5 +75,5 @@ effect(() => {
 (async () => {
   if (params.signedIn !== false) await auth.signIn(() => auth.approve());
   if (params.failNextRefresh) auth.failNextRefresh(params.failNextRefresh);
-  mount(() => <HostUI auth={auth} services={services} shell={{ ping: async () => "harness", openCustomTab: async () => {}, turnService: (running) => host.call("shell.turnService", { running }).then(() => {}) }} agent={{ runner, userMessage, tools: params.agentTools ? (id) => agentTurn(services, id) : undefined }} />);
+  mount(() => <HostUI auth={auth} services={services} shell={{ ping: async () => "harness", openCustomTab: async () => {}, turnService: (running) => host.call("shell.turnService", { running }).then(() => {}) }} agent={{ runner, userMessage, tools: params.agentTools ? (id, app) => agentTurn(services, id, app) : undefined }} />);
 })();

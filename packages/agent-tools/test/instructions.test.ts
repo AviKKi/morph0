@@ -1,7 +1,8 @@
 // The Agent's instructions and the chat's tool cards.
 import { describe, expect, test } from "nsh/test";
 import { AGENT_TOOL_NAMES } from "@morph0/contracts";
-import { COMMON_MISTAKES, doneCard, NSH_DOCS, runningCard, systemPrompt } from "../index";
+import { FakeAppStore } from "@morph0/contracts/fakes";
+import { COMMON_MISTAKES, doneCard, editingContext, NSH_DOCS, runningCard, systemPrompt } from "../index";
 
 describe("systemPrompt", () => {
   const prompt = systemPrompt();
@@ -50,6 +51,33 @@ describe("systemPrompt", () => {
   });
 });
 
+describe("editingContext: a Conversation opened from a Mini App (#31)", () => {
+  const budget = { name: "Budget", description: "Track spending.", icon: { emoji: "💰", color: "#22aa55" }, capabilities: ["storage" as const] };
+
+  test("names the app's id and carries its app.json and file list, Stable's until there is a Draft", async () => {
+    const apps = new FakeAppStore();
+    const { id } = await apps.create(budget);
+    await apps.writeFile(id, "lib/money.ts", "export {};");
+    await apps.keep(id);
+    const context = await editingContext(apps, id);
+    expect(context.startsWith("<editing_app>")).toBe(true);
+    expect(context.endsWith("</editing_app>")).toBe(true);
+    expect(context).toContain('opened this Conversation from the Mini App "Budget" (id `budget`)');
+    expect(context).toContain(JSON.stringify({ id, ...budget }, null, 2));
+    expect(context).toContain("Files (Stable, no Draft yet):\n- App.tsx\n- lib/money.ts");
+    expect(context).toContain("backward compatible");
+    // No file contents: only what the spec preloads.
+    expect(context.includes("export {};")).toBe(false);
+
+    await apps.writeFile(id, "lib/chart.ts", "x");
+    expect(await editingContext(apps, id)).toContain("Files (Draft, not kept yet):\n- App.tsx\n- lib/chart.ts\n- lib/money.ts");
+  });
+
+  test("a Mini App deleted since says so instead of failing the turn", async () => {
+    expect(await editingContext(new FakeAppStore(), "gone")).toContain("Mini App `gone`, which no longer exists");
+  });
+});
+
 describe("tool cards", () => {
   test("one line per call, from the tool's arguments and details", () => {
     expect(runningCard("edit_file", { app: "a", path: "components/Chart.tsx", edits: [] }).text).toBe("Editing `components/Chart.tsx`…");
@@ -58,6 +86,9 @@ describe("tool cards", () => {
       problem: false,
       app: "a",
     });
+    // propose_keep (#31): its Mini App card asks "Ready to keep?"; a failed one asks nothing.
+    expect(doneCard("propose_keep", { app: "a" }, { isError: false, text: "", details: { app: "a" } })).toEqual({ text: "Ready to keep?", problem: false, app: "a", proposedKeep: true });
+    expect(doneCard("propose_keep", { app: "a" }, { isError: true, text: "A has no Draft to keep.", details: null }).proposedKeep).toBe(undefined);
     expect(doneCard("write_file", { app: "a", path: "App.tsx" }, { isError: false, text: "", details: { app: "a", errors: ["App.tsx:2:3: x", "App.tsx:4:1: y"] } })).toMatchObject({
       text: "Wrote `App.tsx`: 2 syntax errors",
       problem: true,

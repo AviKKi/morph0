@@ -149,7 +149,8 @@ export const HOST_NOTE = "morph0HostNote";
 export type AgentDeps = {
   runner: TurnRunner;
   userMessage: (input: UserInput, at?: number) => Json;
-  tools?: (conversationId: string) => TurnTools;
+  /** `app`: the Mini App the Conversation was opened for ("Edit with chat", #31), whose context the turn starts with. */
+  tools?: (conversationId: string, app: string | null) => TurnTools | Promise<TurnTools>;
 };
 
 /** What a chat needs: the Agent, where its Conversation is kept, and the turn service to hold while a turn runs. */
@@ -312,7 +313,7 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
       // A new Conversation takes its choice from the store (the last one made) before its first turn.
       // The edit locks' owner: the Conversation, or (it couldn't be saved) a name for this turn alone.
       const conversation = (await ensureCreated()) ?? `unsaved-${rowId("c")}`;
-      turn = deps.tools?.(conversation) ?? null;
+      turn = (await deps.tools?.(conversation, app)) ?? null;
       const messages = entries.slice(0, at).map((e) => historyOf(e, deps));
       const systemPrompt = turn?.systemPrompt ?? SYSTEM_PROMPT;
       outcome = await deps.runner.run({ messages, input, choice: choice(), systemPrompt, tools: turn?.tools ?? [], signal: controller.signal }, onEvent);

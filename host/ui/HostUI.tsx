@@ -15,6 +15,8 @@ import { CapabilitySettings } from "./CapabilitySettings";
 import { ConsentScreen } from "./ConsentScreen";
 import type { ConsentRequest } from "../services";
 import { CrashScreen, startDraftForFix } from "./CrashScreen";
+import { confirmDiscard } from "./draft-dialogs";
+import { DraftStrip } from "./DraftStrip";
 import { Home } from "./Home";
 import { Settings } from "./Settings";
 import { SmsOnboarding } from "./SmsOnboarding";
@@ -118,9 +120,20 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
       chatOpen.set(false);
       await services.runtime.open(app, version);
     },
-    keep: (app) => services.apps.keep(app),
+    keep: (app) => services.view.keep(app),
+    // Discard from the card asks first, as the Draft strip does (#31).
+    discard: async (app) => {
+      if (await confirmDiscard(await services.apps.get(app))) await services.view.discard(app);
+    },
     changed: services.appsChanged,
   };
+  // "Edit with chat" over a Mini App (#31): always a new Conversation about it (its view has closed).
+  cleanup(
+    services.view.onEditWithChat((app) => {
+      chats.startNew({ app });
+      chatOpen.set(true);
+    }),
+  );
 
   return (
     <NavStack state={nav} class="flex-1 bg-background">
@@ -155,6 +168,8 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
                     />
                   }
                 />
+                {/* Over the page, in the gap Kotlin leaves above a Mini App with a Draft (#31). */}
+                <DraftStrip services={services} />
                 {/* Keyed by the chat: another Conversation gets a card of its own. */}
                 <Each of={chats.current() ? [chats.current()!] : []}>
                   {(chat) => (

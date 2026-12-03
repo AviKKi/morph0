@@ -90,6 +90,8 @@ class MainActivity : Activity() {
                 gate, UrlConnectionTransport(), AndroidSensorSource(this, deviceHandler), AndroidLocationSource(this, deviceHandler),
                 TelephonySmsSource(contentResolver), network,
             ),
+            // Its floating "Edit with chat" (#31) tells the Host through MiniAppViews.
+            onEditWithChat = { miniApps.editWithChat() },
         )
         miniApps = MiniAppViews(screen, store::resolve, { name, data -> view.send(name, data) }, schedule = { ui.postDelayed(it, 100) })
         // run_draft's hidden runs (#30): set up as runtime.open sets a view up, timed on the UI thread.

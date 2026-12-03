@@ -200,6 +200,24 @@ describe("views", () => {
     expect(w.shown.has(id)).toBe(false);
   });
 
+  test("beside the bundle, chrome.json tells Kotlin to leave room for the Host's Draft strip (#31)", async () => {
+    const w = world();
+    const id = await kept(w);
+    const chrome = async (version: Version) => JSON.parse((await w.files.read(`apps/${id}/build/${version}/chrome.json`))!);
+    await w.runtime.open(id, "stable");
+    expect(await chrome("stable")).toEqual({ draftStrip: false });
+    await w.apps.writeFile(id, "lib/label.ts", `export const label = "d";\n`);
+    // A Stable with a Draft pending ("Try Draft"), and the Draft itself (Keep, Discard).
+    await w.runtime.open(id, "stable");
+    expect(await chrome("stable")).toEqual({ draftStrip: true });
+    await w.runtime.open(id, "draft");
+    expect(await chrome("draft")).toEqual({ draftStrip: true });
+    // run_draft's hidden view isn't shown, so it writes none (Kotlin's HiddenRuns ignores one left from an open).
+    await w.files.remove(`apps/${id}/build/draft/chrome.json`);
+    await w.runtime.runDraft(id);
+    expect(await w.files.exists(`apps/${id}/build/draft/chrome.json`)).toBe(false);
+  });
+
   test("a crash's stack is mapped to source paths through the shown bundle's map", async () => {
     const w = world();
     const id = await kept(w);

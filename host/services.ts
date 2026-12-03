@@ -9,6 +9,8 @@ import type { AppStore, Builder, Capability, ConversationStore, HostCall, Runtim
 import { createConversationStore } from "@morph0/conversations";
 import { createHostFiles } from "@morph0/host-files";
 import { createRuntime } from "@morph0/runtime";
+import { createMiniAppView } from "./mini-app-view";
+import type { MiniAppView } from "./mini-app-view";
 import { DEFAULT_CHOICE } from "./ui/chat-state";
 
 export type Services = {
@@ -20,6 +22,8 @@ export type Services = {
   /** Changes after every change to a Mini App (the Agent's or the user's): the launcher reads it. */
   appsChanged: () => number;
   consent: Consent;
+  /** The shown Mini App, its "Edit with chat", and the user's Keep / Discard / reset Draft data / Try Draft (#31). */
+  view: MiniAppView;
 };
 
 /**
@@ -96,7 +100,7 @@ export function createServices(): Services {
   const { apps, changed } = watchApps(createAppStore(files));
   const builder = createBuilder(call);
   const info = appInfo();
-  const runtime = createRuntime({
+  const runtimeCore = createRuntime({
     call,
     on: (event, listener) => host.on(event, listener),
     apps,
@@ -116,5 +120,7 @@ export function createServices(): Services {
   const conversations = createConversationStore(files, { defaultChoice: DEFAULT_CHOICE });
   // Capability consent (#33): the dialog and the settings toggles.
   const consent = createConsent(call, (event, listener) => host.on(event, listener));
-  return { apps, runtime, conversations, consent, builder, appsChanged: changed };
+  // Every open goes through the view (#31), so the Draft strip knows what is shown.
+  const view = createMiniAppView({ apps, runtime: runtimeCore, on: (event, listener) => host.on(event, listener), forget: (app) => consent.forget(app) });
+  return { apps, runtime: view.runtime, conversations, consent, builder, appsChanged: changed, view };
 }

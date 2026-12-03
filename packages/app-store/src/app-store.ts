@@ -105,6 +105,17 @@ export function createAppStore(files: HostFiles): AppStore {
     await files.copy(paths.code("stable"), paths.code("draft"));
   }
 
+  /**
+   * What a Draft leaves besides its code and data once it is kept or discarded: its bundle, logs and
+   * crash record. The next Draft starts clean, so read_logs("draft") never shows an older Draft's lines.
+   */
+  async function endDraft(id: string) {
+    const paths = appPaths(id);
+    await files.remove(paths.bundle("draft"));
+    await files.remove(paths.logs("draft"));
+    await files.remove(paths.crash("draft"));
+  }
+
   async function copyOrClear(from: string, to: string) {
     if (await files.exists(from)) await files.copy(from, to);
     else await files.remove(to);
@@ -193,6 +204,7 @@ export function createAppStore(files: HostFiles): AppStore {
       const paths = appPaths(id);
       await files.move(paths.code("draft"), paths.code("stable"));
       await files.remove(paths.data("draft"));
+      await endDraft(id);
     },
 
     async discard(id) {
@@ -205,7 +217,7 @@ export function createAppStore(files: HostFiles): AppStore {
       }
       await files.remove(paths.code("draft"));
       await files.remove(paths.data("draft"));
-      await files.remove(paths.bundle("draft"));
+      await endDraft(id);
     },
 
     async resetDraftData(id) {
