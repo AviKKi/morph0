@@ -7,10 +7,11 @@
 // There is no shell, no app deletion and no data write: the store's deleteApp and the Bridge's storage
 // are not reachable from here.
 import { AGENT_TOOLS, formatDiagnostic } from "@morph0/contracts";
-import type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, AppStore, Builder, Json, ReleaseLock, RunResult, Runtime, ToolResult, Version } from "@morph0/contracts";
+import type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, AppStore, Builder, Json, ReleaseLock, RunResult, Runtime, SourceFiles, ToolResult, Version } from "@morph0/contracts";
 import { lookUpDocs, NSH_DOCS } from "./docs";
 import type { NshDocs } from "./docs";
 import { applyEdits, prepareEditArguments } from "./edit-diff";
+import { lintFiles } from "./lint";
 
 export type AgentToolsDeps = {
   apps: AppStore;
@@ -30,7 +31,23 @@ export type AgentTools = {
   tools: AgentToolSet;
   /** Ends the turn's hold on the Mini Apps it edited. Safe to call twice. */
   releaseLocks(): void;
+  /** The Mini Apps whose files this turn changed after their last run_draft (or never ran), in order. */
+  unrun(): string[];
+  /**
+   * The turn-end auto-run (#32): runs each `unrun` Mini App's Draft as run_draft would and reports it,
+   * `details.auto` set. A Mini App whose Draft is gone (discarded) is skipped. Never throws for a broken
+   * Draft; a run that can't happen at all is reported as an error result.
+   */
+  autoRun(signal?: AbortSignal): Promise<AutoRun[]>;
 };
+
+/** One turn-end auto-run: what run_draft would have returned, for the chat's card and the Conversation. */
+export type AutoRun = { app: string; isError: boolean; text: string; details: Json };
+
+/** The stopping rule (spec "Agent tools and instructions"): failed build/run cycles in a row per turn. */
+export const MAX_FAILED_CYCLES = 5;
+
+const STOPPED = `Stopped after ${MAX_FAILED_CYCLES} failed build/run cycles in a row. Don't change or run the Draft again this turn: tell the user what is still broken and what you tried. They can say "keep trying" to let you go on.`;
 
 /** One-line tool card labels (the contract wants a short label per tool). */
 const LABELS: { [K in AgentToolName]: string } = {
@@ -58,10 +75,27 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
   const { apps, builder, runtime } = deps;
   const docs = deps.docs ?? NSH_DOCS;
   const locks = new Map<string, ReleaseLock>();
+  /** Mini Apps changed since their last run_draft this turn, in the order first changed. */
+  const changed = new Set<string>();
+  /** run_draft failures in a row this turn; at MAX_FAILED_CYCLES the turn stops changing and running. */
+  let failedCycles = 0;
+  let stopped = false;
 
-  /** Takes the Mini App's edit lock for this turn, once. */
+  /** Takes the Mini App's edit lock for this turn, once. Refused once the stopping rule has fired. */
   async function editing(app: string) {
+    if (stopped) throw new Error(STOPPED);
     if (!locks.has(app)) locks.set(app, await apps.lockForEdit(app, deps.conversationId));
+  }
+
+  /** Runs the Draft and reports it with the Host lint of its files: run_draft's result. */
+  async function runAndReport(app: string, signal?: AbortSignal): Promise<{ result: RunResult; text: string; details: Record<string, Json> }> {
+    const result = await runtime.runDraft(app, { signal });
+    // It ran: nothing left for the turn-end auto-run (a run that threw leaves the app to it).
+    changed.delete(app);
+    // A Draft gone meanwhile (discarded) has nothing to lint; the run's report still stands.
+    const lintWarnings = lintFiles(await draftFiles(apps, app).catch(() => ({}))).map(formatDiagnostic);
+    const text = runReport(result) + (lintWarnings.length > 0 ? `\n\nLint warnings (common NSH mistakes: each renders wrong silently, so fix them):\n${lintWarnings.join("\n")}` : "");
+    return { result, text, details: { app, ...(result as unknown as Record<string, Json>), lintWarnings } };
   }
 
   /** Compiles one file of the Draft alone and says how it went. */
@@ -81,8 +115,10 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
     },
 
     create_app: async (p) => {
+      if (stopped) throw new Error(STOPPED);
       const app = await apps.create({ name: p.name, description: p.description, icon: p.icon, capabilities: p.capabilities });
       await editing(app.id);
+      changed.add(app.id);
       return reply(
         `Created ${app.name} with id ${app.id}. It exists only as a Draft holding a starter App.tsx; write its files, then run_draft. The id never changes.`,
         { app: app.id, name: app.name },
@@ -109,6 +145,7 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
     write_file: async ({ app, path, content }) => {
       await editing(app);
       await apps.writeFile(app, path, content);
+      changed.add(app);
       return compiled(app, path, content, `Wrote ${path} (${lineCount(content)} lines).`);
     },
 
@@ -117,18 +154,25 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
       const before = await apps.readFile(app, await readable(apps, app), path);
       const { content, firstChangedLine } = applyEdits(before, edits, path);
       await apps.writeFile(app, path, content);
+      changed.add(app);
       return compiled(app, path, content, `Successfully replaced ${edits.length} block(s) in ${path}.`, { firstChangedLine });
     },
 
     delete_file: async ({ app, path }) => {
       await editing(app);
       await apps.deleteFile(app, path);
+      changed.add(app);
       return reply(`Deleted ${path}.`, { app, path });
     },
 
     run_draft: async ({ app }, signal) => {
-      const result = await runtime.runDraft(app, { signal });
-      return reply(runReport(result), { app, ...(result as unknown as Record<string, Json>) });
+      if (stopped) throw new Error(STOPPED);
+      const { result, text, details } = await runAndReport(app, signal);
+      failedCycles = result.ok ? 0 : failedCycles + 1;
+      if (failedCycles < MAX_FAILED_CYCLES) return reply(text, details);
+      stopped = true;
+      const stop = `That is ${MAX_FAILED_CYCLES} failed build/run cycles in a row: stop now. Don't call more tools this turn. Tell the user in a few sentences what is still broken and what you tried; they can say "keep trying" to let you go on.`;
+      return reply(`${text}\n\n${stop}`, { ...details, stopped: true });
     },
 
     read_logs: async ({ app, version, lines }) => {
@@ -183,7 +227,30 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
       for (const release of locks.values()) release();
       locks.clear();
     },
+    unrun: () => [...changed],
+    async autoRun(signal) {
+      const runs: AutoRun[] = [];
+      for (const app of [...changed]) {
+        const summary = await apps.get(app).catch(() => null);
+        changed.delete(app);
+        if (!summary?.hasDraft) continue;
+        try {
+          const { text, details } = await runAndReport(app, signal);
+          runs.push({ app, isError: false, text, details: { ...details, auto: true } });
+        } catch (error) {
+          runs.push({ app, isError: true, text: error instanceof Error ? error.message : String(error), details: { app, auto: true } });
+        }
+      }
+      return runs;
+    },
   };
+}
+
+/** The Draft's source files, for the lint. */
+async function draftFiles(apps: AppStore, app: string): Promise<SourceFiles> {
+  const files: Record<string, string> = {};
+  for (const path of await apps.listFiles(app, "draft")) files[path] = await apps.readFile(app, "draft", path);
+  return files;
 }
 
 /** What the Agent's read tools see: the Draft when there is one, else Stable. */

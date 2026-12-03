@@ -6,7 +6,7 @@
 // nearly full.
 import { effect, Image, List, Scroll, signal, Text, View } from "nsh";
 import { Button, Input, Sheet, TextView } from "nsh/base";
-import type { AppSummary } from "@morph0/contracts";
+import type { AppSummary, CrashReport } from "@morph0/contracts";
 import type { Chat, ReplyEnding, ReplyRow, ToolRow, UserRow } from "./chat-state";
 import { formatReset } from "./chat-state";
 import { EFFORTS, effortLabel, formatTokens, MODELS, modelName } from "./models";
@@ -103,7 +103,8 @@ export function ChatCard(props: {
   const modelSheet = signal(false);
   const send = () => {
     const text = draft().trim();
-    if (text === "" || chat.busy()) return;
+    // A crash card ("Ask Agent to fix") can go without a word of the user's.
+    if ((text === "" && !(chat.attachment() && !editing())) || chat.busy()) return;
     draft.set("");
     const edited = editing();
     editing.set(null);
@@ -196,6 +197,18 @@ export function ChatCard(props: {
               <QuietButton label="New Conversation" onPress={() => props.onNewConversation?.(chat.app())} />
             </View>
           </If>
+          <If when={chat.attachment()}>
+            {(crash) => (
+              <View class="mb-2 flex-row items-start gap-2">
+                <View class="flex-1">
+                  <CrashCard crash={crash()} testID="crash-attachment" />
+                </View>
+                <Button accessibilityLabel="Remove the crash report" onPress={() => chat.attach(null)} class="h-9 w-9 items-center justify-center rounded-full active:bg-muted">
+                  <Icon name="close" size={16} class="tint-muted-foreground" />
+                </Button>
+              </View>
+            )}
+          </If>
           <If when={editing()}>
             <View class="mb-2 flex-row items-center gap-2 pl-4">
               <Text class="flex-1 text-sm font-medium text-muted-foreground">Editing message</Text>
@@ -213,7 +226,7 @@ export function ChatCard(props: {
               submitBehavior="submit"
               returnKeyType="send"
               multiline
-              placeholder="Ask or build…"
+              placeholder={chat.attachment() ? "Add a note (optional)…" : "Ask or build…"}
               class="max-h-32 flex-1 py-2 text-base text-foreground"
             />
             {/* One button that is Send or Stop: swapping two buttons would leave the hidden one's state stale. */}
@@ -221,7 +234,7 @@ export function ChatCard(props: {
               testID="chat-send"
               accessibilityLabel={chat.busy() ? "Stop" : "Send"}
               onPress={() => (chat.busy() ? chat.stop() : send())}
-              disabled={!chat.busy() && draft().trim() === ""}
+              disabled={!chat.busy() && draft().trim() === "" && !chat.attachment()}
               class="h-10 w-10 items-center justify-center rounded-full bg-foreground active:opacity-80 disabled:opacity-30"
             >
               <If when={chat.busy()} else={<Icon name="send" class="tint-background" />}>
@@ -304,9 +317,40 @@ function ModelSheet(props: { chat: Chat; open: () => boolean; onClose: () => voi
   );
 }
 
+/**
+ * A crash report as a card (#32): which Mini App, Stable or Draft, the error and where it was thrown, and how
+ * many console lines go with it. In the composer before it is sent, then on the message it went with.
+ */
+export function CrashCard(props: { crash: CrashReport; testID: string }) {
+  const c = () => props.crash;
+  const frame = () => c().error.stack.split("\n").map((l) => l.trim()).find((l) => l.startsWith("at ")) ?? "";
+  return (
+    <View testID={props.testID} class="gap-1 rounded-2xl border border-destructive bg-background px-3 py-2.5">
+      <View class="flex-row items-center gap-2">
+        <Text class="flex-1 text-sm font-semibold text-foreground">{`${c().app} crashed`}</Text>
+        <Text style={{ fontSize: 12, fontWeight: "600", color: c().version === "draft" ? "#b45309" : "#475569" }}>{c().version === "draft" ? "Draft" : "Stable"}</Text>
+      </View>
+      <Text style={{ fontFamily: "monospace", fontSize: 12, color: "#b91c1c", numberOfLines: 3 }}>{c().error.message}</Text>
+      <If when={frame() !== ""}>
+        <Text style={{ fontFamily: "monospace", fontSize: 12 }} class="text-muted-foreground">{frame()}</Text>
+      </If>
+      <Text class="text-xs text-muted-foreground">
+        {`${c().console.length} console line${c().console.length === 1 ? "" : "s"} attached${c().version === "stable" ? " · the fix goes into a Draft" : ""}`}
+      </Text>
+    </View>
+  );
+}
+
 function UserBubble(props: { row: () => UserRow; editing: () => boolean; onEdit: (row: UserRow) => void }) {
   return (
-    <View class="items-end">
+    <View class="items-end gap-2">
+      <If when={props.row().crash}>
+        {(crash) => (
+          <View class="w-[85%]">
+            <CrashCard crash={crash()} testID="crash-card" />
+          </View>
+        )}
+      </If>
       <View
         accessibilityHint="Long press to edit and resend"
         onLongPress={() => props.onEdit(props.row())}

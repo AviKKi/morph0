@@ -14,7 +14,7 @@ import { ConversationDrawer, HistoryButton } from "./Conversations";
 import { CapabilitySettings } from "./CapabilitySettings";
 import { ConsentScreen } from "./ConsentScreen";
 import type { ConsentRequest } from "../services";
-import { CrashScreen } from "./CrashScreen";
+import { CrashScreen, startDraftForFix } from "./CrashScreen";
 import { Home } from "./Home";
 import { Settings } from "./Settings";
 import { SmsOnboarding } from "./SmsOnboarding";
@@ -72,6 +72,17 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
   const leftCrash = (app: string) => {
     if (handover === app) handover = null;
     else services.runtime.close(app).catch(() => {});
+  };
+  // "Ask Agent to fix" (#32): home, with a new Conversation for the app and the crash card in its composer.
+  // Leaving the crash screen closes the crashed view; nothing is sent until the user sends it. A Stable
+  // crash starts a Draft, where the fix goes.
+  const askAgentToFix = (report: CrashReport) => {
+    if (report.version === "stable") {
+      startDraftForFix(services.apps, report.app).catch((e) => console.warn(`Couldn't start a Draft of ${report.app}: ${e instanceof Error ? e.message : String(e)}`));
+    }
+    goHome();
+    chats.startNew({ app: report.app, crash: report });
+    chatOpen.set(true);
   };
   const restartAfterCrash = (route: Route & { name: "crash" }) => {
     nav.remove(route);
@@ -190,6 +201,7 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
                   report={route.report}
                   problem={route.problem}
                   onRestart={() => restartAfterCrash(route)}
+                  onAskAgent={() => askAgentToFix(route.report)}
                   onLeave={() => leftCrash(route.report.app)}
                 />
               </NavPage>

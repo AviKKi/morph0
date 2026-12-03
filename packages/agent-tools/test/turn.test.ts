@@ -17,13 +17,14 @@ function replies(steps: readonly Step[]): ScriptedReply[] {
   return steps.map((step, i) => ("tool" in step ? codexReplies.toolCall({ name: step.tool, args: step.args, callId: `call_${i}` }, { id: `${i}` }) : codexReplies.text(step.text, { id: `${i}` })));
 }
 
-async function turn(steps: readonly Step[], text: string) {
+async function turn(steps: readonly Step[], text: string, setUp: (runtime: FakeRuntime) => void = () => {}) {
   const auth = new FakeProviderAuth();
   await auth.signIn(() => auth.approve());
   const codex = scriptedCodex(replies(steps));
   const apps = new FakeAppStore();
   const builder = new FakeBuilder();
   const runtime = new FakeRuntime(apps, builder);
+  setUp(runtime);
   const agent = createAgentTools({ apps, builder, runtime, conversationId: "c1", confirmDiscard: async () => false });
   const runner = createTurnRunner({ auth, fetch: codex.fetch, stallTimeoutMs: 2000 });
   const events: TurnEvent[] = [];
@@ -32,7 +33,7 @@ async function turn(steps: readonly Step[], text: string) {
     (e) => events.push(e),
   );
   agent.releaseLocks();
-  return { outcome, events, apps, codex };
+  return { outcome, events, apps, codex, agent };
 }
 
 describe("a scripted turn builds the fixture Mini App", () => {
@@ -76,5 +77,43 @@ describe("a scripted turn builds the fixture Mini App", () => {
     expect(outcome.status).toBe("completed");
     expect(events.some((e) => e.type === "tool_start")).toBe(false);
     expect(await apps.list()).toEqual([]);
+  });
+});
+
+describe("the stopping rule in a scripted turn", () => {
+  const broken = `import { mount, Text } from "nsh";\nthrow new Error("still-broken");\nmount(() => <Text>x</Text>);\n`;
+  const steps: Step[] = [
+    { tool: "create_app", args: { name: "Broken", description: "Never runs.", icon: { emoji: "💥", color: "#aa2222" }, capabilities: ["storage"] } },
+    { tool: "write_file", args: { app: "broken", path: "App.tsx", content: broken } },
+    ...Array.from({ length: 5 }, (): Step => ({ tool: "run_draft", args: { app: "broken" } })),
+    // The model tries once more anyway: refused.
+    { tool: "edit_file", args: { app: "broken", path: "App.tsx", edits: [{ oldText: "still-broken", newText: "fixed?" }] } },
+    { text: "I stopped after 5 failed runs: App.tsx still throws `still-broken` at line 2. Say \"keep trying\" and I'll go on." },
+  ];
+
+  test("after 5 failed run_drafts the Agent is told to stop, further changes are refused, and the turn ends with its report", async () => {
+    const { outcome, events, apps, codex } = await turn(steps, "Build me something broken", (runtime) =>
+      runtime.scriptView("broken", { throws: { message: "Error: still-broken", marker: "still-broken" } }),
+    );
+    expect(outcome.status).toBe("completed");
+    const ends = events.filter((e): e is Extract<TurnEvent, { type: "tool_end" }> => e.type === "tool_end");
+    const runs = ends.filter((e) => e.name === "run_draft");
+    expect(runs.length).toBe(5);
+    expect(runs.map((r) => (r.details as { stopped?: boolean }).stopped === true)).toEqual([false, false, false, false, true]);
+    expect(runs[4].text).toContain("stop now");
+    const refused = ends[ends.length - 1];
+    expect(refused).toMatchObject({ name: "edit_file", isError: true });
+    expect(refused.text).toContain("Stopped after 5 failed build/run cycles");
+    expect(await apps.readFile("broken", "draft", "App.tsx")).toBe(broken);
+    // The model saw the stop, and the refusal, before its last word.
+    const last = JSON.stringify(codex.requests()[codex.requests().length - 1].body);
+    expect(last).toContain("stop now");
+    expect(last).toContain("Stopped after 5 failed build/run cycles");
+    expect(events.filter((e) => e.type === "text_delta").map((e) => (e as { delta: string }).delta).join("")).toContain("keep trying");
+  });
+
+  test("a turn that wrote files and never ran them leaves them for the turn-end auto-run", async () => {
+    const { agent } = await turn([steps[0], steps[1], { text: "Done." }], "Build me something");
+    expect(agent.unrun()).toEqual(["broken"]);
   });
 });

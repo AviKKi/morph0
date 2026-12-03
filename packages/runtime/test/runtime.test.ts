@@ -3,7 +3,7 @@
 // builder and app-store are the contracts' fakes: this checks the runtime alone.
 import { describe, expect, test } from "nsh/test";
 import { validateHostMessage } from "@morph0/contracts";
-import type { Builder, CrashReport, Json, LinkResult, SourceFiles, Version } from "@morph0/contracts";
+import type { Builder, CrashReport, Diagnostic, Json, LinkResult, SourceFiles, Version } from "@morph0/contracts";
 import { runtimeContract } from "@morph0/contracts/contract";
 import type { RuntimeWorld, ViewScript } from "@morph0/contracts/contract";
 import { createFakeHost, FakeAppStore, FakeBuilder, FakeHostFiles } from "@morph0/contracts/fakes";
@@ -20,13 +20,16 @@ const layout: RuntimeLayout = {
 /** A Builder that counts its links: a cached bundle is not linked again. */
 class CountingBuilder implements Builder {
   links = 0;
+  /** Warnings every good link reports (the compiler's, e.g. NSH's unknown classes). */
+  warnings: Diagnostic[] = [];
   private inner = new FakeBuilder();
   compileFile(path: string, source: string) {
     return this.inner.compileFile(path, source);
   }
-  link(files: SourceFiles): Promise<LinkResult> {
+  async link(files: SourceFiles): Promise<LinkResult> {
     this.links++;
-    return this.inner.link(files);
+    const linked = await this.inner.link(files);
+    return linked.ok ? { ...linked, warnings: [...linked.warnings, ...this.warnings] } : linked;
   }
   mapStack(stack: string, map: string) {
     return this.inner.mapStack(stack, map);
@@ -234,6 +237,45 @@ describe("views", () => {
     w.shown.delete(id);
     w.send("runtime.action", { app: id, version: "stable", action: "back" });
     await expect(w.runtime.restart(id)).rejects.toThrow();
+  });
+});
+
+describe("run_draft for the fix loop (#32)", () => {
+  test("each run's console and runtime error go to the Draft's logs, so read_logs(draft) shows the last run", async () => {
+    const w = world();
+    const id = await kept(w);
+    await w.apps.writeFile(id, "lib/label.ts", `export const label = "d";\n`);
+    w.scriptView(id, { console: [["log", "rendering"], ["warn", "total is NaN"]], throws: { message: "boom", marker: '"d"' } });
+    const result = await w.runtime.runDraft(id, { durationMs: 200 });
+    expect(result.runtimeError?.stack).toContain("lib/label.ts:1:");
+    const logs = await w.apps.readLogs(id, "draft");
+    expect(logs[0]).toBe("[run_draft] the Draft ran hidden for 200 ms");
+    expect(logs.slice(1, 3)).toEqual(["[log] rendering", "[warn] total is NaN"]);
+    expect(logs.slice(3).join("\n")).toContain("[crash] boom");
+    expect(logs.slice(3).join("\n")).toContain("lib/label.ts:1:");
+    expect(await w.apps.readLogs(id, "stable")).toEqual([]);
+  });
+
+  test("a Draft that doesn't build logs its build errors", async () => {
+    const w = world();
+    const id = await kept(w);
+    await w.apps.writeFile(id, "lib/label.ts", `export const label = (;\n`);
+    const result = await w.runtime.runDraft(id);
+    expect(result.ok).toBe(false);
+    const logs = await w.apps.readLogs(id, "draft");
+    expect(logs[0]).toBe("[run_draft] the Draft doesn't build");
+    expect(logs[1].startsWith("[build] lib/label.ts:1:")).toBe(true);
+  });
+
+  test("the compiler's warnings are forwarded as warn console lines, path:line:col, before the view's own", async () => {
+    const w = world();
+    const id = await kept(w);
+    w.builder.warnings = [{ path: "App.tsx", line: 3, col: 14, message: "unknown class `shadow-glow`", severity: "warning" }];
+    await w.apps.writeFile(id, "lib/label.ts", `export const label = "d";\n`);
+    w.scriptView(id, { console: [["warn", "from the view"]] });
+    const result = await w.runtime.runDraft(id, { durationMs: 200 });
+    expect(result.ok).toBe(true);
+    expect(result.console.map((l) => `${l.level}: ${l.text}`)).toEqual(["warn: App.tsx:3:14: warning: unknown class `shadow-glow`", "warn: from the view"]);
   });
 });
 

@@ -15,6 +15,10 @@
 // mapped to source paths, kept as the version's crash record (`crashFile`, and in its logs, which
 // `read_logs` reads), then reported to `onCrash` (the crash screen). Kotlin keeps a crashed view hidden
 // until "Restart app" reloads it; after a failed build, Restart builds and opens again.
+//
+// The fix loop (#32): run_draft's result carries the compiler's warnings (kept in build.json beside the
+// cached bundle) as warn console lines, and each run goes into the Draft's logs, so read_logs(draft)
+// shows the last run, its console and its error.
 import { AppStoreError, CRASH_CONSOLE_LINES, formatDiagnostic, RUN_DRAFT_MS } from "@morph0/contracts";
 import type { AppStore, Builder, ConsoleLine, CrashReport, Diagnostic, HostCall, HostFiles, Json, RunResult, Runtime, RuntimeError, Version } from "@morph0/contracts";
 import { consoleShim, shiftSourceMap, unshiftSourceMap } from "./console-shim";
@@ -51,7 +55,8 @@ export type RuntimeDeps = {
   now?: () => number;
 };
 
-type Built = { ok: true; sourceMap: string } | { ok: false; errors: Diagnostic[] };
+/** A build: its source map and the compiler's warnings (kept in build.json, so a cached build has them too). */
+type Built = { ok: true; sourceMap: string; warnings: Diagnostic[] } | { ok: false; errors: Diagnostic[] };
 type RawCrash = { app: string; version: Version; error: RuntimeError; console: ConsoleLine[] };
 
 export function createRuntime(deps: RuntimeDeps): MiniAppRuntime {
@@ -106,8 +111,7 @@ export function createRuntime(deps: RuntimeDeps): MiniAppRuntime {
   async function report(crash: CrashReport) {
     for (const listener of [...listeners]) listener(crash);
     await files.write(layout.crashFile(crash.app, crash.version), JSON.stringify(crash)).catch(() => {});
-    const lines = [crash.error.message, ...crash.error.stack.split("\n").filter((l) => l.trim() !== "" && l.trim() !== crash.error.message.trim())];
-    await apps.appendLogs(crash.app, crash.version, lines.map((l) => `[crash] ${l}`)).catch(() => {});
+    await apps.appendLogs(crash.app, crash.version, crashLines(crash.error)).catch(() => {});
   }
 
   /**
@@ -121,16 +125,17 @@ export function createRuntime(deps: RuntimeDeps): MiniAppRuntime {
     const key = buildKey(`${deps.buildTag ?? ""}\u0000${header}`, sources);
 
     const meta = await files.read(`${dir}/build.json`);
-    if (meta !== null && parseKey(meta) === key) {
+    const cached = meta === null ? null : parseMeta(meta);
+    if (cached !== null && cached.key === key) {
       const sourceMap = await linkedMap(dir);
-      if (sourceMap !== null && (await files.exists(`${dir}/bundle.js`))) return { ok: true, sourceMap };
+      if (sourceMap !== null && (await files.exists(`${dir}/bundle.js`))) return { ok: true, sourceMap, warnings: cached.warnings };
     }
 
     const linked = await builder.link(sources);
     if (!linked.ok) {
       if (lastGood) {
         const sourceMap = await linkedMap(dir);
-        if (sourceMap !== null && (await files.exists(`${dir}/bundle.js`))) return { ok: true, sourceMap };
+        if (sourceMap !== null && (await files.exists(`${dir}/bundle.js`))) return { ok: true, sourceMap, warnings: cached?.warnings ?? [] };
       }
       return { ok: false, errors: linked.errors };
     }
@@ -138,8 +143,8 @@ export function createRuntime(deps: RuntimeDeps): MiniAppRuntime {
     await files.remove(`${dir}/build.json`);
     await files.write(`${dir}/bundle.js.map`, shiftSourceMap(linked.sourceMap, headerLines));
     await files.write(`${dir}/bundle.js`, header + linked.bundle);
-    await files.write(`${dir}/build.json`, JSON.stringify({ key }));
-    return { ok: true, sourceMap: linked.sourceMap };
+    await files.write(`${dir}/build.json`, JSON.stringify({ key, warnings: linked.warnings }));
+    return { ok: true, sourceMap: linked.sourceMap, warnings: linked.warnings };
   }
 
   async function open(app: string, version: Version) {
@@ -198,13 +203,21 @@ export function createRuntime(deps: RuntimeDeps): MiniAppRuntime {
       throwIfAborted(options.signal);
       // Never the last good build: run_draft reports what the Draft is now.
       const built = await build(app, "draft", false);
-      if (!built.ok) return { ok: false, buildErrors: built.errors, runtimeError: null, console: [] };
+      if (!built.ok) {
+        // The run goes in the Draft's logs too, where read_logs finds it (#32).
+        await apps.appendLogs(app, "draft", ["[run_draft] the Draft doesn't build", ...built.errors.map((e) => `[build] ${formatDiagnostic(e)}`)]).catch(() => {});
+        return { ok: false, buildErrors: built.errors, runtimeError: null, console: [] };
+      }
       throwIfAborted(options.signal);
 
       const durationMs = Math.min(30000, Math.max(100, Math.round(options.durationMs ?? RUN_DRAFT_MS)));
       const reply = (await call("runtime.runHidden", { ...(await viewRequest(app, "draft")), durationMs })) as { runtimeError: RuntimeError | null; console: ConsoleLine[] };
       const runtimeError = reply.runtimeError && { message: reply.runtimeError.message, stack: mapStack(reply.runtimeError.stack, built.sourceMap) };
-      return { ok: runtimeError === null, buildErrors: [], runtimeError, console: reply.console };
+      // The compiler's warnings (#32) come first, as the console's warnings do: run_draft reports both.
+      const at = now();
+      const lines = [...built.warnings.map((w): ConsoleLine => ({ level: "warn", text: formatDiagnostic(w), at })), ...reply.console];
+      await apps.appendLogs(app, "draft", [`[run_draft] the Draft ran hidden for ${durationMs} ms`, ...lines.map(logLine), ...(runtimeError ? crashLines(runtimeError) : [])]).catch(() => {});
+      return { ok: runtimeError === null, buildErrors: [], runtimeError, console: lines };
     },
 
     onCrash(listener) {
@@ -223,9 +236,17 @@ function logLine(line: ConsoleLine): string {
   return `[${line.level}] ${line.text.replace(/\r?\n/g, " ")}`;
 }
 
-function parseKey(meta: string): string | null {
+/** A thrown error as the logs keep it: its message, then its stack's lines, each marked `[crash]`. */
+function crashLines(error: RuntimeError): string[] {
+  const lines = [error.message, ...error.stack.split("\n").filter((l) => l.trim() !== "" && l.trim() !== error.message.trim())];
+  return lines.map((l) => `[crash] ${l}`);
+}
+
+/** build.json: the cache key, and the warnings of the build it names. */
+function parseMeta(meta: string): { key: string; warnings: Diagnostic[] } | null {
   try {
-    return (JSON.parse(meta) as { key?: string }).key ?? null;
+    const parsed = JSON.parse(meta) as { key?: string; warnings?: Diagnostic[] };
+    return typeof parsed.key === "string" ? { key: parsed.key, warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [] } : null;
   } catch {
     return null;
   }
