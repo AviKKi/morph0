@@ -58,7 +58,11 @@ class HiddenRunsTest {
     private val screen = FakeScreen()
     private val clock = Clock()
     private val views by lazy { MiniAppViews(screen, { path -> require(!path.contains("..")); File(root, path) }, { _, _ -> }) }
-    private val runs by lazy { HiddenRuns(screen, views::spec, clock::delay) }
+    /** NSH's own warnings (logcat in the app): what it "logged" and the window the run asked about. */
+    private val nativeLog = mutableListOf<String>()
+    private val asked = mutableListOf<Pair<Long, Long>>()
+    private val warnings = NativeWarnings { since, until, done -> asked += since to until; done(nativeLog.toList()) }
+    private val runs by lazy { HiddenRuns(screen, views::spec, clock::delay, warnings, now = { 1_000_000 + clock.now }) }
     private val replies = mutableListOf<Map<String, Any?>>()
 
     private fun request(app: String = "budget", durationMs: Int = 3000): Map<String, Any?> {
@@ -179,5 +183,28 @@ class HiddenRunsTest {
         val console = replies.single()["console"] as List<*>
         assertEquals(500, console.size)
         assertEquals("line 100", (console.first() as Map<*, *>)["text"])
+    }
+
+    @Test
+    fun `NSH's own warnings while the Draft ran come after its console, as warn lines`() {
+        run()
+        val view = screen.created.single()
+        view.log("started")
+        nativeLog += "[nsh] unknown classes: shadow-glow"
+        clock.advance(3000)
+        val console = replies.single()["console"] as List<*>
+        assertEquals(listOf("log" to "started", "warn" to "[nsh] unknown classes: shadow-glow"), console.map { (it as Map<*, *>)["level"] to it["text"] })
+        assertEquals(listOf(1_000_000L to 1_003_000L), asked)
+    }
+
+    @Test
+    fun `a run that threw still reports NSH's warnings, and one ended by destroy never asks`() {
+        nativeLog += "[nsh] native component `Chart` is not registered"
+        run()
+        screen.created.single().onError("Error: boom")
+        assertEquals(1, (replies.single()["console"] as List<*>).size)
+        run()
+        runs.destroy()
+        assertEquals(1, asked.size)
     }
 }

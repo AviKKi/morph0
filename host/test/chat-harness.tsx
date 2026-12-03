@@ -7,6 +7,7 @@ import type { ScriptedReply } from "@morph0/contracts/fakes";
 import { createConversationStore } from "@morph0/conversations";
 import { createHostFiles } from "@morph0/host-files";
 import { createTurnRunner, userMessage } from "@morph0/turn-runner";
+import type { CrashReport } from "@morph0/contracts";
 import { effect, host, mount, Storage } from "nsh";
 import { agentTurn } from "../agent";
 import { watchApps } from "../services";
@@ -35,6 +36,17 @@ const services = { apps, runtime, builder, appsChanged: changed, conversations: 
 const runner = createTurnRunner({ auth, fetch: codex.fetch, stallTimeoutMs: params.stallTimeoutMs ?? 400 });
 
 host.on("test.approve", () => auth.approve());
+// test.crash plays a shown Mini App crashing with the given report (the crash screen listens, #29/#32).
+const crashListeners = new Set<(report: CrashReport) => void>();
+const onCrash = runtime.onCrash.bind(runtime);
+runtime.onCrash = (listener) => {
+  crashListeners.add(listener);
+  const off = onCrash(listener);
+  return () => (crashListeners.delete(listener), off());
+};
+host.on("test.crash", (report) => {
+  for (const listener of [...crashListeners]) listener(report as CrashReport);
+});
 host.on("test.stats", () => {
   const requests = codex.requests();
   const lastBody = requests.length > 0 ? JSON.stringify(requests[requests.length - 1].body) : "";

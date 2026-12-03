@@ -22,6 +22,7 @@ import dev.morph0.bridge.UrlConnectionTransport
 import dev.morph0.runtime.CompilerCalls
 import dev.morph0.runtime.HiddenRuns
 import dev.morph0.runtime.JniCompiler
+import dev.morph0.runtime.LogcatWarnings
 import dev.morph0.runtime.MiniAppViews
 import dev.morph0.tokenstore.keystoreTokenStore
 import java.io.File
@@ -92,7 +93,11 @@ class MainActivity : Activity() {
         )
         miniApps = MiniAppViews(screen, store::resolve, { name, data -> view.send(name, data) }, schedule = { ui.postDelayed(it, 100) })
         // run_draft's hidden runs (#30): set up as runtime.open sets a view up, timed on the UI thread.
-        hiddenRuns = HiddenRuns(screen, miniApps::spec) { ms, task -> ui.postDelayed(task, ms); { ui.removeCallbacks(task) } }
+        hiddenRuns = HiddenRuns(
+            screen, miniApps::spec, { ms, task -> ui.postDelayed(task, ms); { ui.removeCallbacks(task) } },
+            // NSH's own warnings while a Draft runs, read from this process's logcat (#32).
+            LogcatWarnings(io, { ui.post(it) }, android.os.Process.myPid()),
+        )
         val compiler = CompilerCalls(JniCompiler()) { what, ms -> Log.i(TAG, "perf %s %.1f ms".format(what, ms)) }
 
         // Installed on the Host's view only: no Mini App view ever gets these handlers (auth.tokens.* above all).

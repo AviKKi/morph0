@@ -74,9 +74,18 @@ export function doneCard(name: string, args: Json, result: { isError: boolean; t
       const levels = Array.isArray(d.console) ? (d.console as { level?: string }[]).map((l) => l.level) : [];
       const warnings = levels.filter((l) => l === "warn").length;
       const errors = levels.filter((l) => l === "error").length;
-      const note = (warnings > 0 ? `, ${plural(warnings, "warning")}` : "") + (errors > 0 ? `, ${plural(errors, "console error")}` : "");
-      if (build > 0) return { text: `Built: ${plural(build, "error")}`, problem: true, app };
-      if (runtime) return { text: `Ran: ${firstLine(runtime.message ?? "it threw")}`, problem: true, app };
+      const lint = Array.isArray(d.lintWarnings) ? d.lintWarnings.length : 0;
+      const note =
+        (warnings > 0 ? `, ${plural(warnings, "warning")}` : "") + (errors > 0 ? `, ${plural(errors, "console error")}` : "") + (lint > 0 ? `, ${plural(lint, "lint warning")}` : "");
+      // The Host's own run at the end of a turn that changed files without running them (#32).
+      if (d.auto === true) {
+        const what = build > 0 ? plural(build, "build error") : runtime ? firstLine(runtime.message ?? "it threw") : `no errors${note}`;
+        return { text: `Ran the Draft at the end of the turn: ${what}`, problem: build > 0 || !!runtime, app };
+      }
+      // The stopping rule fired on this run (#32).
+      const stop = d.stopped === true ? ". Stopped after 5 failed runs in a row" : "";
+      if (build > 0) return { text: `Built: ${plural(build, "error")}${stop}`, problem: true, app };
+      if (runtime) return { text: `Ran: ${firstLine(runtime.message ?? "it threw")}${stop}`, problem: true, app };
       return { text: `Built and ran: no errors${note}`, problem: false, app };
     }
     case "read_logs":

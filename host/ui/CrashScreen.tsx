@@ -1,6 +1,6 @@
 // The crash screen (#29): a Mini App threw, or its build failed on open. It shows what the Agent will be
 // given (the error, its stack mapped to source files, the last console lines, Stable or Draft) and
-// offers "Restart app" and "Ask Agent to fix" (the fix loop is a later ticket: a stub here).
+// offers "Restart app" and "Ask Agent to fix", which hands the report to a new Conversation (#32).
 //
 // Kotlin keeps a crashed view hidden under this screen. Restart reloads it (or builds and opens again
 // after a failed build); leaving any other way (Back) closes it.
@@ -18,6 +18,8 @@ export function CrashScreen(props: {
   /** Why the screen is still up, when Restart app failed. */
   problem?: string;
   onRestart: () => void;
+  /** "Ask Agent to fix": a new Conversation with this report attached (the Host leaves this screen). */
+  onAskAgent: () => void;
   /** The screen went any way but Restart (Back): the Host closes the crashed view. */
   onLeave: () => void;
 }) {
@@ -73,7 +75,7 @@ export function CrashScreen(props: {
       </View>
       <View class="gap-2 px-4 pb-3 pt-2">
         <PrimaryButton label="Restart app" onPress={restart} />
-        <QuietButton label="Ask Agent to fix" onPress={() => note.set("Asking the Agent to fix a crash isn't available yet. The crash is saved for when it is.")} />
+        <QuietButton label="Ask Agent to fix" onPress={props.onAskAgent} />
       </View>
     </SafeArea>
   );

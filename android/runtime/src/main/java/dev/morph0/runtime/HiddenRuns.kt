@@ -12,12 +12,18 @@ package dev.morph0.runtime
  * A bundle NSH refuses reports its error (or "bundle refused"). Runs are independent; [destroy] ends any
  * still going (the Activity is going away) without replying.
  *
- * [delay] runs a task later on the thread the views live on and returns its cancel.
+ * NSH's own warnings (#32), which never reach the JS console, are asked of [warnings] for the run's
+ * time once it ends, and come after the console lines as `warn` lines.
+ *
+ * [delay] runs a task later on the thread the views live on and returns its cancel. [now] is the clock
+ * the warnings' times are on (ms since epoch).
  */
 class HiddenRuns(
     private val screen: MiniAppScreen,
     private val specOf: (Map<*, *>) -> ViewSpec,
     private val delay: (Long, Runnable) -> () -> Unit,
+    private val warnings: NativeWarnings = NativeWarnings.NONE,
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     private inner class Run(val spec: ViewSpec, val done: (Map<String, Any?>) -> Unit) {
         lateinit var view: MiniAppView
@@ -26,6 +32,7 @@ class HiddenRuns(
         val console = mutableListOf<Map<String, Any>>()
         var finished = false
         var shown = false
+        val startedAt = now()
 
         fun finish() {
             if (finished) return
@@ -34,11 +41,19 @@ class HiddenRuns(
             if (shown) screen.hideHidden(view)
             view.destroy()
             running.remove(this)
-            done(mapOf("runtimeError" to error, "console" to console.toList()))
+            val lines = console.toList()
+            warnings.during(startedAt, now()) { native ->
+                if (destroyed) return@during
+                val at = now().toDouble()
+                val all = (lines + native.map { mapOf("level" to "warn", "text" to it.take(ConsoleBuffers.MAX_TEXT), "at" to at) }).takeLast(MAX_LINES)
+                done(mapOf("runtimeError" to error, "console" to all))
+            }
         }
     }
 
     private val running = mutableSetOf<Run>()
+    /** The Activity went: replies still waiting on NSH's warnings are dropped. */
+    private var destroyed = false
 
     /** How many runs are going. */
     val active: Int get() = running.size
@@ -74,6 +89,7 @@ class HiddenRuns(
 
     /** Ends every run without a reply: the Activity and its views are going away. */
     fun destroy() {
+        destroyed = true
         for (run in running.toList()) {
             run.finished = true
             run.cancelTimer()

@@ -73,6 +73,13 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
     if (handover === app) handover = null;
     else services.runtime.close(app).catch(() => {});
   };
+  // "Ask Agent to fix" (#32): home, with a new Conversation for the app and the crash card in its composer.
+  // Leaving the crash screen closes the crashed view; nothing is sent until the user sends it.
+  const askAgentToFix = (report: CrashReport) => {
+    goHome();
+    chats.startNew({ app: report.app, crash: report });
+    chatOpen.set(true);
+  };
   const restartAfterCrash = (route: Route & { name: "crash" }) => {
     nav.remove(route);
     services.runtime.restart(route.report.app).catch((e) => {
@@ -190,6 +197,7 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
                   report={route.report}
                   problem={route.problem}
                   onRestart={() => restartAfterCrash(route)}
+                  onAskAgent={() => askAgentToFix(route.report)}
                   onLeave={() => leftCrash(route.report.app)}
                 />
               </NavPage>

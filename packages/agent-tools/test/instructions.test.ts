@@ -1,7 +1,7 @@
 // The Agent's instructions and the chat's tool cards.
 import { describe, expect, test } from "nsh/test";
 import { AGENT_TOOL_NAMES } from "@morph0/contracts";
-import { doneCard, NSH_DOCS, runningCard, systemPrompt } from "../index";
+import { COMMON_MISTAKES, doneCard, NSH_DOCS, runningCard, systemPrompt } from "../index";
 
 describe("systemPrompt", () => {
   const prompt = systemPrompt();
@@ -37,6 +37,14 @@ describe("systemPrompt", () => {
     for (const trap of ["`className`", "`onClick`", "`item.title`"]) expect(prompt).toContain(trap);
   });
 
+  test("carries the Host lint's common-mistakes list, the stopping rule and how to take a crash report", () => {
+    expect(prompt).toContain("<common_mistakes>");
+    for (const m of COMMON_MISTAKES) expect(prompt).toContain(m.instruction);
+    expect(prompt).toContain("5 failed build/run cycles in a row");
+    expect(prompt).toContain("keep trying");
+    expect(prompt).toContain("Crash report");
+  });
+
   test("stays short: under ~10k tokens (characters ÷ 4)", () => {
     expect(prompt.length / 4 < 10_000).toBe(true);
   });
@@ -62,6 +70,15 @@ describe("tool cards", () => {
     expect(run({ ok: false, buildErrors: [{}, {}], runtimeError: null, console: [] }).text).toBe("Built: 2 errors");
     expect(run({ ok: false, buildErrors: [], runtimeError: { message: "TypeError: x is undefined", stack: "" }, console: [] }).text).toBe("Ran: TypeError: x is undefined");
     expect(run({ ok: true, buildErrors: [], runtimeError: null, console: [{ level: "warn" }] })).toEqual({ text: "Built and ran: no errors, 1 warning", problem: false, app: "a" });
+  });
+
+  test("run_draft: lint warnings are counted; the turn-end auto-run and the stopping rule say so", () => {
+    const run = (details: object) => doneCard("run_draft", { app: "a" }, { isError: false, text: "", details: { app: "a", ok: true, buildErrors: [], runtimeError: null, console: [], lintWarnings: [], ...details } as never });
+    expect(run({ lintWarnings: ["App.tsx:1:1: warning: x", "App.tsx:2:1: warning: y"] })).toEqual({ text: "Built and ran: no errors, 2 lint warnings", problem: false, app: "a" });
+    expect(run({ auto: true }).text).toBe("Ran the Draft at the end of the turn: no errors");
+    expect(run({ auto: true, ok: false, buildErrors: [{}] })).toMatchObject({ text: "Ran the Draft at the end of the turn: 1 build error", problem: true });
+    expect(run({ auto: true, ok: false, runtimeError: { message: "Error: boom" } }).text).toBe("Ran the Draft at the end of the turn: Error: boom");
+    expect(run({ ok: false, buildErrors: [{}], stopped: true })).toMatchObject({ text: "Built: 1 error. Stopped after 5 failed runs in a row", problem: true });
   });
 
   test("names are escaped for Markdown; console errors aren't counted as warnings", () => {

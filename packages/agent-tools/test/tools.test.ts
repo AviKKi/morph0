@@ -230,6 +230,130 @@ describe("run_draft", () => {
   });
 });
 
+describe("run_draft: the Host lint", () => {
+  test("the common-mistakes traps in the Draft's files come back as warnings, path:line:col, beside a clean run", async () => {
+    const w = await withApp();
+    await w.tools.write_file.execute("t1", { app: w.id, path: "App.tsx", content: `import { mount, Text, View } from "nsh";\nimport { Row } from "./components/Row";\n\nmount(() => <View class="flex-1"><Row /></View>);\n` });
+    await w.tools.write_file.execute("t2", { app: w.id, path: "components/Row.tsx", content: `import { Text, View } from "nsh";\n\nexport function Row() {\n  return <View className="p-4" onClick={() => {}}><Text>x</Text></View>;\n}\n` });
+    const report = await w.tools.run_draft.execute("t3", { app: w.id });
+    const out = text(report);
+    expect(out).toContain("runs without errors");
+    expect(out).toContain("Lint warnings");
+    expect(out).toContain("components/Row.tsx:4:16: warning: `className` is React's");
+    expect(out).toContain("components/Row.tsx:4:32: warning: `onClick` is the DOM's");
+    expect((report.details as { lintWarnings: string[] }).lintWarnings).toEqual([
+      "components/Row.tsx:4:16: warning: `className` is React's: NSH takes `class` (a string).",
+      "components/Row.tsx:4:32: warning: `onClick` is the DOM's: NSH presses are `onPress`.",
+    ]);
+  });
+
+  test("a Draft that lints clean says nothing about lint", async () => {
+    const w = await withApp();
+    const report = await w.tools.run_draft.execute("t1", { app: w.id });
+    expect(text(report).includes("Lint")).toBe(false);
+    expect((report.details as { lintWarnings: string[] }).lintWarnings).toEqual([]);
+  });
+});
+
+/** A Draft whose App.tsx throws while it runs (FakeRuntime's script). */
+async function throwing() {
+  const w = await withApp();
+  await w.tools.write_file.execute("w", { app: w.id, path: "App.tsx", content: `import { mount, Text } from "nsh";\nthrow new Error("boom-marker");\nmount(() => <Text>x</Text>);\n` });
+  w.runtime.scriptView(w.id, { throws: { message: "Error: boom", marker: "boom-marker" } });
+  return w;
+}
+
+describe("the stopping rule: 5 failed build/run cycles in a row per turn", () => {
+  test("the 5th failed run_draft tells the Agent to stop and report; then changes and runs are refused, reads still work", async () => {
+    const w = await throwing();
+    for (let i = 1; i <= 4; i++) {
+      const report = await w.tools.run_draft.execute(`r${i}`, { app: w.id });
+      expect(text(report).includes("stop")).toBe(false);
+    }
+    const fifth = await w.tools.run_draft.execute("r5", { app: w.id });
+    expect(text(fifth)).toContain("5 failed build/run cycles in a row");
+    expect(text(fifth)).toContain("keep trying");
+    expect(fifth.details).toMatchObject({ stopped: true });
+
+    for (const call of [
+      () => w.tools.run_draft.execute("x1", { app: w.id }),
+      () => w.tools.write_file.execute("x2", { app: w.id, path: "App.tsx", content: STARTER_APP_TSX }),
+      () => w.tools.edit_file.execute("x3", { app: w.id, path: "App.tsx", edits: [{ oldText: "boom", newText: "bam" }] }),
+      () => w.tools.delete_file.execute("x4", { app: w.id, path: "lib/a.ts" }),
+      () => w.tools.create_app.execute("x5", budget),
+      () => w.tools.update_app_info.execute("x6", { app: w.id, name: "Other" }),
+    ]) {
+      await expect(call()).rejects.toThrow("Stopped after 5 failed build/run cycles");
+    }
+    expect(await w.apps.readFile(w.id, "draft", "App.tsx")).toContain("boom-marker");
+    expect(text(await w.tools.read_file.execute("x7", { app: w.id, path: "App.tsx" }))).toContain("boom-marker");
+    expect(text(await w.tools.read_logs.execute("x8", { app: w.id, version: "draft" }))).toBeDefined();
+  });
+
+  test("a clean run in between starts the count again", async () => {
+    const w = await throwing();
+    for (let i = 0; i < 4; i++) await w.tools.run_draft.execute(`a${i}`, { app: w.id });
+    w.runtime.scriptView(w.id, {});
+    expect(text(await w.tools.run_draft.execute("ok", { app: w.id }))).toContain("runs without errors");
+    w.runtime.scriptView(w.id, { throws: { message: "Error: boom", marker: "boom-marker" } });
+    for (let i = 0; i < 4; i++) expect(text(await w.tools.run_draft.execute(`b${i}`, { app: w.id })).includes("in a row")).toBe(false);
+    expect(text(await w.tools.run_draft.execute("b5", { app: w.id }))).toContain("in a row");
+  });
+
+  test("build failures count as failed cycles too", async () => {
+    const w = await withApp();
+    await w.tools.write_file.execute("w", { app: w.id, path: "App.tsx", content: 'import { x } from "./missing";\n' });
+    for (let i = 0; i < 4; i++) await w.tools.run_draft.execute(`r${i}`, { app: w.id });
+    expect((await w.tools.run_draft.execute("r5", { app: w.id })).details).toMatchObject({ stopped: true });
+  });
+
+  test("the count is per turn: the next turn's tools (\"keep trying\") start again", async () => {
+    const w = await throwing();
+    for (let i = 0; i < 5; i++) await w.tools.run_draft.execute(`r${i}`, { app: w.id });
+    const next = createAgentTools({ apps: w.apps, builder: w.builder, runtime: w.runtime, conversationId: "c1", confirmDiscard: async () => true });
+    w.releaseLocks();
+    const report = await next.tools.run_draft.execute("n1", { app: w.id });
+    expect(text(report)).toContain("Error: boom");
+    expect(text(report).includes("in a row")).toBe(false);
+  });
+});
+
+describe("the turn-end auto-run", () => {
+  test("files changed without a run_draft: the Mini Apps to run, and run as run_draft would, marked auto", async () => {
+    const w = await throwing();
+    expect(w.unrun()).toEqual([w.id]);
+    const [run, ...more] = await w.autoRun();
+    expect(more).toEqual([]);
+    expect(run.app).toBe(w.id);
+    expect(run.text).toContain("Error: boom");
+    expect(run.details).toMatchObject({ app: w.id, auto: true, ok: false });
+    expect(w.unrun()).toEqual([]);
+  });
+
+  test("a run_draft after the last change leaves nothing to run; a change after it does", async () => {
+    const w = await withApp();
+    await w.tools.write_file.execute("w1", { app: w.id, path: "App.tsx", content: STARTER_APP_TSX });
+    await w.tools.run_draft.execute("r1", { app: w.id });
+    expect(w.unrun()).toEqual([]);
+    expect(await w.autoRun()).toEqual([]);
+    await w.tools.edit_file.execute("e1", { app: w.id, path: "App.tsx", edits: [{ oldText: "New Mini App", newText: "Hello" }] });
+    expect(w.unrun()).toEqual([w.id]);
+  });
+
+  test("reads change nothing; a failed write changes nothing; a discarded Draft isn't run", async () => {
+    const w = world();
+    await w.tools.list_apps.execute("l", {});
+    expect(w.unrun()).toEqual([]);
+    const made = await withApp();
+    await made.tools.run_draft.execute("r", { app: made.id });
+    await expect(made.tools.write_file.execute("bad", { app: made.id, path: "../x.ts", content: "" })).rejects.toThrow();
+    expect(made.unrun()).toEqual([]);
+    await made.tools.write_file.execute("w", { app: made.id, path: "lib/a.ts", content: "export const a = 1;\n" });
+    await made.tools.discard_draft.execute("d", { app: made.id });
+    expect(await made.autoRun()).toEqual([]);
+  });
+});
+
 describe("nsh_docs", () => {
   const docs = (topics: string[]) => world().tools.nsh_docs.execute("t1", { topics });
 

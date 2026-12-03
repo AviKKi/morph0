@@ -200,15 +200,40 @@ describe("the crash screen", () => {
     expect(k.calls("runtime.close")).toEqual([]);
   });
 
-  test("Ask Agent to fix is a stub for now", async () => {
+  test("Ask Agent to fix: a new Conversation with the crash card in the composer, the crashed view closed, nothing sent", async () => {
     const { backing, id } = await installed(THROWING);
     const k = kotlin(backing);
     const app = await opened(k, id);
     await app.waitUntil(() => k.calls("runtime.open").length === 1);
-    await app.host.send("runtime.crashed", await crashed(k, id, "stable", []));
+    await app.host.send("runtime.crashed", await crashed(k, id, "stable", ["starting", "rendering"]));
     await app.waitFor("id:crash-screen");
     await app.press("text:Ask Agent to fix");
-    await app.waitFor("id:crash-note");
-    expect(app.shows("id:crash-screen")).toBe(true);
+
+    await app.waitFor("id:crash-screen", { state: "gone" });
+    await app.waitFor("id:crash-attachment");
+    expect(app.shows("id:crash-attachment >> text:Error: total-overflow")).toBe(true);
+    expect(app.shows("id:crash-attachment >> text:at total (lib/total.ts:4:1)")).toBe(true);
+    expect(app.shows("id:crash-attachment >> text:Stable")).toBe(true);
+    expect(app.shows("id:crash-attachment >> text:/2 console lines attached/")).toBe(true);
+    expect(app.shows("text:New conversation")).toBe(true);
+    // Nothing went: no message in the chat, and the user can add a note.
+    expect(app.count("id:crash-card")).toBe(0);
+    expect(app.shows("label:Send")).toBe(true);
+    await app.waitUntil(() => k.calls("runtime.close").length === 1);
+    expect(k.calls("runtime.close")).toEqual([{ app: id }]);
+  });
+
+  test("the crash card can be removed before sending", async () => {
+    const { backing, id } = await installed(THROWING, false);
+    const k = kotlin(backing);
+    const app = await opened(k, id);
+    await app.waitUntil(() => k.calls("runtime.open").length === 1);
+    await app.host.send("runtime.crashed", await crashed(k, id, "draft", []));
+    await app.waitFor("id:crash-screen");
+    await app.press("text:Ask Agent to fix");
+    await app.waitFor("id:crash-attachment");
+    expect(app.shows("id:crash-attachment >> text:Draft")).toBe(true);
+    await app.press("label:Remove the crash report");
+    await app.waitFor("id:crash-attachment", { state: "gone" });
   });
 });

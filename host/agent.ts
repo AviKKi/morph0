@@ -27,5 +27,12 @@ export function agentTurn(services: Services, conversationId: string): TurnTools
       return action === "discard";
     },
   });
-  return { tools: Object.values(agent.tools) as AgentTool[], systemPrompt: PROMPT, done: () => agent.releaseLocks() };
+  return {
+    tools: Object.values(agent.tools) as AgentTool[],
+    systemPrompt: PROMPT,
+    done: () => agent.releaseLocks(),
+    // The turn-end auto-run of files changed and never run (#32).
+    unrun: () => agent.unrun(),
+    autoRun: (signal) => agent.autoRun(signal),
+  };
 }

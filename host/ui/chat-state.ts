@@ -8,11 +8,15 @@
 // model and effort are the Conversation's own; token use is the last model call's.
 // The Agent's tools (#30) come per turn from `AgentDeps.tools`; each call shows as a one-line tool card,
 // and the Mini Apps a turn created or changed as Mini App cards once it ends.
+// The fix loop (#32): a turn that changed files without running them ends with the Host running the
+// Draft (`TurnTools.autoRun`), shown as a tool card and kept in the Conversation as a Host note the Agent
+// reads next turn. "Ask Agent to fix" attaches a crash report to a new chat's composer; nothing is sent
+// until the user sends it, with a note of their own or none.
 import { doneCard, runningCard } from "@morph0/agent-tools";
 import type { ToolCard } from "@morph0/agent-tools";
 import { DEFAULT_EFFORT, UNTITLED } from "@morph0/contracts";
 import type {
-  AgentTool, ConversationEntry, ConversationMeta, ConversationStore, Json, ModelChoice, TurnError, TurnEvent, TurnOutcome, TurnRunner, Usage, UserInput,
+  AgentTool, ConversationEntry, ConversationMeta, ConversationStore, CrashReport, Json, ModelChoice, TurnError, TurnEvent, TurnOutcome, TurnRunner, Usage, UserInput,
 } from "@morph0/contracts";
 import { signal } from "nsh";
 import type { Signal } from "nsh";
@@ -46,8 +50,14 @@ export type ReplyEnding =
   | { kind: "usage_limit"; resetsAt: number | null }
   | { kind: "failed"; message: string; retryable: boolean };
 
-/** A user's message; `at` is its place in the Conversation's log (what edit-and-resend cuts at). */
-export type UserRow = { kind: "user"; id: string; text: string; at: number };
+/**
+ * A user's message; `at` is its place in the Conversation's log (what edit-and-resend cuts at). `crash` is
+ * the crash card "Ask Agent to fix" attached to it.
+ */
+export type UserRow = { kind: "user"; id: string; text: string; at: number; crash: CrashReport | null };
+
+/** What a message with a crash card and no words of the user's says. */
+export const FIX_CRASH_TEXT = "Fix this crash.";
 
 /** One tool call of a reply: its one-line card, running until its result comes. */
 export type ToolRow = { id: string; card: Signal<ToolCard>; running: Signal<boolean> };
@@ -79,8 +89,15 @@ export type Chat = {
   rows: () => readonly ChatRow[];
   /** A turn is in flight. */
   busy: () => boolean;
-  /** Sends the user's message and runs a turn. Ignored while busy or when the text is blank. */
+  /**
+   * Sends the user's message, with the attached crash card if there is one, and runs a turn. Ignored
+   * while busy, or when the text is blank and nothing is attached.
+   */
   send(text: string): void;
+  /** The crash card waiting in the composer ("Ask Agent to fix"): sent with the next message. */
+  attachment: () => CrashReport | null;
+  /** Attaches a crash card to the next message, or (null) removes it. */
+  attach(crash: CrashReport | null): void;
   /** Stop: ends the turn in flight at once. */
   stop(): void;
   /** Runs the last failed turn again (stalled, network, server errors), or the interrupted one ("Continue?"). */
@@ -112,7 +129,21 @@ export type Chat = {
 };
 
 /** One turn's tools and instructions. `done` runs when the turn has ended (it releases the edit locks). */
-export type TurnTools = { tools: readonly AgentTool[]; systemPrompt: string; done(): void };
+export type TurnTools = {
+  tools: readonly AgentTool[];
+  systemPrompt: string;
+  done(): void;
+  /** The Mini Apps the turn changed after their last run_draft: the turn-end auto-run runs these (#32). */
+  unrun?(): string[];
+  /** The turn-end auto-run: each `unrun` Mini App's Draft run as run_draft would, one result each. */
+  autoRun?(signal?: AbortSignal): Promise<AutoRunResult[]>;
+};
+
+/** One turn-end auto-run, as the chat shows it (a run_draft tool card) and keeps it (a Host note). */
+export type AutoRunResult = { app: string; isError: boolean; text: string; details: Json };
+
+/** The mark on a Host note: a user-role message the Host adds to the Conversation (the auto-run's result). */
+export const HOST_NOTE = "morph0HostNote";
 
 /**
  * The Agent's side of a chat: the turn runner, what a user's message is in a Conversation's history, and
@@ -153,6 +184,7 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
   /** The user chose a model: a Conversation still being created gets that choice, not the last one. */
   let chosen = false;
   const usage = signal<Usage | null>(restored ? usageOf(restored.entries) : null);
+  const attachment = signal<CrashReport | null>(null);
   /** The Conversation's log as it is in the store: what the next turn sends back, verbatim. */
   const entries: ConversationEntry[] = restored ? [...restored.entries] : [];
   let inFlight: AbortController | null = null;
@@ -278,6 +310,7 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     };
     let outcome: TurnOutcome;
     let turn: TurnTools | null = null;
+    let autoRuns: AutoRunResult[] = [];
     try {
       // A new Conversation takes its choice from the store (the last one made) before its first turn.
       // The edit locks' owner: the Conversation, or (it couldn't be saved) a name for this turn alone.
@@ -286,6 +319,10 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
       const messages = entries.slice(0, at).map((e) => historyOf(e, deps));
       const systemPrompt = turn?.systemPrompt ?? SYSTEM_PROMPT;
       outcome = await deps.runner.run({ messages, input, choice: choice(), systemPrompt, tools: turn?.tools ?? [], signal: controller.signal }, onEvent);
+      // Files changed and never run: the Host runs them now, before the turn lets go of its Mini Apps.
+      if (outcome.status === "completed" && turn?.autoRun && (turn.unrun?.().length ?? 0) > 0) {
+        autoRuns = await autoRun(turn, reply, controller.signal);
+      }
     } catch (error) {
       // TurnRunner.run never rejects; this keeps the chat usable if one ever did.
       outcome = { status: "failed", messages: [], error: { kind: "provider", message: messageOf(error), retryable: true }, usage: null };
@@ -296,7 +333,12 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     for (const { row } of calls.values()) row.running.set(false);
     reply.apps.set(appsOf(reply.tools().map((t) => t.card())));
     // A failed turn's messages are dropped (Retry asks again); its user message stays in the Conversation.
-    if (outcome.status !== "failed") save(outcome.messages.map((message): ConversationEntry => ({ type: "message", message, at: Date.now() })));
+    if (outcome.status !== "failed") {
+      save([
+        ...outcome.messages.map((message): ConversationEntry => ({ type: "message", message, at: Date.now() })),
+        ...autoRuns.map((run): ConversationEntry => ({ type: "message", message: hostNote(run), at: Date.now() })),
+      ]);
+    }
     else unanswered = { input, retryable: outcome.error !== null && retryableError(outcome.error) };
     mark(false);
     // A failed turn's messages aren't kept, so neither is its token use.
@@ -316,10 +358,16 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     busy,
     send(text) {
       const trimmed = text.trim();
-      if (trimmed === "" || busy()) return;
+      const crash = attachment();
+      if ((trimmed === "" && !crash) || busy()) return;
       // Asked something else instead of Retry: the unanswered message stays part of the Conversation.
       unanswered = null;
-      ask(trimmed);
+      attachment.set(null);
+      ask(trimmed === "" ? FIX_CRASH_TEXT : trimmed, crash);
+    },
+    attachment,
+    attach(crash) {
+      attachment.set(crash);
     },
     stop() {
       inFlight?.abort();
@@ -347,7 +395,8 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
       const edited = rows()[row];
       if (edited?.kind !== "user") return false;
       cut(edited.at, row);
-      ask(trimmed);
+      // A crash card stays with its message.
+      ask(trimmed, edited.crash);
       return true;
     },
     choice,
@@ -367,11 +416,46 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
   };
 
   /** Adds the user's message to the chat and the Conversation, and answers it. */
-  function ask(text: string) {
-    rows.update((r) => [...r, { kind: "user", id: rowId("u"), text, at: entries.length }]);
-    save([{ type: "user", input: { text }, at: Date.now() }]);
+  function ask(text: string, crash: CrashReport | null = null) {
+    rows.update((r) => [...r, { kind: "user", id: rowId("u"), text, at: entries.length, crash }]);
+    save([{ type: "user", input: crash ? { text, crash } : { text }, at: Date.now() }]);
     void run(entries.length - 1);
   }
+}
+
+/**
+ * The turn-end auto-run (#32): a running card per Mini App to run, then each one's result as run_draft's
+ * card ("Ran the Draft at the end of the turn: …").
+ */
+async function autoRun(turn: TurnTools, reply: ReplyRow, abort: AbortSignal): Promise<AutoRunResult[]> {
+  const rows = new Map<string, ToolRow>();
+  for (const app of turn.unrun?.() ?? []) {
+    const row: ToolRow = { id: rowId("t"), card: signal({ text: "Running the Draft at the end of the turn…", problem: false, app }), running: signal(true) };
+    rows.set(app, row);
+    reply.tools.update((t) => [...t, row]);
+  }
+  let runs: AutoRunResult[] = [];
+  try {
+    runs = await turn.autoRun!(abort);
+  } catch (error) {
+    console.warn(`The turn-end run failed: ${messageOf(error)}`);
+  }
+  for (const run of runs) {
+    const row = rows.get(run.app);
+    if (!row) continue;
+    row.card.set(doneCard("run_draft", { app: run.app }, run));
+    row.running.set(false);
+  }
+  // A Mini App that wasn't run after all (its Draft was discarded) loses its card.
+  const ran = new Set(runs.map((r) => r.app));
+  reply.tools.update((t) => t.filter((row) => ![...rows.entries()].some(([app, r]) => r === row && !ran.has(app))));
+  return runs;
+}
+
+/** An auto-run as the Conversation keeps it: a Host note the Agent reads next turn, and the chat shows as a card. */
+function hostNote(run: AutoRunResult): Json {
+  const text = `[Morph0 Host] Your last turn changed files of ${run.app} without running them, so the Host ran its Draft when the turn ended:\n${run.text}`;
+  return { role: "user", content: [{ type: "text", text }], timestamp: Date.now(), [HOST_NOTE]: { kind: "auto_run", app: run.app, isError: run.isError, details: run.details } };
 }
 
 function lastIndex<T>(items: readonly T[], match: (item: T) => boolean): number {
@@ -456,6 +540,7 @@ type StoredMessage = {
   toolName?: string;
   details?: Json;
   isError?: boolean;
+  [HOST_NOTE]?: { kind?: string; app?: string; isError?: boolean; details?: Json };
 };
 
 /** A saved Conversation's rows: each user message, and one finished reply for the messages its turn added. */
@@ -470,11 +555,16 @@ function rowsOf(entries: readonly ConversationEntry[]): ChatRow[] {
   entries.forEach((entry, at) => {
     if (entry.type === "user") {
       flush();
-      rows.push({ kind: "user", id: rowId("u"), text: entry.input.text, at });
+      rows.push({ kind: "user", id: rowId("u"), text: entry.input.text, at, crash: entry.input.crash ?? null });
       return;
     }
     reply ??= { text: [], thinking: [], stopped: false, tools: [], calls: new Map() };
     const message = entry.message as StoredMessage | null;
+    const note = message?.[HOST_NOTE];
+    if (message?.role === "user" && note?.kind === "auto_run") {
+      reply.tools.push(doneCard("run_draft", { app: note.app ?? null }, { isError: note.isError === true, text: "", details: note.details ?? null }));
+      return;
+    }
     if (message?.role === "toolResult" && typeof message.toolCallId === "string") {
       const text = (message.content ?? []).flatMap((c) => (c.type === "text" && typeof c.text === "string" ? [c.text] : [])).join("\n");
       const args = reply.calls.get(message.toolCallId) ?? null;
@@ -535,8 +625,11 @@ export function formatReset(resetsAt: number | null, now: number = Date.now()): 
 export type Chats = {
   current: () => Chat | null;
   start(text: string): Chat;
-  /** An empty new Conversation, linked to `app` (the nearly-full banner's "New Conversation"). */
-  startNew(options?: { app?: string | null }): Chat;
+  /**
+   * An empty new Conversation, linked to `app` (the nearly-full banner's "New Conversation"), with `crash`
+   * attached to its composer ("Ask Agent to fix").
+   */
+  startNew(options?: { app?: string | null; crash?: CrashReport }): Chat;
   /** Opens a Conversation; when another open was asked for meanwhile, that one stays current. */
   resume(id: string): Promise<Chat>;
   /** A Conversation was renamed: its chat shows the new title. */
@@ -550,9 +643,10 @@ export function createChats(deps: ChatDeps): Chats {
   let chats: Chat[] = [];
   let latest = 0;
   const of = (id: string) => chats.find((c) => c.id() === id);
-  const startNew = (options: { app?: string | null } = {}) => {
+  const startNew = (options: { app?: string | null; crash?: CrashReport } = {}) => {
     latest++;
-    const chat = createChat(deps, undefined, options);
+    const chat = createChat(deps, undefined, { app: options.app });
+    if (options.crash) chat.attach(options.crash);
     chats.push(chat);
     current.set(chat);
     return chat;

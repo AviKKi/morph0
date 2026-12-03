@@ -107,6 +107,50 @@ describe("the Agent builds a new Mini App from chat", () => {
   });
 });
 
+describe("the fix loop in chat (#32)", () => {
+  const BROKEN = `import { mount, Text } from "nsh";\nthrow new Error("boom-marker");\nmount(() => <Text>x</Text>);\n`;
+
+  test("a turn that wrote files and never ran them ends with the Host's run of the Draft, shown as a card", async () => {
+    const app = await harness([
+      { tool: "create_app", args: { name: "Quick", description: "x", icon: { emoji: "⚡", color: "#2255aa" }, capabilities: ["storage"] } },
+      { tool: "write_file", args: { app: "quick", path: "App.tsx", content: BROKEN.replace('throw new Error("boom-marker");\n', "") } },
+      { text: "Done." },
+    ]);
+    await app.type("id:composer", "Build me a quick app");
+    await app.press("id:ask-send");
+    await app.waitFor("text:/Ran the Draft at the end of the turn: no errors/", { timeout: 15_000 });
+    expect(app.count("id:tool-card")).toBe(3);
+    await app.waitFor("id:miniapp-card-quick");
+  });
+
+  test("Ask Agent to fix: the crash card waits in a new Conversation; the user's note goes with it to the Agent", async () => {
+    const app = await harness([{ text: "The crash comes from `lib/total.ts` line 4." }]);
+    const crash = {
+      app: "totals",
+      version: "stable",
+      error: { message: "Error: total-overflow", stack: "Error: total-overflow\n    at total (lib/total.ts:4:1)" },
+      console: [{ level: "log", text: "starting", at: 1 }],
+      at: 2,
+    };
+    await app.host.send("test.crash", crash as unknown as Json);
+    await app.waitFor("id:crash-screen");
+    await app.press("text:Ask Agent to fix");
+    await app.waitFor("id:crash-attachment");
+    await app.wait(100);
+    expect((await stats(app)).requests).toBe(0);
+
+    await app.type("id:chat-input", "It happens when I add a third number");
+    await app.press("id:chat-send");
+    await app.waitFor("text:/The crash comes from/", { timeout: 10_000 });
+    expect(app.shows("id:crash-attachment")).toBe(false);
+    expect(app.shows("id:crash-card >> text:Error: total-overflow")).toBe(true);
+    expect(app.shows("text:It happens when I add a third number")).toBe(true);
+    const s = (await stats(app)) as Stats & { lastBody: string };
+    expect(s.requests).toBe(1);
+    for (const part of ["It happens when I add a third number", "total-overflow", "lib/total.ts:4:1", "stable"]) expect(s.lastBody).toContain(part);
+  });
+});
+
 /**
  * Kotlin for the whole Host (App.tsx): files over memory, the compiler from FakeBuilder, and the
  * runtime's views recorded, `runtime.runHidden` answering as a Draft that ran clean but warned. Every

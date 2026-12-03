@@ -1,12 +1,13 @@
 // The chat's controls (#25) at the Chat seam: Regenerate, edit-and-resend, the model choice, the thinking
 // summary and token use, with the real turn runner over scripted Codex SSE and the fake ConversationStore.
 import { describe, expect, test } from "nsh/test";
-import { codexReplies, FakeConversationStore, FakeProviderAuth, scriptedCodex } from "@morph0/contracts/fakes";
+import { codexReplies, FakeAppStore, FakeBuilder, FakeConversationStore, FakeProviderAuth, FakeRuntime, scriptedCodex } from "@morph0/contracts/fakes";
 import type { CodexEvent, ScriptedReply } from "@morph0/contracts/fakes";
-import type { ConversationStore, Json } from "@morph0/contracts";
+import type { AgentTool, ConversationStore, CrashReport, Json } from "@morph0/contracts";
+import { createAgentTools } from "@morph0/agent-tools";
 import { createTurnRunner, userMessage } from "@morph0/turn-runner";
-import { createChat, createChats, DEFAULT_CHOICE, openChat } from "./chat-state";
-import type { Chat, ChatRow, ReplyRow } from "./chat-state";
+import { createChat, createChats, DEFAULT_CHOICE, FIX_CRASH_TEXT, openChat } from "./chat-state";
+import type { Chat, ChatRow, ReplyRow, TurnTools } from "./chat-state";
 
 async function world(replies: ScriptedReply[], conversations: ConversationStore = new FakeConversationStore(DEFAULT_CHOICE)) {
   const auth = new FakeProviderAuth();
@@ -291,5 +292,133 @@ describe("token use", () => {
     await settled(chat);
     expect(chat.contextWindow()).toBe(272_000);
     expect(chat.nearlyFull()).toBe(true);
+  });
+});
+
+/** The Agent's real tools over fake Mini Apps, as the Host gives a turn (host/agent.ts). */
+function agentTools() {
+  const apps = new FakeAppStore();
+  const builder = new FakeBuilder();
+  const runtime = new FakeRuntime(apps, builder);
+  const tools = (conversationId: string): TurnTools => {
+    const agent = createAgentTools({ apps, builder, runtime, conversationId, confirmDiscard: async () => true });
+    return { tools: Object.values(agent.tools) as AgentTool[], systemPrompt: "test", done: () => agent.releaseLocks(), unrun: () => agent.unrun(), autoRun: (s) => agent.autoRun(s) };
+  };
+  return { apps, runtime, tools };
+}
+
+const BROKEN = `import { mount, Text } from "nsh";\nthrow new Error("boom-marker");\nmount(() => <Text>x</Text>);\n`;
+const create = codexReplies.toolCall({ name: "create_app", args: { name: "Broken", description: "x", icon: { emoji: "💥", color: "#aa2222" }, capabilities: ["storage"] }, callId: "c0" }, { id: "0" });
+const write = codexReplies.toolCall({ name: "write_file", args: { app: "broken", path: "App.tsx", content: BROKEN }, callId: "c1" }, { id: "1" });
+const cards = (chat: Chat) => (chat.rows()[chat.rows().length - 1] as ReplyRow).tools().map((t) => t.card());
+
+describe("the turn-end auto-run", () => {
+  test("a turn that changed files without run_draft ends with the Host running the Draft: a card, a Host note the Agent reads next turn", async () => {
+    const agent = agentTools();
+    agent.runtime.scriptView("broken", { throws: { message: "Error: boom", marker: "boom-marker" } });
+    const w = await world([create, write, codexReplies.text("Done: it's ready.", { id: "2" }), codexReplies.text("Fixing it.", { id: "3" })]);
+    const chat = createChat({ ...w.deps, tools: agent.tools });
+    chat.send("Build me something");
+    await settled(chat);
+    const last = cards(chat)[cards(chat).length - 1];
+    expect(last).toEqual({ text: "Ran the Draft at the end of the turn: Error: boom", problem: true, app: "broken" });
+    expect((chat.rows()[1] as ReplyRow).apps()).toEqual(["broken"]);
+
+    // Kept as a Host note after the turn's messages; the next turn sends it to the model.
+    const log = await w.conversations.read(chat.id()!);
+    const note = log[log.length - 1] as unknown as { type: "message"; message: { role: string; content: { text: string }[] } };
+    expect(note.message.role).toBe("user");
+    expect(note.message.content[0].text).toContain("the Host ran its Draft when the turn ended");
+    expect(note.message.content[0].text).toContain("Error: boom");
+    chat.send("Why is it broken?");
+    await settled(chat);
+    expect(w.lastBody()).toContain("[Morph0 Host]");
+
+    // Reopened: the auto-run's card is still there, on the reply it ended.
+    const reopened = await openChat({ ...w.deps, tools: agent.tools }, chat.id()!);
+    const firstReply = reopened.rows()[1] as ReplyRow;
+    expect(firstReply.tools().map((t) => t.card().text)).toEqual(["Created **Broken**", "Wrote `App.tsx`", "Ran the Draft at the end of the turn: Error: boom"]);
+    expect(reopened.rows().length).toBe(4);
+  });
+
+  test("no auto-run when the turn ran the Draft itself, changed nothing, or was stopped", async () => {
+    const agent = agentTools();
+    const run = codexReplies.toolCall({ name: "run_draft", args: { app: "broken" }, callId: "c2" }, { id: "2" });
+    const w = await world([create, write, run, codexReplies.text("It runs.", { id: "3" }), codexReplies.text("Hi.", { id: "4" })]);
+    const chat = createChat({ ...w.deps, tools: agent.tools });
+    chat.send("Build it and run it");
+    await settled(chat);
+    expect(cards(chat).map((c) => c.text)).toEqual(["Created **Broken**", "Wrote `App.tsx`", "Built and ran: no errors"]);
+    chat.send("Hello");
+    await settled(chat);
+    expect(cards(chat)).toEqual([]);
+    expect((await w.conversations.read(chat.id()!)).some((e) => e.type === "message" && JSON.stringify(e.message).includes("[Morph0 Host]"))).toBe(false);
+
+    const stopped = agentTools();
+    const s = await world([create, write, codexReplies.silent()]);
+    const chat2 = createChat({ ...s.deps, tools: stopped.tools });
+    chat2.send("Build");
+    await until(() => (chat2.rows()[1] as ReplyRow | undefined)?.tools().length === 2 && !(chat2.rows()[1] as ReplyRow).tools()[1].running(), "the write");
+    chat2.stop();
+    await settled(chat2);
+    expect(cards(chat2).some((c) => c.text.includes("end of the turn"))).toBe(false);
+  });
+});
+
+/** A Stable crash, as the crash screen hands it over. */
+const CRASH: CrashReport = {
+  app: "totals",
+  version: "stable",
+  error: { message: "Error: total-overflow", stack: "Error: total-overflow\n    at total (lib/total.ts:4:1)" },
+  console: [{ level: "log", text: "starting", at: 1 }],
+  at: 5,
+};
+
+describe("Ask Agent to fix: the crash card", () => {
+  test("a new Conversation for the app, with the crash attached to the composer and nothing sent", async () => {
+    const w = await world([codexReplies.text("Found it.", { id: "0" })]);
+    const chats = createChats(w.deps);
+    const chat = chats.startNew({ app: "totals", crash: CRASH });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(chat.attachment()).toEqual(CRASH);
+    expect(chat.rows()).toEqual([]);
+    expect(w.codex.requests().length).toBe(0);
+    expect(chat.app()).toBe("totals");
+  });
+
+  test("sent with no words: the crash card goes with 'Fix this crash.', the model gets the whole report, the Conversation keeps both", async () => {
+    const w = await world([codexReplies.text("Found it.", { id: "0" })]);
+    const chat = createChats(w.deps).startNew({ app: "totals", crash: CRASH });
+    chat.send("   ");
+    await settled(chat);
+    expect(chat.attachment()).toBe(null);
+    const [user] = chat.rows();
+    expect(user).toMatchObject({ kind: "user", text: FIX_CRASH_TEXT, crash: CRASH });
+    const body = w.lastBody();
+    for (const part of ["total-overflow", "lib/total.ts:4:1", "starting", "stable"]) expect(body).toContain(part);
+    const meta = await w.conversations.get(chat.id()!);
+    expect(meta.app).toBe("totals");
+    const [entry] = await w.conversations.read(chat.id()!);
+    expect(entry).toMatchObject({ type: "user", input: { text: FIX_CRASH_TEXT, crash: CRASH } });
+    // Reopened, the message still has its card.
+    const reopened = await openChat(w.deps, chat.id()!);
+    expect(reopened.rows()[0]).toMatchObject({ kind: "user", text: FIX_CRASH_TEXT, crash: CRASH });
+  });
+
+  test("the user's note is the message; removing the card sends the note alone; blank with no card sends nothing", async () => {
+    const w = await world([codexReplies.text("ok", { id: "0" }), codexReplies.text("ok", { id: "1" })]);
+    const chat = createChats(w.deps).startNew({ app: "totals", crash: CRASH });
+    chat.send("It happens when I add a third number");
+    await settled(chat);
+    expect(chat.rows()[0]).toMatchObject({ text: "It happens when I add a third number", crash: CRASH });
+
+    const other = createChats(w.deps).startNew({ app: "totals", crash: CRASH });
+    other.attach(null);
+    other.send("");
+    expect(other.rows()).toEqual([]);
+    other.send("Never mind the crash");
+    await settled(other);
+    expect(other.rows()[0]).toMatchObject({ text: "Never mind the crash", crash: null });
+    expect(w.lastBody().includes("total-overflow")).toBe(false);
   });
 });
