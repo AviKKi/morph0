@@ -409,3 +409,65 @@ fn morph0_exports_match_what_the_bridge_prelude_provides() {
     expected.sort();
     assert_eq!(provided, expected);
 }
+
+/// The acceptance demo's Mini App (#36: scripts/e2e-demo.sh), on the real compiler: the scripted Agent's
+/// build (build-budget-tracker.json) and then each edit of acceptance-demo.json, applied as edit_file does
+/// (each oldText found once). Every file written compiles, except the deliberate missing `)` of the
+/// "broken" turn, reported at App.tsx; every Draft run_draft runs links. (The missing import that turn
+/// fixes next is a runtime ReferenceError, which only running the Draft finds.)
+#[test]
+fn the_acceptance_demo_compiles_and_links_at_every_step() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/agent-tools/test/fixtures");
+    let read = |name: &str| -> Value { serde_json::from_str(&std::fs::read_to_string(dir.join(name)).unwrap()).unwrap() };
+    let build_fixture = read("build-budget-tracker.json");
+    let demo = read("acceptance-demo.json");
+    let mut turns = vec![("build".to_owned(), build_fixture["steps"].as_array().unwrap().clone())];
+    for turn in demo["turns"].as_array().unwrap() {
+        turns.push((turn["name"].as_str().unwrap().to_owned(), turn["steps"].as_array().unwrap().clone()));
+    }
+    let names: Vec<&str> = turns.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["build", "chart", "broken", "undo", "fix"]);
+
+    let mut app: std::collections::BTreeMap<String, String> = Default::default();
+    let mut syntax_errors = Vec::new();
+    let mut runs = 0;
+    for (turn, steps) in &turns {
+        for step in steps {
+            let args = &step["args"];
+            let path = args["path"].as_str().unwrap_or_default().to_owned();
+            match step["tool"].as_str().unwrap_or_default() {
+                "write_file" => {
+                    app.insert(path.clone(), args["content"].as_str().unwrap().to_owned());
+                }
+                "edit_file" => {
+                    let mut text = app[&path].clone();
+                    for edit in args["edits"].as_array().unwrap() {
+                        let (old, new) = (edit["oldText"].as_str().unwrap(), edit["newText"].as_str().unwrap());
+                        assert_eq!(text.matches(old).count(), 1, "{turn}: {path}: oldText must match once: {old}");
+                        text = text.replacen(old, new, 1);
+                    }
+                    app.insert(path.clone(), text);
+                }
+                "run_draft" => {
+                    let list: Vec<(String, String)> = app.iter().map(|(p, s)| (p.clone(), s.clone())).collect();
+                    bundle(&build(&list));
+                    runs += 1;
+                    continue;
+                }
+                _ => continue,
+            }
+            let reply: Value = serde_json::from_str(&compile_reply(&path, &app[&path])).unwrap();
+            if reply["ok"] != true {
+                syntax_errors.push((turn.clone(), errors(&reply)));
+            }
+        }
+    }
+    assert_eq!(runs, 6, "run_draft calls: build 1, chart 1, broken 2, undo 1, fix 1");
+    assert_eq!(syntax_errors.len(), 1, "only the deliberate one: {syntax_errors:?}");
+    let (turn, errs) = &syntax_errors[0];
+    assert_eq!(turn, "broken");
+    assert_eq!(errs[0].0, "App.tsx");
+    let mut paths: Vec<&str> = app.keys().map(String::as_str).collect();
+    paths.sort();
+    assert_eq!(paths, ["App.tsx", "components/AddButton.tsx", "components/Chart.tsx", "components/EntryRow.tsx", "lib/money.ts"]);
+}

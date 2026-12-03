@@ -1,0 +1,222 @@
+{
+  "turns": [
+    {
+      "name": "chart",
+      "ask": "Add a monthly chart by category",
+      "steps": [
+        {
+          "tool": "read_file",
+          "args": {
+            "app": "budget-tracker",
+            "path": "App.tsx"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "app": "budget-tracker",
+            "path": "lib/money.ts",
+            "edits": [
+              {
+                "oldText": "export function formatMoney(amount: number): string {\n  return \"$\" + amount.toFixed(2);\n}",
+                "newText": "export function formatMoney(amount: number): string {\n  return \"$\" + amount.toFixed(2);\n}\n\n// What each category (an entry's label) cost in the month of `now`, the biggest first. Reads the entries as\n// they have always been saved, so no data changes.\nexport function monthByCategory(entries: Entry[], now: Date): { category: string; amount: number }[] {\n  const sums: Record<string, number> = {};\n  for (const e of entries) {\n    const at = new Date(e.at);\n    if (at.getFullYear() !== now.getFullYear() || at.getMonth() !== now.getMonth()) continue;\n    sums[e.label] = (sums[e.label] ?? 0) + e.amount;\n  }\n  return Object.keys(sums)\n    .map((category) => ({ category, amount: sums[category] }))\n    .sort((a, b) => b.amount - a.amount);\n}"
+              }
+            ]
+          }
+        },
+        {
+          "tool": "write_file",
+          "args": {
+            "app": "budget-tracker",
+            "path": "components/Chart.tsx",
+            "content": "import { Text, View } from \"nsh\";\nimport { formatMoney, monthByCategory } from \"../lib/money\";\nimport type { Entry } from \"../lib/money\";\n\nconst MONTHS = [\"January\", \"February\", \"March\", \"April\", \"May\", \"June\", \"July\", \"August\", \"September\", \"October\", \"November\", \"December\"];\n\n// This month's spending as one bar per category, the biggest first and full width.\nexport function MonthlyChart(props: { entries: Entry[] }) {\n  const rows = () => monthByCategory(props.entries, new Date());\n  const widest = () => Math.max(1, ...rows().map((row) => row.amount));\n  return (\n    <View style={{ gap: 10, padding: 16, borderRadius: 12, backgroundColor: \"#ffffff\" }}>\n      <Text style={{ fontSize: 17, fontWeight: \"600\", color: \"#0f172a\" }}>{MONTHS[new Date().getMonth()] + \" by category\"}</Text>\n      <Text style={{ fontSize: 14, color: \"#64748b\" }}>{rows().length === 0 ? \"Nothing spent this month yet.\" : rows().length + \" categories this month\"}</Text>\n      <View style={{ gap: 10 }}>\n        {rows().map((row) => (\n          <View style={{ gap: 4 }}>\n            <Text style={{ fontSize: 14, color: \"#334155\" }}>{row.category + \": \" + formatMoney(row.amount)}</Text>\n            <View style={{ height: 12, borderRadius: 6, backgroundColor: \"#e2e8f0\" }}>\n              <View style={{ height: 12, borderRadius: 6, width: Math.round((row.amount / widest()) * 100) + \"%\", backgroundColor: \"#16a34a\" }} />\n            </View>\n          </View>\n        ))}\n      </View>\n    </View>\n  );\n}\n"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "app": "budget-tracker",
+            "path": "App.tsx",
+            "edits": [
+              {
+                "oldText": "import { EntryRow } from \"./components/EntryRow\";",
+                "newText": "import { MonthlyChart } from \"./components/Chart\";\nimport { EntryRow } from \"./components/EntryRow\";"
+              },
+              {
+                "oldText": "        <View style={{ gap: 8 }}>{entries().map((entry) => <EntryRow entry={entry} />)}</View>",
+                "newText": "        <MonthlyChart entries={entries()} />\n        <View style={{ gap: 8 }}>{entries().map((entry) => <EntryRow entry={entry} />)}</View>"
+              }
+            ]
+          }
+        },
+        {
+          "tool": "run_draft",
+          "args": {
+            "app": "budget-tracker"
+          }
+        },
+        {
+          "tool": "propose_keep",
+          "args": {
+            "app": "budget-tracker"
+          }
+        },
+        {
+          "text": "Added a **monthly chart by category**: this month's spending per category as bars, biggest first. It reads your entries as they are saved, so nothing you logged changes. Try the Draft, then Keep it."
+        }
+      ]
+    },
+    {
+      "name": "broken",
+      "ask": "Show my biggest expense",
+      "steps": [
+        {
+          "tool": "edit_file",
+          "args": {
+            "app": "budget-tracker",
+            "path": "lib/money.ts",
+            "edits": [
+              {
+                "oldText": "export function total(entries: Entry[]): number {\n  return entries.reduce((sum, e) => sum + e.amount, 0);\n}",
+                "newText": "export function total(entries: Entry[]): number {\n  return entries.reduce((sum, e) => sum + e.amount, 0);\n}\n\n// The biggest single entry, as \"Lunch $12.00\".\nexport function biggest(entries: Entry[]): string {\n  if (entries.length === 0) return \"nothing yet\";\n  const top = entries.reduce((a, b) => (b.amount > a.amount ? b : a));\n  return top.label + \" \" + formatMoney(top.amount);\n}"
+              }
+            ]
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "app": "budget-tracker",
+            "path": "App.tsx",
+            "edits": [
+              {
+                "oldText": "        <Text style={{ fontSize: 17, color: \"#334155\" }}>{\"Spent \" + formatMoney(total(entries()))}</Text>",
+                "newText": "        <Text style={{ fontSize: 17, color: \"#334155\" }}>{\"Spent \" + formatMoney(total(entries()))}</Text>\n        <Text style={{ fontSize: 15, color: \"#64748b\" }}>{\"Biggest: \" + biggest(entries()}</Text>"
+              }
+            ]
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "app": "budget-tracker",
+            "path": "App.tsx",
+            "edits": [
+              {
+                "oldText": "        <Text style={{ fontSize: 15, color: \"#64748b\" }}>{\"Biggest: \" + biggest(entries()}</Text>",
+                "newText": "        <Text style={{ fontSize: 15, color: \"#64748b\" }}>{\"Biggest: \" + biggest(entries())}</Text>"
+              }
+            ]
+          }
+        },
+        {
+          "tool": "run_draft",
+          "args": {
+            "app": "budget-tracker"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "app": "budget-tracker",
+            "path": "App.tsx",
+            "edits": [
+              {
+                "oldText": "import { formatMoney, loadEntries, saveEntries, total } from \"./lib/money\";",
+                "newText": "import { biggest, formatMoney, loadEntries, saveEntries, total } from \"./lib/money\";"
+              }
+            ]
+          }
+        },
+        {
+          "tool": "run_draft",
+          "args": {
+            "app": "budget-tracker"
+          }
+        },
+        {
+          "tool": "propose_keep",
+          "args": {
+            "app": "budget-tracker"
+          }
+        },
+        {
+          "text": "It shows **Biggest:** under the total now. My first try had a missing `)`, then the Draft threw because `biggest` wasn't imported in App.tsx; both are fixed and it runs clean."
+        }
+      ]
+    },
+    {
+      "name": "undo",
+      "ask": "Add an undo button",
+      "steps": [
+        {
+          "tool": "edit_file",
+          "args": {
+            "app": "budget-tracker",
+            "path": "App.tsx",
+            "edits": [
+              {
+                "oldText": "    saveEntries(entries());\n  };",
+                "newText": "    saveEntries(entries());\n  };\n  const undo = () => {\n    const last = entries()[entries().length];\n    console.log(\"undo \" + last.label);\n    entries.update((list) => list.slice(0, -1));\n    saveEntries(entries());\n  };"
+              },
+              {
+                "oldText": "          <AddButton label=\"Lunch\" amount={12} onAdd={add} />",
+                "newText": "          <AddButton label=\"Lunch\" amount={12} onAdd={add} />\n          <View role=\"button\" onPress={undo} style={{ paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, backgroundColor: \"#e2e8f0\" }}>\n            <Text style={{ color: \"#0f172a\", fontWeight: \"600\" }}>Undo last</Text>\n          </View>"
+              }
+            ]
+          }
+        },
+        {
+          "tool": "run_draft",
+          "args": {
+            "app": "budget-tracker"
+          }
+        },
+        {
+          "text": "Added **Undo last**, which removes the newest entry."
+        }
+      ]
+    },
+    {
+      "name": "fix",
+      "ask": "It crashed when I tapped Undo last",
+      "steps": [
+        {
+          "tool": "read_file",
+          "args": {
+            "app": "budget-tracker",
+            "path": "App.tsx"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "app": "budget-tracker",
+            "path": "App.tsx",
+            "edits": [
+              {
+                "oldText": "  const undo = () => {\n    const last = entries()[entries().length];\n    console.log(\"undo \" + last.label);\n    entries.update((list) => list.slice(0, -1));\n    saveEntries(entries());\n  };",
+                "newText": "  const undo = () => {\n    const last = entries()[entries().length - 1];\n    if (last === undefined) return;\n    console.log(\"undo \" + last.label);\n    entries.update((list) => list.slice(0, -1));\n    saveEntries(entries());\n  };"
+              }
+            ]
+          }
+        },
+        {
+          "tool": "run_draft",
+          "args": {
+            "app": "budget-tracker"
+          }
+        },
+        {
+          "tool": "propose_keep",
+          "args": {
+            "app": "budget-tracker"
+          }
+        },
+        {
+          "text": "Fixed: **Undo last** read one past the end of the list (`entries()[entries().length]`), so `last` was undefined. It takes the newest entry now and does nothing on an empty list. Try it in the Draft, then Keep it."
+        }
+      ]
+    }
+  ]
+}

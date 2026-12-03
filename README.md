@@ -51,6 +51,7 @@ ANDROID_SERIAL=emulator-5554 scripts/e2e-turns.sh # a turn finishes in the backg
 ANDROID_SERIAL=emulator-5554 scripts/e2e-controls.sh # Regenerate, edit-and-resend, the model sheet, thinking, the nearly-full banner (scripted Codex, no login)
 ANDROID_SERIAL=emulator-5554 scripts/e2e-agent.sh # the Agent builds a Mini App from chat, with a scripted Codex (debug APK)
 ANDROID_SERIAL=emulator-5554 scripts/e2e-edit.sh  # Edit with chat, the Draft strip, Keep, reset Draft data, Try Draft, Discard (debug APK)
+ANDROID_SERIAL=emulator-5554 scripts/e2e-demo.sh  # the whole acceptance demo with a scripted Codex, plus the timings (debug APK)
 ANDROID_SERIAL=emulator-5554 packages/turn-runner/live/run.sh # live Codex turns on the device (uses the Pi CLI's ChatGPT login, never refreshes it)
 ```
 
@@ -59,6 +60,8 @@ The turn runner bundles Pi (`pi-agent-core` + `pi-ai` 1.7.0, unpatched) into `pa
 The Agent's tools (`packages/agent-tools`) serve NSH's docs at the pinned version from `packages/agent-tools/docs/vendored.json`, made from the pinned NSH source (`.cache/nsh-src`, fetched by `scripts/build-compiler.sh`) with the Bridge `.d.ts`; it is committed too. `pnpm typecheck` fails when it is stale (it skips the check without the NSH source); `pnpm --filter @morph0/agent-tools vendor-docs` makes it again.
 
 `e2e-agent.sh` installs the debug APK, puts a scripted Agent's script into the Host's private files with `run-as` (`host/scripted-agent.ts`: a fake session, and scripted Codex replies instead of chatgpt.com), asks "Build me a budget tracker" from home and checks the tool cards, `run_draft`'s hidden run, the Mini App card, the launcher's Draft label and Keep, then a Draft that throws.
+
+`e2e-demo.sh` is the acceptance demo (#36) end to end with the scripted Agent: the real sign-in screen with a scripted device code, "Build me a budget tracker", three entries that survive a restart, "Add a monthly chart by category" kept with the data intact, a broken edit fixed by the fix loop, and a Draft crash fixed through "Ask Agent to fix", with Stable checked unchanged in between. Its turns are `packages/agent-tools/test/fixtures/build-budget-tracker.json` and `acceptance-demo.json` (also run headless by `host/AcceptanceDemo.test.tsx` and through the real compiler by `native/compiler` tests). It resets the Host's data except a real ChatGPT sign-in (`files/auth`), never uninstalls, and ends with cold start, single-file compile and ten-file link+load times against the spec's targets (non-blocking).
 
 CI (`.github/workflows/ci.yml`) runs everything except `e2e.sh` on every PR. Emulator integration runs locally. `e2e.sh` clears Morph0's data on the device, installs the launcher's ten-file demo Mini App (`host/ui/demo-app.ts`), opens, closes, reopens and deletes it, checks that its `localStorage` counter survives a force-stop and that a second install keeps data of its own, and prints the on-device build timings.
 
