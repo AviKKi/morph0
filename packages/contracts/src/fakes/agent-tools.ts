@@ -4,7 +4,7 @@ import type { AppStore, ReleaseLock } from "../apps";
 import type { Builder } from "../builder";
 import type { Json } from "../json";
 import type { Runtime } from "../runtime";
-import type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, ToolResult } from "../tools";
+import type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, MiniAppDataUpdate, ToolResult } from "../tools";
 import type { AgentToolsWorld } from "../contract/agent-tools";
 import { FakeAppStore } from "./app-store";
 import { FakeBuilder } from "./builder";
@@ -14,6 +14,7 @@ export type FakeAgentToolsDeps = {
   apps: AppStore;
   builder: Builder;
   runtime: Runtime;
+  writeData(update: MiniAppDataUpdate): Promise<void>;
   /** The Conversation whose turn uses these tools: the owner of the edit locks they take. */
   conversationId: string;
   /** Asks the user to confirm a discard. */
@@ -89,6 +90,11 @@ export function createFakeAgentTools(deps: FakeAgentToolsDeps): { tools: AgentTo
     },
     read_logs: async ({ app, version: v, lines }) => reply((await deps.apps.readLogs(app, v, lines)).join("\n") || "No console output."),
     read_data: async ({ app, version: v, key }) => reply(JSON.stringify(await deps.apps.readData(app, v, key), null, 2)),
+    write_data: async (update) => {
+      await editing(update.app);
+      await deps.writeData(update);
+      return reply(`Updated ${update.version} data.`, { app: update.app, version: update.version });
+    },
     nsh_docs: async ({ topics }) => reply(topics.map((t) => `# ${t}\n(NSH documentation for ${t} is served here by agent-tools.)`).join("\n\n")),
     propose_keep: async ({ app }) => {
       await deps.apps.get(app);
@@ -126,7 +132,7 @@ export function fakeAgentToolsWorld(): AgentToolsWorld {
   let confirm = true;
   return {
     apps,
-    toolsFor: (conversationId) => createFakeAgentTools({ apps, builder, runtime, conversationId, confirmDiscard: async () => confirm }).tools,
+    toolsFor: (conversationId) => createFakeAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId, confirmDiscard: async () => confirm }).tools,
     writeData: (id, version, key, value) => apps.writeData(id, version, key, value),
     answerDiscard: (answer) => (confirm = answer),
   };

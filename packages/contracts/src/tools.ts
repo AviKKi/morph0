@@ -23,6 +23,7 @@ export interface AgentTool<P = any, D = Json> {
 }
 
 export type FileEdit = { oldText: string; newText: string };
+export type MiniAppDataUpdate = { app: string; version: Version; key: string; expected: string | null; value: string | null };
 
 /** Each tool's parameters. */
 export interface AgentToolParams {
@@ -37,6 +38,7 @@ export interface AgentToolParams {
   run_draft: { app: string };
   read_logs: { app: string; version: Version; lines?: number };
   read_data: { app: string; version: Version; key?: string };
+  write_data: MiniAppDataUpdate;
   nsh_docs: { topics: string[] };
   propose_keep: { app: string };
   discard_draft: { app: string };
@@ -44,7 +46,7 @@ export interface AgentToolParams {
 
 export type AgentToolName = keyof AgentToolParams;
 
-/** The full set agent-tools provides. There is no shell, no app deletion and no data writes. */
+/** The full set agent-tools provides. There is no shell or app deletion. */
 export type AgentToolSet = { [K in AgentToolName]: AgentTool<AgentToolParams[K]> };
 
 const app = { type: "string", description: "The Mini App's id (from list_apps or create_app)." };
@@ -148,12 +150,27 @@ export const AGENT_TOOLS: { readonly [K in AgentToolName]: { readonly descriptio
     },
   },
   read_data: {
-    description: "Read a Mini App's localStorage (read-only): every key, or one. draft reads Draft data.",
+    description: "Read every localStorage key or one key. stable reads persistent data and draft reads Draft data.",
     parameters: {
       type: "object",
       required: ["app", "version"],
       additionalProperties: false,
       properties: { app, version, key: { type: "string" } },
+    },
+  },
+  write_data: {
+    description: "Set or remove one Mini App localStorage key when the user asks to change data. Read the key first and pass its exact current string as expected, or null if absent. Use stable for persistent data and draft for preview data. Pass a string value (serialize JSON when the app expects JSON), or null to remove the key.",
+    parameters: {
+      type: "object",
+      required: ["app", "version", "key", "expected", "value"],
+      additionalProperties: false,
+      properties: {
+        app,
+        version,
+        key: { type: "string" },
+        expected: { type: ["string", "null"] },
+        value: { type: ["string", "null"] },
+      },
     },
   },
   nsh_docs: {

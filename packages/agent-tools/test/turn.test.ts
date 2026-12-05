@@ -25,7 +25,7 @@ async function turn(steps: readonly Step[], text: string, setUp: (runtime: FakeR
   const builder = new FakeBuilder();
   const runtime = new FakeRuntime(apps, builder);
   setUp(runtime);
-  const agent = createAgentTools({ apps, builder, runtime, conversationId: "c1", confirmDiscard: async () => false });
+  const agent = createAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId: "c1", confirmDiscard: async () => false });
   const runner = createTurnRunner({ auth, fetch: codex.fetch, stallTimeoutMs: 2000 });
   const events: TurnEvent[] = [];
   const outcome: TurnOutcome = await runner.run(

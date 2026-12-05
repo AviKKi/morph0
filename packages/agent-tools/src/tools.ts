@@ -1,13 +1,11 @@
 // The Agent's tools (#30): the AgentToolSet contract (packages/contracts src/tools.ts) over the
 // AppStore, the Builder and the Runtime. Every tool that changes a Mini App takes its edit lock for the
-// Conversation's turn (held until `releaseLocks`), writes only into the Draft, and tells the Agent what
-// happened in words it can act on. A failure throws: Pi gives the message to the model as an error
+// Conversation's turn (held until `releaseLocks`). Source changes go into the Draft. A failure
+// throws: Pi gives the message to the model as an error
 // result. `details` is for the chat's tool cards (src/cards.ts), never for the model.
 //
-// There is no shell, no app deletion and no data write: the store's deleteApp and the Bridge's storage
-// are not reachable from here.
 import { AGENT_TOOLS, formatDiagnostic } from "@morph0/contracts";
-import type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, AppStore, Builder, Json, ReleaseLock, RunResult, Runtime, SourceFiles, ToolResult, Version } from "@morph0/contracts";
+import type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, AppStore, Builder, Json, MiniAppDataUpdate, ReleaseLock, RunResult, Runtime, SourceFiles, ToolResult, Version } from "@morph0/contracts";
 import { lookUpDocs, NSH_DOCS } from "./docs";
 import type { NshDocs } from "./docs";
 import { applyEdits, prepareEditArguments } from "./edit-diff";
@@ -17,6 +15,8 @@ export type AgentToolsDeps = {
   apps: AppStore;
   builder: Builder;
   runtime: Runtime;
+  /** Changes one storage key if it still has the expected value. */
+  writeData(update: MiniAppDataUpdate): Promise<void>;
   /** The Conversation whose turn uses these tools: the owner of the edit locks they take. */
   conversationId: string;
   /** Asks the user to confirm a discard (discard_draft). */
@@ -62,6 +62,7 @@ const LABELS: { [K in AgentToolName]: string } = {
   run_draft: "Ran the Draft",
   read_logs: "Read logs",
   read_data: "Read data",
+  write_data: "Updated data",
   nsh_docs: "Read NSH docs",
   propose_keep: "Proposed Keep",
   discard_draft: "Discarded the Draft",
@@ -185,6 +186,15 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
       const keys = Object.keys(data);
       if (keys.length === 0) return reply(key === undefined ? `The ${version}'s localStorage is empty.` : `No key ${JSON.stringify(key)} in the ${version}'s localStorage.`, { app, version, keys: 0 });
       return reply(JSON.stringify(data, null, 2), { app, version, keys: keys.length });
+    },
+    write_data: async (update, signal) => {
+      await editing(update.app);
+      if (signal?.aborted) throw new Error("The data update was cancelled.");
+      await deps.writeData(update);
+      const { app, version, key, value } = update;
+      const action = value === null ? "Removed" : "Saved";
+      const storage = version === "stable" ? "persistent data" : "Draft data";
+      return reply(`${action} ${JSON.stringify(key)} in ${app}'s ${storage}.`, { app, version, removed: value === null });
     },
 
     nsh_docs: async ({ topics }) => reply(lookUpDocs(docs, topics), { topics: topics as unknown as Json }),

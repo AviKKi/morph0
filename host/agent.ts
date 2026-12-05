@@ -3,6 +3,7 @@
 // ("Edit with chat", #31) has the app's id, app.json and file list after the prompt, as they are now.
 import { createAgentTools, editingContext, systemPrompt } from "@morph0/agent-tools";
 import type { AgentTool } from "@morph0/contracts";
+import { host } from "nsh";
 import { AlertDialog } from "nsh/base";
 import type { Services } from "./services";
 import type { TurnTools } from "./ui/chat-state";
@@ -16,6 +17,10 @@ export async function agentTurn(services: Services, conversationId: string, app:
     apps: { ...services.apps, discard: async (id) => void (await services.view.discard(id)) },
     builder: services.builder,
     runtime: services.runtime,
+    writeData: async (update) => {
+      const result = await host.call("runtime.writeData", update) as { ok: true } | { ok: false; message: string };
+      if (!result.ok) throw new Error(result.message);
+    },
     conversationId,
     confirmDiscard: async (id) => {
       const name = (await services.apps.get(id)).name;

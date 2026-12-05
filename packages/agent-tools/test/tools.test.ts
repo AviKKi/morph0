@@ -16,7 +16,7 @@ agentToolsContract("createAgentTools over fakes", () => {
   let confirm = true;
   return {
     apps,
-    toolsFor: (conversationId) => createAgentTools({ apps, builder, runtime, conversationId, confirmDiscard: async () => confirm }).tools,
+    toolsFor: (conversationId) => createAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId, confirmDiscard: async () => confirm }).tools,
     writeData: (id, version, key, value) => apps.writeData(id, version, key, value),
     answerDiscard: (answer) => (confirm = answer),
   };
@@ -29,7 +29,7 @@ function world(overrides: Partial<AgentToolsDeps> = {}) {
   const apps = new FakeAppStore();
   const builder = new FakeBuilder();
   const runtime = new FakeRuntime(apps, builder);
-  const made = createAgentTools({ apps, builder, runtime, conversationId: "c1", confirmDiscard: async () => true, ...overrides });
+  const made = createAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId: "c1", confirmDiscard: async () => true, ...overrides });
   return { apps, builder, runtime, ...made };
 }
 
@@ -310,7 +310,7 @@ describe("the stopping rule: 5 failed build/run cycles in a row per turn", () =>
   test("the count is per turn: the next turn's tools (\"keep trying\") start again", async () => {
     const w = await throwing();
     for (let i = 0; i < 5; i++) await w.tools.run_draft.execute(`r${i}`, { app: w.id });
-    const next = createAgentTools({ apps: w.apps, builder: w.builder, runtime: w.runtime, conversationId: "c1", confirmDiscard: async () => true });
+    const next = createAgentTools({ apps: w.apps, builder: w.builder, runtime: w.runtime, writeData: (update) => w.apps.updateData(update), conversationId: "c1", confirmDiscard: async () => true });
     w.releaseLocks();
     const report = await next.tools.run_draft.execute("n1", { app: w.id });
     expect(text(report)).toContain("Error: boom");
@@ -396,8 +396,8 @@ describe("nsh_docs", () => {
 });
 
 describe("what the Agent can't do", () => {
-  test("no tool deletes a Mini App, writes data or runs anything but a Draft", async () => {
-    expect(AGENT_TOOL_NAMES.some((n) => /shell|exec|bash|delete_app|write_data|remove_app/.test(n))).toBe(false);
+  test("no tool deletes a Mini App or runs anything but a Draft", async () => {
+    expect(AGENT_TOOL_NAMES.some((n) => /shell|exec|bash|delete_app|remove_app/.test(n))).toBe(false);
     const w = await withApp();
     await w.apps.writeData(w.id, "draft", "entries", "[1]");
     // Every tool, run once with what it takes: the Mini App and its data are still there.
@@ -414,7 +414,7 @@ describe("what the Agent can't do", () => {
 
   test("edit locks are held for the turn and released after", async () => {
     const w = await withApp();
-    const other = createAgentTools({ apps: w.apps, builder: w.builder, runtime: w.runtime, conversationId: "c2", confirmDiscard: async () => true });
+    const other = createAgentTools({ apps: w.apps, builder: w.builder, runtime: w.runtime, writeData: (update) => w.apps.updateData(update), conversationId: "c2", confirmDiscard: async () => true });
     await expect(other.tools.write_file.execute("t1", { app: w.id, path: "lib/x.ts", content: "export {};\n" })).rejects.toThrow("being edited in another Conversation");
     w.releaseLocks();
     await other.tools.write_file.execute("t2", { app: w.id, path: "lib/x.ts", content: "export {};\n" });
@@ -422,7 +422,7 @@ describe("what the Agent can't do", () => {
 
   test("edits to different Mini Apps run in parallel; the same one waits for the other Conversation's turn (#31)", async () => {
     const w = await withApp();
-    const other = createAgentTools({ apps: w.apps, builder: w.builder, runtime: w.runtime, conversationId: "c2", confirmDiscard: async () => true });
+    const other = createAgentTools({ apps: w.apps, builder: w.builder, runtime: w.runtime, writeData: (update) => w.apps.updateData(update), conversationId: "c2", confirmDiscard: async () => true });
     await other.tools.create_app.execute("t1", { ...budget, name: "Steps" });
     // Both turns are in flight at once, each on its own Mini App.
     await Promise.all([

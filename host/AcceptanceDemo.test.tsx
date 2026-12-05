@@ -7,7 +7,7 @@ import { describe, expect, open, test } from "nsh/test";
 import type { App } from "nsh/test";
 import { FakeHostFiles } from "@morph0/contracts/fakes";
 import { lintFiles } from "@morph0/agent-tools";
-import { appPaths, dataKeyFile } from "@morph0/app-store";
+import { appPaths, createAppStore, dataKeyFile } from "@morph0/app-store";
 import build from "../packages/agent-tools/test/fixtures/build-budget-tracker.json";
 import demo from "../packages/agent-tools/test/fixtures/acceptance-demo.json";
 import { SCRIPT_PATH, TOKENS_PATH } from "./scripted-agent";
@@ -102,6 +102,32 @@ async function editWithChat(app: App, text: string) {
   await app.waitFor("id:chat-editing");
   await ask(app, text);
 }
+
+test("chat populates persistent mini-app records without creating a Draft", async () => {
+  const backing = FakeHostFiles.backing();
+  const files = new FakeHostFiles(backing);
+  const apps = createAppStore(files);
+  const { id } = await apps.create({ name: "Budget Tracker", description: "Tracks spending.", icon: { emoji: "💰", color: "#22aa55" }, capabilities: ["storage"] });
+  await apps.keep(id);
+  const existing = '[{"label":"Coffee","amount":5}]';
+  const populated = '[{"label":"Coffee","amount":5},{"label":"Lunch","amount":12}]';
+  await files.write(REAL_DATA, existing);
+  const { app, d } = await start(backing, { steps: [
+    { tool: "read_data", args: { app: id, version: "stable", key: "entries" } },
+    { tool: "write_data", args: { app: id, version: "stable", key: "entries", expected: existing, value: populated } },
+    { tool: "read_data", args: { app: id, version: "stable", key: "monthlyLimit" } },
+    { tool: "write_data", args: { app: id, version: "stable", key: "monthlyLimit", expected: null, value: "250" } },
+    { text: "Added Lunch for $12 to Budget Tracker." },
+  ] });
+  await app.waitFor("id:nav-apps");
+  await editWithChat(app, "Add Lunch for $12 and set my monthly limit to $250.");
+  await app.waitFor("text:/Added Lunch/");
+  await app.press("id:activity-toggle");
+  await app.waitFor("text:Updated persistent data");
+  expect(await apps.readData(id, "stable")).toEqual({ entries: populated, monthlyLimit: "250" });
+  expect(await apps.get(id)).toMatchObject({ hasDraft: false, hasStable: true });
+  expect(d.hidden).toEqual([]);
+});
 
 describe("the acceptance demo (#36), headless", () => {
   test("sign in → build → data across a restart → chart kept with the data → broken edit fixed by the fix loop → Draft crash fixed via Ask Agent to fix", async () => {

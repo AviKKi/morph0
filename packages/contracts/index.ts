@@ -31,7 +31,7 @@ export { HOST_PATH, HostFilesError } from "./src/files";
 export type { HostFiles } from "./src/files";
 
 export { AGENT_TOOL_NAMES, AGENT_TOOLS } from "./src/tools";
-export type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, FileEdit, ToolResult } from "./src/tools";
+export type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, FileEdit, MiniAppDataUpdate, ToolResult } from "./src/tools";
 
 export { CAPABILITY_ERROR_CODES, CapabilityError, unwrapBridgeReply } from "./src/bridge";
 export type { BridgeReply, CapabilityErrorCode } from "./src/bridge";

@@ -34,6 +34,8 @@ export function runningCard(name: string, args: Json): ToolCard {
         return `Deleting ${path}…`;
       case "read_file":
         return `Reading ${path}…`;
+      case "write_data":
+        return "Updating mini-app data…";
       case "run_draft":
         return "Building and running the Draft…";
       case "nsh_docs":
@@ -100,6 +102,11 @@ export function doneCard(name: string, args: Json, result: { isError: boolean; t
       return { text: `Read the ${String(a.version)} logs`, problem: false, app: null };
     case "read_data":
       return { text: `Read the ${String(a.version)} data`, problem: false, app: null };
+    case "write_data": {
+      const storage = d.version === "draft" ? "Draft data" : "persistent data";
+      const action = d.removed === true ? "Removed a key from" : "Updated";
+      return { text: `${action} ${storage}`, problem: false, app: null };
+    }
     case "nsh_docs":
       return { text: `Read NSH docs: ${topics(a.topics)}`, problem: false, app: null };
     case "propose_keep":

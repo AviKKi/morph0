@@ -126,7 +126,7 @@ export interface AppStore {
 
   /**
    * The Mini App's `localStorage`, read-only: every key, or one key (`{}` when it's absent). Draft
-   * reads Draft data. The Bridge is the only writer.
+   * reads Draft data.
    */
   readData(id: string, version: Version, key?: string): Promise<Record<string, string>>;
   /** The last `lines` (default 200) console lines of a version, oldest first. */

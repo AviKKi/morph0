@@ -240,7 +240,7 @@ export function createAppStore(files: HostFiles): AppStore {
         const value = await files.read(`${dir}/${dataKeyFile(key)}`);
         return value === null ? {} : { [key]: value };
       }
-      const data: Record<string, string> = {};
+      const data: Record<string, string> = Object.create(null);
       for (const name of await files.list(dir)) {
         const decoded = keyOfFile(name);
         if (decoded === null) continue;

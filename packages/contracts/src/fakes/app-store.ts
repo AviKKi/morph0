@@ -1,6 +1,7 @@
 import { APP_ID, AppStoreError, CAPABILITIES, ENTRY_FILE, ICON_COLOR, MAX_APP_ID_LENGTH, MAX_FILES, MAX_SOURCE_BYTES, SOURCE_PATH, STARTER_APP_TSX } from "../apps";
 import type { AppInfo, AppInfoPatch, AppStore, AppSummary, NewApp, ReleaseLock, Version } from "../apps";
 import type { AppStoreWorld } from "../contract/app-store";
+import type { MiniAppDataUpdate } from "../tools";
 
 type AppRecord = {
   info: AppInfo;
@@ -149,6 +150,15 @@ export class FakeAppStore implements AppStore {
   /** Plays the Bridge: writes one `localStorage` key of Stable's real data or the Draft data. */
   async writeData(id: string, version: Version, key: string, value: string) {
     this.dataOf(id, version).set(key, value);
+  }
+
+  async updateData({ app, version, key, expected, value }: MiniAppDataUpdate) {
+    const data = this.dataOf(app, version);
+    const current = data.get(key) ?? null;
+    if (current === value) return;
+    if (current !== expected) throw new Error("The stored value changed. Read it again before updating.");
+    if (value === null) data.delete(key);
+    else data.set(key, value);
   }
 
   private startDraft(record: AppRecord) {

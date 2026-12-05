@@ -96,6 +96,20 @@ export function agentToolsContract(name: string, makeWorld: () => AgentToolsWorl
       expect(await world.apps.readData(id, "draft")).toEqual({ entries: '[{"amount":5}]' });
     });
 
+    test("write_data updates one key in the chosen data, rejects stale edits and keeps seed data on Keep", async () => {
+      const { world, tools, id } = await setup();
+      const update = { app: id, version: "stable" as const, key: "entries", expected: null, value: "[1]" };
+      await tools.write_data.execute("seed", update);
+      await tools.write_data.execute("retry", update);
+      await world.writeData(id, "draft", "entries", "[2]");
+      await expect(tools.write_data.execute("stale", { ...update, value: "[3]" })).rejects.toThrow("stored value changed");
+      expect(await world.apps.readData(id, "draft")).toEqual({ entries: "[2]" });
+      await world.apps.keep(id);
+      expect(await world.apps.readData(id, "stable")).toEqual({ entries: "[1]" });
+      await tools.write_data.execute("remove", { ...update, expected: "[1]", value: null });
+      expect(await world.apps.readData(id, "stable")).toEqual({});
+    });
+
     test("another Conversation can't change a Mini App this one is editing", async () => {
       const { world, tools, id } = await setup();
       await tools.write_file.execute("t1", { app: id, path: "lib/a.ts", content: "export {};\n" });
@@ -105,6 +119,7 @@ export function agentToolsContract(name: string, makeWorld: () => AgentToolsWorl
       await expect(other.edit_file.execute("t3", { app: id, path: "lib/a.ts", edits: [{ oldText: "export", newText: "x" }] })).rejects.toThrow(busy);
       await expect(other.delete_file.execute("t4", { app: id, path: "lib/a.ts" })).rejects.toThrow(busy);
       await expect(other.update_app_info.execute("t5", { app: id, name: "Mine" })).rejects.toThrow(busy);
+      await expect(other.write_data.execute("data", { app: id, version: "draft", key: "entries", expected: null, value: "[]" })).rejects.toThrow(busy);
       await expect(other.discard_draft.execute("t6", { app: id })).rejects.toThrow(busy);
       expect(await world.apps.get(id)).toMatchObject({ name: "Budget Tracker", hasDraft: true });
     });

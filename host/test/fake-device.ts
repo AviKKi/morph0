@@ -2,7 +2,8 @@
 // i.e. opening App.tsx again), the compiler from FakeBuilder, and the runtime's views recorded, with
 // `runtime.runHidden` answered by the test. Every call and reply is checked against the host.call schemas.
 import { createFakeHost, FakeBuilder, FakeHostFiles } from "@morph0/contracts/fakes";
-import type { ConsoleLine, Json, RuntimeError } from "@morph0/contracts";
+import { appPaths, dataKeyFile } from "@morph0/app-store";
+import type { ConsoleLine, Json, MiniAppDataUpdate, RuntimeError } from "@morph0/contracts";
 
 export type HiddenRun = { app: string; version: string; bundleDir: string; dataDir: string; capabilities: string[]; durationMs: number };
 export type HiddenResult = { runtimeError: RuntimeError | null; console: ConsoleLine[] };
@@ -35,10 +36,19 @@ export function fakeDevice(options: { backing?: ReturnType<typeof FakeHostFiles.
       hidden.push(request);
       return options.runHidden ? options.runHidden(request) : clean;
     },
+    "runtime.writeData": async ({ app, version, key, expected, value }: MiniAppDataUpdate) => {
+      const path = `${appPaths(app).data(version)}/${dataKeyFile(key)}`;
+      const current = await files.read(path);
+      if (current === value) return { ok: true };
+      if (current !== expected) return { ok: false, message: "The stored value changed. Read it again before updating." };
+      if (value === null) await files.remove(path);
+      else await files.write(path, value);
+      return { ok: true };
+    },
     "runtime.open": (request: { app: string; version: string; dataDir: string }) => void opened.push(request),
     "runtime.close": () => null,
   });
-  const names = ["files.read", "files.write", "files.append", "files.list", "files.exists", "files.remove", "files.copy", "files.move", "compiler.compile", "compiler.link", "runtime.runHidden", "runtime.open", "runtime.close"];
+  const names = ["files.read", "files.write", "files.append", "files.list", "files.exists", "files.remove", "files.copy", "files.move", "compiler.compile", "compiler.link", "runtime.runHidden", "runtime.writeData", "runtime.open", "runtime.close"];
   const handlers: Record<string, unknown> = {
     "host.ping": { pong: true, shell: "test-shell" },
     // The real tokens: none saved. The scripted Agent never reads them.

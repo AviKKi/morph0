@@ -301,7 +301,7 @@ function agentTools() {
   const builder = new FakeBuilder();
   const runtime = new FakeRuntime(apps, builder);
   const tools = (conversationId: string): TurnTools => {
-    const agent = createAgentTools({ apps, builder, runtime, conversationId, confirmDiscard: async () => true });
+    const agent = createAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId, confirmDiscard: async () => true });
     return { tools: Object.values(agent.tools) as AgentTool[], systemPrompt: "test", done: () => agent.releaseLocks(), unrun: () => agent.unrun(), autoRun: (s) => agent.autoRun(s) };
   };
   return { apps, runtime, tools };
