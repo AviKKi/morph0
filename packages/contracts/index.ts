@@ -24,8 +24,11 @@ export type { Builder, CompileResult, Diagnostic, LinkResult, SourceFiles } from
 export { CRASH_CONSOLE_LINES, RUN_DRAFT_MS } from "./src/runtime";
 export type { ConsoleLevel, ConsoleLine, CrashReport, RunResult, Runtime, RuntimeError } from "./src/runtime";
 
-export { MAX_TITLE_LENGTH, UNTITLED } from "./src/conversations";
+export { MAX_TITLE_LENGTH, UNTITLED, upgradeEntry } from "./src/conversations";
 export type { ConversationEntry, ConversationHistory, ConversationMeta, ConversationStore } from "./src/conversations";
+
+export { ATTACHMENT_ID, MAX_ATTACHMENT_BYTES, MAX_CONVERSATION_ATTACHMENT_BYTES, MAX_PENDING_ATTACHMENTS } from "./src/attachments";
+export type { AttachmentErrorCode, AttachmentMetadata, AttachmentMime, AttachmentRef, Attachments, AttachmentState, CommitResult, PendingAttachment } from "./src/attachments";
 
 export { HOST_PATH, HostFilesError } from "./src/files";
 export type { HostFiles } from "./src/files";

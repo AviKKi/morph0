@@ -4,7 +4,7 @@
 // and the UI event stream (TurnEvent) with its "reasoning…" state.
 import "./shims";
 import { AuthError } from "@morph0/contracts";
-import type { Json, ProviderAuth, TurnError, TurnEvent, TurnOutcome, TurnRequest, TurnRunner, Usage, UserInput } from "@morph0/contracts";
+import type { AttachmentRef, Json, ProviderAuth, TurnError, TurnEvent, TurnOutcome, TurnRequest, TurnRunner, Usage, UserInput } from "@morph0/contracts";
 import { Agent, codexStreamSimple, OPENAI_CODEX_MODELS } from "../pi/pi.bundle.js";
 import { codexWire } from "./codex-wire";
 import type { WireFailure } from "./codex-wire";
@@ -46,10 +46,31 @@ const PI_PLACEHOLDER_KEY = [{ alg: "none" }, { "https://api.openai.com/auth": { 
  * What a user's message is in a Conversation's history: a Conversation sends back the user's messages
  * and each turn's `TurnOutcome.messages`, in order, as `TurnRequest.messages`.
  */
-export function userMessage(input: UserInput, at: number = Date.now()): Json {
-  const content: Json[] = [{ type: "text", text: input.text }];
+export function userMessage(input: UserInput, at: number = Date.now(), attachments: readonly AttachmentRef[] = []): Json {
+  const text = input.text === "" && attachments.length > 0 ? "(no message text)" : input.text;
+  const content: Json[] = [{ type: "text", text }];
   if (input.crash) content.push({ type: "text", text: `Crash report (JSON):\n${JSON.stringify(input.crash)}` });
+  if (attachments.length > 0) content.push({ type: "text", text: attachmentNote(attachments) });
   return { role: "user", content, timestamp: at };
+}
+
+/** Files named in one note; the rest are counted. */
+const NOTE_MAX_FILES = 10;
+
+/**
+ * The stopgap until the model can read attachments (C2's model messages replace it): one bounded line naming
+ * the files sent with the message. Metadata only, never their contents.
+ */
+export function attachmentNote(refs: readonly AttachmentRef[]): string {
+  const shown = refs.slice(0, NOTE_MAX_FILES).map((r) => `${r.displayName.slice(0, 120)} (${r.mimeType}, ${formatBytes(r.sizeBytes)})`);
+  const more = refs.length > NOTE_MAX_FILES ? `; and ${refs.length - NOTE_MAX_FILES} more` : "";
+  return `[Morph0 Host] Attached: ${shown.join("; ")}${more}. Their contents are not available to you yet.`;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 export function createTurnRunner(options: TurnRunnerOptions): TurnRunner {
@@ -147,7 +168,7 @@ export function createTurnRunner(options: TurnRunnerOptions): TurnRunner {
       const stop = () => agent.abort();
       request.signal?.addEventListener("abort", stop, { once: true });
       try {
-        await agent.prompt(userMessage(request.input));
+        await agent.prompt(userMessage(request.input, Date.now(), request.attachments));
       } catch (error) {
         last = { stopReason: "error", errorMessage: errorMessage(error) };
       } finally {

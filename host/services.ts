@@ -5,10 +5,11 @@ import { appInfo, host, signal } from "nsh";
 import { appPaths, createAppStore } from "@morph0/app-store";
 import { bridgePrelude } from "@morph0/bridge";
 import { createBuilder } from "@morph0/builder";
-import type { AppStore, Builder, Capability, ConversationStore, HostCall, Runtime } from "@morph0/contracts";
+import type { AppStore, Attachments, Builder, Capability, ConversationStore, HostCall, Runtime } from "@morph0/contracts";
 import { createConversationStore } from "@morph0/conversations";
 import { createHostFiles } from "@morph0/host-files";
 import { createRuntime } from "@morph0/runtime";
+import { createAttachments } from "./attachments";
 import { createMiniAppView } from "./mini-app-view";
 import type { MiniAppView } from "./mini-app-view";
 import { DEFAULT_CHOICE } from "./ui/chat-state";
@@ -25,6 +26,8 @@ export type Services = {
   consent: Consent;
   /** The shown Mini App, its "Edit with chat", and the user's Keep / Discard / reset Draft data / Try Draft (#31). */
   view: MiniAppView;
+  /** The composer's attached files (C1), kept by Kotlin. Without it, the composer takes none. */
+  attachments?: Attachments;
 };
 
 /**
@@ -117,11 +120,14 @@ export function createServices(): Services {
     // Before every Mini App's code: localStorage, loaded from the view's data (#28).
     prelude: bridgePrelude(),
   });
-  // Conversations (#24): a JSONL log each, plus an index, beside the Mini Apps.
-  const conversations = createConversationStore(files, { defaultChoice: DEFAULT_CHOICE });
+  // The composer's attachments (C1), kept by Kotlin outside the Host's files.
+  // A pick waits for the user to close the system picker: no host.call timeout.
+  const attachments = createAttachments(call, (event, listener) => host.on(event, listener), (name, data) => host.call(name, data ?? null, { timeout: 0 }));
+  // Conversations (#24): a JSONL log each, plus an index, beside the Mini Apps. Deleting one deletes its attachments.
+  const conversations = createConversationStore(files, { defaultChoice: DEFAULT_CHOICE, onDelete: (id) => attachments.deleteConversation(id) });
   // Capability consent (#33): the dialog and the settings toggles.
   const consent = createConsent(call, (event, listener) => host.on(event, listener));
   // Every open goes through the view (#31), so the Draft strip knows what is shown.
   const view = createMiniAppView({ apps, runtime: runtimeCore, on: (event, listener) => host.on(event, listener), forget: (app) => consent.forget(app) });
-  return { apps, preview: (app, version) => files.read(`${appPaths(app).bundle(version)}/preview.txt`), runtime: view.runtime, conversations, consent, builder, appsChanged: changed, view };
+  return { apps, preview: (app, version) => files.read(`${appPaths(app).bundle(version)}/preview.txt`), runtime: view.runtime, conversations, consent, builder, appsChanged: changed, view, attachments };
 }

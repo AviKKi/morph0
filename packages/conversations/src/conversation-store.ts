@@ -9,7 +9,7 @@
 // (dropped on read, and cut off before this process first appends to that log) or leave the index one
 // change behind its log (a title or time not yet updated). Every operation runs in order, one at a time,
 // so concurrent writers never lose an index change.
-import { MAX_TITLE_LENGTH, UNTITLED } from "@morph0/contracts";
+import { MAX_TITLE_LENGTH, UNTITLED, upgradeEntry } from "@morph0/contracts";
 import type { ConversationEntry, ConversationMeta, ConversationStore, HostFiles, ModelChoice } from "@morph0/contracts";
 
 export const CONVERSATIONS_DIR = "conversations";
@@ -27,6 +27,11 @@ export type ConversationStoreOptions = {
   /** What a Conversation gets before any choice was made. */
   defaultChoice: ModelChoice;
   now?: () => number;
+  /**
+   * After a Conversation is deleted: removes what is kept outside its log (its attachments). A failure is
+   * only warned about; the startup prune catches what it left.
+   */
+  onDelete?: (id: string) => Promise<void>;
 };
 
 type Indexed = ConversationMeta & { renamed: boolean };
@@ -92,7 +97,7 @@ export function createConversationStore(files: HostFiles, options: ConversationS
       const line = text.slice(start, newline);
       if (line !== "") {
         try {
-          entries.push(JSON.parse(line) as ConversationEntry);
+          entries.push(upgradeEntry(JSON.parse(line)));
         } catch (error) {
           // A whole last line that isn't JSON is torn too; any other line must be whole.
           if (newline === text.length - 1) break;
@@ -144,7 +149,7 @@ export function createConversationStore(files: HostFiles, options: ConversationS
         const firstUser = [...before, ...entries].find((e) => e.type === "user");
         await update(id, (meta) => ({
           updatedAt: tick(),
-          ...(!meta.renamed && meta.title === UNTITLED && firstUser?.type === "user" ? { title: titleFrom(firstUser.input.text) } : {}),
+          ...(!meta.renamed && meta.title === UNTITLED && firstUser ? { title: titleOf(firstUser) } : {}),
         }));
       }),
 
@@ -171,6 +176,11 @@ export function createConversationStore(files: HostFiles, options: ConversationS
         await save({ ...current, conversations: current.conversations.filter((c) => c.id !== id) });
         clean.delete(id);
         await files.remove(conversationLog(id));
+        try {
+          await options.onDelete?.(id);
+        } catch (error) {
+          console.warn(`Couldn't remove what Conversation ${id} kept beside its log: ${error instanceof Error ? error.message : String(error)}`);
+        }
       }),
 
     setChoice: (id, choice) => serial(() => update(id, () => ({ choice: { ...choice } }), { lastChoice: { ...choice } })),
@@ -182,6 +192,13 @@ export function createConversationStore(files: HostFiles, options: ConversationS
       ...(history && { history: { ...history } }),
     }))),
   };
+}
+
+/** A title from a first message: its text, or (none) its first attachment's name. */
+function titleOf(entry: ConversationEntry): string {
+  if (entry.type !== "user") return UNTITLED;
+  const title = titleFrom(entry.input.text);
+  return title === UNTITLED && entry.attachments?.[0] ? titleFrom(entry.attachments[0].displayName) : title;
 }
 
 /** A title from a first message: on one line, cut to MAX_TITLE_LENGTH characters with "…". */

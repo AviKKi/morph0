@@ -50,6 +50,8 @@ dependencies {
     implementation(project(":bridge"))
     implementation(project(":tokenstore"))
     testImplementation(libs.junit)
+    // org.json for JVM tests: Android ships it (AttachmentStore's ref.json), the unit-test android.jar only stubs it.
+    testImplementation(libs.orgjson)
     testImplementation(project(":contracts"))
 }
 

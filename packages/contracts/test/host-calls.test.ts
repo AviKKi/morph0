@@ -68,3 +68,18 @@ describe("createFakeHost", () => {
     await expect(host.call("auth.tokens.load")).rejects.toThrow("auth.tokens.load failed");
   });
 });
+
+describe("attachment references", () => {
+  const ref = {
+    id: "att-mabc12-x7k2p9", conversationId: "mabc10-abc123", displayName: "a.csv", mimeType: "text/csv", sizeBytes: 1,
+    sha256: "a".repeat(64), workspacePath: "/inputs/a.csv", state: "ready",
+  };
+  const reply = (r: object) => ({ ok: true, refs: [r] });
+
+  test("only a ready reference with a logical /inputs path is one", () => {
+    expect(validateHostMessage("attachments.commit", "reply", reply(ref))).toEqual([]);
+    for (const bad of [{ state: "importing" }, { workspacePath: "/data/user/0/dev.morph0/files/attachments/x/original" }, { workspacePath: "/inputs/../a.csv" }, { id: "../a" }]) {
+      expect(validateHostMessage("attachments.commit", "reply", reply({ ...ref, ...bad })).length > 0).toBe(true);
+    }
+  });
+});

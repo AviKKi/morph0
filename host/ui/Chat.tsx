@@ -1,8 +1,8 @@
 // Conversation UI: streaming messages, draft previews, and the composer with model and effort controls.
-import { effect, Image, List, platform, Scroll, signal, Text, View } from "nsh";
+import { effect, Image, List, platform, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button, Input, Sheet, TextView } from "nsh/base";
-import type { AppSummary, CrashReport } from "@morph0/contracts";
-import type { AttachedFile, Chat, ReplyEnding, ReplyRow, ToolRow, UserRow } from "./chat-state";
+import type { AppSummary, AttachmentMetadata, AttachmentRef, CrashReport, PendingAttachment } from "@morph0/contracts";
+import type { Chat, ReplyEnding, ReplyRow, ToolRow, UserRow } from "./chat-state";
 import { formatReset } from "./chat-state";
 import { EFFORTS, effortLabel, formatTokens, MODELS, modelName } from "./models";
 import { Icon } from "./icons";
@@ -31,8 +31,6 @@ type ConversationProps = {
   onHistory: () => void;
   onNewConversation?: (app: string | null) => void;
   miniApps?: MiniAppActions;
-  /** Opens the system file picker. Without it the composer has no attach button. */
-  pickFiles?: () => Promise<readonly AttachedFile[]>;
 };
 
 /** The conversation presented in a sheet when the caller needs an overlay. */
@@ -67,16 +65,33 @@ export function Conversation(props: ConversationProps & { embedded?: boolean }) 
   const editing = signal<string | null>(null);
   const modelSheet = signal(false);
   const detailsOpen = signal(false);
+  /** The text of the last send, put back if its files were refused. */
+  let lastSent = "";
   const send = () => {
     const text = draft().trim();
-    // A crash card ("Ask Agent to fix") can go without a word of the user's.
-    if ((text === "" && !(chat.attachment() && !editing())) || chat.busy()) return;
-    draft.set("");
     const edited = editing();
-    editing.set(null);
+    if (chat.busy()) return;
+    if (edited && chat.edit(edited, text)) {
+      draft.set("");
+      editing.set(null);
+      return;
+    }
+    // A crash card ("Ask Agent to fix") or ready files can go without a word of the user's; not as an edit.
     // The edited message gone meanwhile: the text is still sent, as a new message.
-    if (!edited || !chat.edit(edited, text)) chat.send(text);
+    if ((edited && text === "") || !chat.sendable(text)) return;
+    draft.set("");
+    editing.set(null);
+    lastSent = text;
+    chat.send(text);
   };
+  // A refused send gives the files back to the composer: its text comes back too.
+  effect(() => {
+    if (chat.composerError() === null) return;
+    untracked(() => {
+      if (draft() === "" && lastSent !== "") draft.set(lastSent);
+      lastSent = "";
+    });
+  });
   const edit = (row: UserRow) => {
     if (chat.busy()) return;
     editing.set(row.id);
@@ -150,7 +165,10 @@ export function Conversation(props: ConversationProps & { embedded?: boolean }) 
             )}
           </If>
           <If when={chat.files().length > 0}>
-            <AttachmentManager files={chat.files} onRemove={chat.removeFile} />
+            <AttachmentManager files={chat.files} onRemove={chat.removeFile} onRetry={(id) => void chat.retryFile(id)} />
+          </If>
+          <If when={chat.composerError()}>
+            {(message) => <Text testID="composer-error" class="mb-2 pl-1 text-sm text-destructive">{message()}</Text>}
           </If>
           <If when={editing()}>
             <View class="mb-2 flex-row items-center gap-2 pl-1">
@@ -159,16 +177,9 @@ export function Conversation(props: ConversationProps & { embedded?: boolean }) 
               <IconButton label="Cancel editing" icon="close" onPress={cancelEdit} />
             </View>
           </If>
-          <View class={`min-h-12 flex-row items-end rounded-card border bg-card pr-0.5 ${props.pickFiles ? "pl-0.5" : "pl-3"} ${editing() ? "border-foreground" : "border-border"}`}>
-            <If when={props.pickFiles}>
-              <IconButton
-                testID="attach-button"
-                label="Attach files"
-                icon="clip"
-                onPress={() => {
-                  void props.pickFiles!().then((picked) => chat.addFiles(picked), () => {});
-                }}
-              />
+          <View class={`min-h-12 flex-row items-end rounded-card border bg-card pr-0.5 ${chat.canAttach() ? "pl-0.5" : "pl-3"} ${editing() ? "border-foreground" : "border-border"}`}>
+            <If when={chat.canAttach()}>
+              <IconButton testID="attach-button" label="Attach files" icon="clip" onPress={() => void chat.pickFiles()} />
             </If>
             <Input
               testID="chat-input"
@@ -178,7 +189,7 @@ export function Conversation(props: ConversationProps & { embedded?: boolean }) 
               submitBehavior="submit"
               returnKeyType="send"
               multiline
-              placeholder={chat.attachment() ? "Add a note (optional)…" : "Ask or build…"}
+              placeholder={chat.attachment() || chat.files().some((f) => f.state === "ready") ? "Add a note (optional)…" : "Ask or build…"}
               class="min-h-12 max-h-32 min-w-0 flex-1 py-3 font-body text-body text-foreground placeholder:text-muted-foreground"
             />
             <Button testID="model-button" accessibilityLabel="Model and effort" onPress={() => modelSheet.set(true)} class="group min-h-12 max-w-[38%] justify-center px-1">
@@ -192,7 +203,7 @@ export function Conversation(props: ConversationProps & { embedded?: boolean }) 
               testID="chat-send"
               accessibilityLabel={chat.busy() ? "Stop" : "Send"}
               onPress={() => (chat.busy() ? chat.stop() : send())}
-              disabled={!chat.busy() && draft().trim() === "" && !chat.attachment()}
+              disabled={!chat.busy() && !chat.sendable(draft())}
               class="size-12 items-center justify-center active:opacity-85 disabled:opacity-30"
             >
               <View class="size-8 items-center justify-center rounded-control bg-primary">
@@ -220,23 +231,67 @@ export function Conversation(props: ConversationProps & { embedded?: boolean }) 
 }
 
 
-/** The files waiting in the composer: one removable chip each, name and size. */
-function AttachmentManager(props: { files: () => readonly AttachedFile[]; onRemove: (id: string) => void }) {
+/**
+ * The files waiting in the composer: one removable chip each, with its name and state: progress while it
+ * imports, its size (and dimensions or pages) once ready, why it failed and Retry.
+ */
+function AttachmentManager(props: { files: () => readonly PendingAttachment[]; onRemove: (id: string) => void; onRetry: (id: string) => void }) {
   return (
     <Scroll horizontal testID="attachments" class="mb-2" contentClass="gap-2">
       <Each of={props.files()}>
         {(file) => (
-          <View testID={`attachment-${file().id}`} class="h-10 max-w-56 flex-row items-center gap-2 rounded-control border border-border bg-card pl-2">
+          <View testID={`attachment-${file().id}`} class={`h-10 max-w-64 flex-row items-center gap-2 rounded-control border bg-card pl-2 ${file().state === "failed" ? "border-destructive" : "border-border"}`}>
             <Icon name="file" size={16} class="tint-muted-foreground" />
-            <Text class="shrink truncate font-body text-caption font-medium text-foreground">{file().name}</Text>
-            <Text class="font-mono text-technical text-muted-foreground">{formatFileSize(file().size)}</Text>
-            <Button testID={`remove-${file().id}`} accessibilityLabel={`Remove ${file().name}`} onPress={() => props.onRemove(file().id)} class="size-10 items-center justify-center">
+            <Text class="shrink truncate font-body text-caption font-medium text-foreground">{file().displayName}</Text>
+            <If when={file().state === "importing"}>
+              <If when={file().sizeBytes > 0} else={<View testID={`attachment-progress-${file().id}`} class="h-1.5 w-4 animate-pulse bg-brand" />}>
+                <Text testID={`attachment-progress-${file().id}`} class="font-mono text-technical text-muted-foreground">{progressOf(file())}</Text>
+              </If>
+            </If>
+            <If when={file().state === "ready"}>
+              <Text class="font-mono text-technical text-muted-foreground">{readyLabel(file().sizeBytes, file().metadata)}</Text>
+            </If>
+            <If when={file().state === "failed"}>
+              <Text testID={`attachment-error-${file().id}`} class="shrink truncate text-xs text-destructive">{file().error?.message ?? "Failed"}</Text>
+              <Button testID={`retry-${file().id}`} accessibilityLabel={`Retry ${file().displayName}`} onPress={() => props.onRetry(file().id)} class="h-10 justify-center px-1">
+                <Text class="font-body text-caption font-medium text-foreground">Retry</Text>
+              </Button>
+            </If>
+            <Button testID={`remove-${file().id}`} accessibilityLabel={`Remove ${file().displayName}`} onPress={() => props.onRemove(file().id)} class="size-10 items-center justify-center">
               <Icon name="close" size={14} class="tint-muted-foreground" />
             </Button>
           </View>
         )}
       </Each>
     </Scroll>
+  );
+}
+
+/** "40%" of a declared size. */
+function progressOf(file: PendingAttachment): string {
+  return `${Math.min(99, Math.floor((file.copiedBytes / Math.max(1, file.sizeBytes)) * 100))}%`;
+}
+
+/** "2.3 MB · 1200×800", "812 B · 12 pages". */
+function readyLabel(size: number, metadata?: AttachmentMetadata): string {
+  const extra = metadata?.width && metadata.height ? `${metadata.width}×${metadata.height}` : metadata?.pageCount !== undefined ? `${metadata.pageCount} page${metadata.pageCount === 1 ? "" : "s"}` : null;
+  return extra ? `${formatFileSize(size)} · ${extra}` : formatFileSize(size);
+}
+
+/** The files a sent message carried: a chip each, name and size. */
+function SentAttachments(props: { refs: readonly AttachmentRef[] }) {
+  return (
+    <View testID="sent-attachments" class="max-w-[85%] flex-row flex-wrap justify-end gap-2">
+      <Each of={[...props.refs]}>
+        {(ref) => (
+          <View testID={`sent-attachment-${ref().id}`} class="h-9 max-w-56 flex-row items-center gap-2 rounded-control border border-border bg-card px-2">
+            <Icon name="file" size={14} class="tint-muted-foreground" />
+            <Text class="shrink truncate font-body text-caption font-medium text-foreground">{ref().displayName}</Text>
+            <Text class="font-mono text-technical text-muted-foreground">{readyLabel(ref().sizeBytes, ref().metadata)}</Text>
+          </View>
+        )}
+      </Each>
+    </View>
   );
 }
 
@@ -360,15 +415,20 @@ function UserBubble(props: { row: () => UserRow; editing: () => boolean; onEdit:
           </View>
         )}
       </If>
-      <View
-        accessibilityHint="Long press to edit and resend"
-        onLongPress={() => props.onEdit(props.row())}
-        class="min-h-12 max-w-[85%] justify-center"
-      >
-        <View class={`rounded-control border bg-surface px-3 py-2 ${props.editing() ? "border-foreground" : "border-border"}`}>
-          <Text class="font-body text-message text-foreground">{props.row().text}</Text>
+      <If when={props.row().attachments.length > 0}>
+        <SentAttachments refs={props.row().attachments} />
+      </If>
+      <If when={props.row().text !== ""}>
+        <View
+          accessibilityHint="Long press to edit and resend"
+          onLongPress={() => props.onEdit(props.row())}
+          class="min-h-12 max-w-[85%] justify-center"
+        >
+          <View class={`rounded-control border bg-surface px-3 py-2 ${props.editing() ? "border-foreground" : "border-border"}`}>
+            <Text class="font-body text-message text-foreground">{props.row().text}</Text>
+          </View>
         </View>
-      </View>
+      </If>
     </View>
   );
 }

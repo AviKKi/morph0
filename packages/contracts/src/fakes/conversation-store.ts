@@ -1,4 +1,4 @@
-import { MAX_TITLE_LENGTH, UNTITLED } from "../conversations";
+import { MAX_TITLE_LENGTH, UNTITLED, upgradeEntry } from "../conversations";
 import type { ConversationEntry, ConversationHistory, ConversationMeta, ConversationStore } from "../conversations";
 import type { ConversationStoreWorld } from "../contract/conversation-store";
 import type { ModelChoice } from "../turn";
@@ -44,14 +44,17 @@ export class FakeConversationStore implements ConversationStore {
     const log = this.storage.entries.get(id)!;
     for (const entry of entries) {
       log.push(JSON.stringify(entry));
-      if (!meta.renamed && meta.title === UNTITLED && entry.type === "user") meta.title = titleFrom(entry.input.text);
+      if (!meta.renamed && meta.title === UNTITLED && entry.type === "user") {
+        meta.title = titleFrom(entry.input.text);
+        if (meta.title === UNTITLED && entry.attachments?.[0]) meta.title = titleFrom(entry.attachments[0].displayName);
+      }
     }
     meta.updatedAt = this.tick();
   }
 
   async read(id: string) {
     this.meta(id);
-    return this.storage.entries.get(id)!.map((line) => JSON.parse(line) as ConversationEntry);
+    return this.storage.entries.get(id)!.map((line) => upgradeEntry(JSON.parse(line)));
   }
 
   async truncate(id: string, count: number) {

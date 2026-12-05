@@ -13,3 +13,4 @@ export type { CodexEvent, RecordedRequest, ScriptedCodex, ScriptedReply } from "
 export { FakeTurnRunner, fakeTurnRunnerWorld } from "./turn-runner";
 export { createFakeAgentTools, fakeAgentToolsWorld } from "./agent-tools";
 export type { FakeAgentToolsDeps } from "./agent-tools";
+export { FakeAttachments } from "./attachments";

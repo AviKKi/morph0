@@ -55,6 +55,9 @@ export function fakeDevice(options: { backing?: ReturnType<typeof FakeHostFiles.
     "auth.tokens.load": () => null,
     "shell.turnService": () => null,
     "shell.openCustomTab": () => null,
+    // No attachments on this device: the startup prune and a Conversation's delete find nothing.
+    "attachments.prune": () => ({ removed: 0 }),
+    "attachments.deleteConversation": () => null,
   };
   for (const name of names) handlers[name] = (data: Json) => fake.call(name, data);
   return { handlers: handlers as never, files, hidden, opened };

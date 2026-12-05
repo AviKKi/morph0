@@ -2630,6 +2630,509 @@
           }
         ]
       }
+    },
+    "attachments.pick": {
+      "request": {
+        "valid": [
+          {
+            "conversationId": null,
+            "pendingBytes": 0,
+            "pendingCount": 0
+          },
+          {
+            "conversationId": "mabc10-abc123",
+            "pendingBytes": 1024,
+            "pendingCount": 2
+          }
+        ],
+        "invalid": [
+          {
+            "conversationId": "../x",
+            "pendingBytes": 0,
+            "pendingCount": 0
+          },
+          {
+            "conversationId": null,
+            "pendingBytes": 1.5,
+            "pendingCount": 0
+          },
+          {
+            "pendingBytes": 0,
+            "pendingCount": 0
+          },
+          null
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "files": []
+          },
+          {
+            "files": [
+              {
+                "id": "att-mabc12-x7k2p9",
+                "displayName": "report.pdf",
+                "mimeType": "application/pdf",
+                "sizeBytes": 2400000,
+                "copiedBytes": 0,
+                "state": "importing"
+              },
+              {
+                "id": "att-mabc13-q1",
+                "displayName": "notes",
+                "mimeType": "application/octet-stream",
+                "sizeBytes": 0,
+                "copiedBytes": 0,
+                "state": "failed",
+                "error": {
+                  "code": "unsupported_type",
+                  "message": "This file type isn't supported."
+                }
+              }
+            ]
+          }
+        ],
+        "invalid": [
+          {
+            "files": [
+              {
+                "id": "../etc",
+                "displayName": "report.pdf",
+                "mimeType": "application/pdf",
+                "sizeBytes": 2400000,
+                "copiedBytes": 0,
+                "state": "importing"
+              }
+            ]
+          },
+          {
+            "files": [
+              {
+                "id": "att-mabc12-x7k2p9",
+                "displayName": "report.pdf",
+                "mimeType": "application/pdf",
+                "sizeBytes": 1.5,
+                "copiedBytes": 0,
+                "state": "importing"
+              }
+            ]
+          },
+          {
+            "files": [
+              {
+                "id": "att-mabc12-x7k2p9",
+                "displayName": "report.pdf",
+                "mimeType": "application/x-msdownload",
+                "sizeBytes": 2400000,
+                "copiedBytes": 0,
+                "state": "importing"
+              }
+            ]
+          },
+          []
+        ]
+      }
+    },
+    "attachments.state": {
+      "data": {
+        "valid": [
+          {
+            "file": {
+              "id": "att-mabc12-x7k2p9",
+              "displayName": "report.pdf",
+              "mimeType": "application/pdf",
+              "sizeBytes": 2400000,
+              "copiedBytes": 262144,
+              "state": "importing"
+            }
+          },
+          {
+            "file": {
+              "id": "att-mabc12-x7k2p9",
+              "displayName": "photo.png",
+              "mimeType": "image/png",
+              "sizeBytes": 1024,
+              "copiedBytes": 1024,
+              "state": "ready",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "metadata": {
+                "width": 1200,
+                "height": 800
+              }
+            }
+          },
+          {
+            "file": {
+              "id": "att-mabc13-q1",
+              "displayName": "notes",
+              "mimeType": "application/octet-stream",
+              "sizeBytes": 0,
+              "copiedBytes": 0,
+              "state": "failed",
+              "error": {
+                "code": "unsupported_type",
+                "message": "This file type isn't supported."
+              }
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "file": {
+              "id": "att-mabc12-x7k2p9",
+              "displayName": "photo.png",
+              "mimeType": "image/png",
+              "sizeBytes": 1024,
+              "copiedBytes": 1024,
+              "state": "done",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "metadata": {
+                "width": 1200,
+                "height": 800
+              }
+            }
+          },
+          {
+            "file": {
+              "id": "att-mabc12-x7k2p9",
+              "displayName": "photo.png",
+              "mimeType": "image/png",
+              "sizeBytes": 1024,
+              "copiedBytes": 1024,
+              "state": "ready",
+              "sha256": "xyz",
+              "metadata": {
+                "width": 1200,
+                "height": 800
+              }
+            }
+          },
+          {
+            "file": {
+              "id": "att-mabc12-x7k2p9",
+              "displayName": "photo.png",
+              "mimeType": "image/png",
+              "sizeBytes": 1024,
+              "copiedBytes": 1024,
+              "state": "ready",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "metadata": {
+                "width": 1200,
+                "height": 800
+              },
+              "path": "/data/user/0/dev.morph0/files/x"
+            }
+          },
+          {}
+        ]
+      }
+    },
+    "attachments.retry": {
+      "request": {
+        "valid": [
+          {
+            "id": "att-mabc12-x7k2p9"
+          }
+        ],
+        "invalid": [
+          {
+            "id": "ATT-1-2"
+          },
+          {
+            "id": "att-1-2/../x"
+          },
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "id": "att-mabc12-x7k2p9",
+            "displayName": "report.pdf",
+            "mimeType": "application/pdf",
+            "sizeBytes": 2400000,
+            "copiedBytes": 0,
+            "state": "importing"
+          }
+        ],
+        "invalid": [
+          null,
+          {
+            "id": "att-mabc12-x7k2p9",
+            "displayName": "report.pdf",
+            "mimeType": "application/pdf",
+            "sizeBytes": 2400000,
+            "copiedBytes": 0,
+            "state": "queued"
+          }
+        ]
+      }
+    },
+    "attachments.discard": {
+      "request": {
+        "valid": [
+          {
+            "ids": [
+              "att-mabc12-x7k2p9"
+            ]
+          }
+        ],
+        "invalid": [
+          {
+            "ids": []
+          },
+          {
+            "ids": [
+              "../x"
+            ]
+          },
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          true
+        ]
+      }
+    },
+    "attachments.commit": {
+      "request": {
+        "valid": [
+          {
+            "conversationId": "mabc10-abc123",
+            "ids": [
+              "att-mabc12-x7k2p9"
+            ]
+          }
+        ],
+        "invalid": [
+          {
+            "conversationId": null,
+            "ids": [
+              "att-mabc12-x7k2p9"
+            ]
+          },
+          {
+            "conversationId": "mabc10-abc123",
+            "ids": []
+          },
+          {
+            "conversationId": "../x",
+            "ids": [
+              "att-mabc12-x7k2p9"
+            ]
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "refs": [
+              {
+                "id": "att-mabc12-x7k2p9",
+                "conversationId": "mabc10-abc123",
+                "displayName": "data (1).csv",
+                "mimeType": "text/csv",
+                "sizeBytes": 812,
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "workspacePath": "/inputs/data-1-.csv",
+                "metadata": {
+                  "columns": [
+                    "date",
+                    "amount"
+                  ]
+                },
+                "state": "ready"
+              }
+            ]
+          },
+          {
+            "ok": false,
+            "code": "conversation_quota",
+            "message": "This Conversation's attachments would pass 100 MB."
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "refs": [
+              {
+                "id": "att-mabc12-x7k2p9",
+                "conversationId": "mabc10-abc123",
+                "displayName": "data (1).csv",
+                "mimeType": "text/csv",
+                "sizeBytes": 812,
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "workspacePath": "/inputs/data-1-.csv",
+                "metadata": {
+                  "columns": [
+                    "date",
+                    "amount"
+                  ]
+                },
+                "state": "importing"
+              }
+            ]
+          },
+          {
+            "ok": true,
+            "refs": [
+              {
+                "id": "att-mabc12-x7k2p9",
+                "conversationId": "mabc10-abc123",
+                "displayName": "data (1).csv",
+                "mimeType": "text/csv",
+                "sizeBytes": 812,
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "workspacePath": "/data/user/0/dev.morph0/files/attachments/x",
+                "metadata": {
+                  "columns": [
+                    "date",
+                    "amount"
+                  ]
+                },
+                "state": "ready"
+              }
+            ]
+          },
+          {
+            "ok": true,
+            "refs": [
+              {
+                "id": "att-mabc12-x7k2p9",
+                "conversationId": "mabc10-abc123",
+                "displayName": "data (1).csv",
+                "mimeType": "text/csv",
+                "sizeBytes": 812,
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "workspacePath": "/inputs/../x",
+                "metadata": {
+                  "columns": [
+                    "date",
+                    "amount"
+                  ]
+                },
+                "state": "ready"
+              }
+            ]
+          },
+          {
+            "ok": true,
+            "refs": [
+              {
+                "id": "att-mabc12-x7k2p9",
+                "conversationId": "mabc10-abc123",
+                "displayName": "data (1).csv",
+                "mimeType": "text/csv",
+                "sizeBytes": 812,
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "workspacePath": "/inputs/a/b.csv",
+                "metadata": {
+                  "columns": [
+                    "date",
+                    "amount"
+                  ]
+                },
+                "state": "ready"
+              }
+            ]
+          },
+          {
+            "ok": true,
+            "refs": [
+              {
+                "id": "att-mabc12-x7k2p9",
+                "conversationId": "mabc10-abc123",
+                "displayName": "data (1).csv",
+                "mimeType": "text/csv",
+                "sizeBytes": 26214401,
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "workspacePath": "/inputs/data-1-.csv",
+                "metadata": {
+                  "columns": [
+                    "date",
+                    "amount"
+                  ]
+                },
+                "state": "ready"
+              }
+            ]
+          },
+          {
+            "ok": false,
+            "code": "io",
+            "message": "x"
+          }
+        ]
+      }
+    },
+    "attachments.deleteConversation": {
+      "request": {
+        "valid": [
+          {
+            "conversationId": "mabc10-abc123"
+          }
+        ],
+        "invalid": [
+          {
+            "conversationId": "../x"
+          },
+          {
+            "conversationId": "A-B"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          {}
+        ]
+      }
+    },
+    "attachments.prune": {
+      "request": {
+        "valid": [
+          {
+            "keep": []
+          },
+          {
+            "keep": [
+              "mabc10-abc123"
+            ]
+          }
+        ],
+        "invalid": [
+          {
+            "keep": [
+              "../x"
+            ]
+          },
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "removed": 0
+          },
+          {
+            "removed": 3
+          }
+        ],
+        "invalid": [
+          {
+            "removed": -1
+          },
+          null
+        ]
+      }
     }
   }
 }

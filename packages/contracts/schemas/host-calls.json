@@ -263,6 +263,189 @@
     "watchId": {
       "type": "string",
       "minLength": 1
+    },
+    "attachmentId": {
+      "type": "string",
+      "pattern": "^att-[a-z0-9]+-[a-z0-9]+$",
+      "maxLength": 40
+    },
+    "conversationId": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+-[a-z0-9]+$",
+      "maxLength": 40
+    },
+    "attachmentMime": {
+      "enum": [
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "application/pdf",
+        "text/csv",
+        "text/plain",
+        "text/markdown",
+        "application/json",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      ]
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "attachmentMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "pageCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "columns": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "attachmentError": {
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "too_large",
+            "conversation_quota",
+            "too_many",
+            "unsupported_type",
+            "type_mismatch",
+            "unreadable",
+            "cancelled",
+            "io"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 300
+        }
+      }
+    },
+    "pendingAttachment": {
+      "type": "object",
+      "required": [
+        "id",
+        "displayName",
+        "mimeType",
+        "sizeBytes",
+        "copiedBytes",
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/attachmentId"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "mimeType": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/attachmentMime"
+            },
+            {
+              "const": "application/octet-stream"
+            }
+          ]
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "copiedBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "state": {
+          "enum": [
+            "importing",
+            "ready",
+            "failed"
+          ]
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "metadata": {
+          "$ref": "#/$defs/attachmentMetadata"
+        },
+        "error": {
+          "$ref": "#/$defs/attachmentError"
+        }
+      }
+    },
+    "attachmentRef": {
+      "type": "object",
+      "required": [
+        "id",
+        "conversationId",
+        "displayName",
+        "mimeType",
+        "sizeBytes",
+        "sha256",
+        "workspacePath",
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/attachmentId"
+        },
+        "conversationId": {
+          "$ref": "#/$defs/conversationId"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "mimeType": {
+          "$ref": "#/$defs/attachmentMime"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 26214400
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "workspacePath": {
+          "type": "string",
+          "pattern": "^/inputs/[A-Za-z0-9][A-Za-z0-9._-]{0,119}$"
+        },
+        "metadata": {
+          "$ref": "#/$defs/attachmentMetadata"
+        },
+        "state": {
+          "const": "ready"
+        }
+      }
     }
   },
   "messages": {
@@ -1910,6 +2093,255 @@
           },
           "error": {
             "$ref": "#/$defs/capabilityError"
+          }
+        }
+      }
+    },
+    "attachments.pick": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Opens the system document picker for the composer. Replies once it closes: each picked file staged and importing (progress in attachments.state), or failed at once; none when cancelled. Rejects while another pick is open.",
+      "request": {
+        "type": "object",
+        "required": [
+          "conversationId",
+          "pendingBytes",
+          "pendingCount"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "conversationId": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/conversationId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pendingBytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pendingCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "reply": {
+        "type": "object",
+        "required": [
+          "files"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/$defs/pendingAttachment"
+            }
+          }
+        }
+      }
+    },
+    "attachments.state": {
+      "kind": "event",
+      "from": "kotlin",
+      "to": "host",
+      "owner": "android-shell",
+      "description": "An import's progress (throttled) and its end: ready or failed.",
+      "data": {
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "$ref": "#/$defs/pendingAttachment"
+          }
+        }
+      }
+    },
+    "attachments.retry": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Imports a failed file again, while its picker grant lasts (this process). Rejects when the file is unknown.",
+      "request": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/attachmentId"
+          }
+        }
+      },
+      "reply": {
+        "$ref": "#/$defs/pendingAttachment"
+      }
+    },
+    "attachments.discard": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Drops staged files (a chip's remove), cancelling an import in flight.",
+      "request": {
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/$defs/attachmentId"
+            }
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "attachments.commit": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Moves staged, ready files into a Conversation: their references, with a unique /inputs path each. All or none.",
+      "request": {
+        "type": "object",
+        "required": [
+          "conversationId",
+          "ids"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "conversationId": {
+            "$ref": "#/$defs/conversationId"
+          },
+          "ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/$defs/attachmentId"
+            }
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "refs"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "refs": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "items": {
+                  "$ref": "#/$defs/attachmentRef"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "code",
+              "message"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false
+              },
+              "code": {
+                "enum": [
+                  "conversation_quota",
+                  "not_ready",
+                  "missing"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          }
+        ]
+      }
+    },
+    "attachments.deleteConversation": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Removes every attachment of a deleted Conversation. Idempotent.",
+      "request": {
+        "type": "object",
+        "required": [
+          "conversationId"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "conversationId": {
+            "$ref": "#/$defs/conversationId"
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
+      }
+    },
+    "attachments.prune": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Removes the attachments of every Conversation not in keep, and everything staged (startup).",
+      "request": {
+        "type": "object",
+        "required": [
+          "keep"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "keep": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/conversationId"
+            }
+          }
+        }
+      },
+      "reply": {
+        "type": "object",
+        "required": [
+          "removed"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "removed": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       }

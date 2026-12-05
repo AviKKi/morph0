@@ -1,5 +1,6 @@
 // The turn-runner seam: one Agent turn (Pi `Agent` over Codex SSE) and the UI event stream it emits
 // (spec "Turn runner"; #12, #18).
+import type { AttachmentRef } from "./attachments";
 import type { CrashReport } from "./runtime";
 import type { Json } from "./json";
 import type { AgentTool } from "./tools";
@@ -9,8 +10,11 @@ export type ReasoningEffort = "minimal" | "low" | "medium" | "high" | "xhigh";
 export type ModelChoice = { model: string; effort: ReasoningEffort };
 export const DEFAULT_EFFORT: ReasoningEffort = "medium";
 
-/** What the user sent: text, and the crash card "Ask Agent to fix" attaches. */
-export type UserInput = { text: string; crash?: CrashReport };
+/**
+ * What the user sent: text, the crash card "Ask Agent to fix" attaches, and the ids of the files committed
+ * with it (absent means none, as in every entry logged before attachments). With attachments, `text` may be "".
+ */
+export type UserInput = { text: string; crash?: CrashReport; attachmentIds?: readonly string[] };
 
 export type Usage = { inputTokens: number; outputTokens: number; totalTokens: number };
 
@@ -64,6 +68,8 @@ export type TurnRequest = {
   /** The Conversation's messages so far (from earlier `TurnOutcome.messages`), sent back verbatim. */
   messages: readonly Json[];
   input: UserInput;
+  /** The committed files of `input` (its `attachmentIds`), references and metadata only. */
+  attachments?: readonly AttachmentRef[];
   choice: ModelChoice;
   systemPrompt: string;
   tools: readonly AgentTool[];

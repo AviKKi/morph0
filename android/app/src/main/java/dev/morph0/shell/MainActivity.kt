@@ -45,6 +45,9 @@ class MainActivity : Activity() {
     private lateinit var hiddenRuns: HiddenRuns
     /** files.* in order, off the UI thread. */
     private val io: ExecutorService = Executors.newSingleThreadExecutor()
+    /** attachments.*: picked files' copies, commits and deletes, in order, off the UI thread. */
+    private val attachmentIo: ExecutorService = Executors.newSingleThreadExecutor()
+    private lateinit var documents: ActivityDocumentPicker
     /** compiler.*, off the UI thread. */
     private val compile: ExecutorService = Executors.newSingleThreadExecutor()
     /** Mini Apps' fetches (#33), several at once. */
@@ -68,6 +71,7 @@ class MainActivity : Activity() {
                 "morph0-debug://chat-fixture" -> File(filesDir, "chat-fixture")
                 "morph0-debug://home-fixture" -> File(filesDir, "home-fixture")
                 "morph0-debug://history-fixture" -> File(filesDir, "history-fixture")
+                "morph0-debug://attachments-fixture" -> File(filesDir, "attachments-fixture")
                 else -> null
             }
         } else null
@@ -124,6 +128,12 @@ class MainActivity : Activity() {
         turns = TurnForeground(AndroidTurnService(this))
         registerTurnServiceCalls(router, turns)
         registerConsentCalls(router, ConsentCalls(gate), ::syncCover)
+        // The composer's attachments: outside store/, so neither files.* nor a Mini App reaches them.
+        val attachments = AttachmentStore(File(filesDir, "attachments"), AndroidAttachmentProbe())
+        attachmentIo.execute { attachments.recover() }
+        documents = ActivityDocumentPicker(this)
+        val imports = AttachmentImports(attachments, attachmentIo) { name, data -> ui.post { view.send(name, data) } }
+        registerAttachmentCalls(router, documents, imports, attachmentIo)
         router.installOn(NshViewTarget(view))
 
         setContentView(root)
@@ -214,6 +224,10 @@ class MainActivity : Activity() {
         else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!documents.onResult(requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         osPermissions.onResult(requestCode, grantResults)
     }
@@ -242,6 +256,8 @@ class MainActivity : Activity() {
         miniApps.destroy()
         // Queued calls would answer a destroyed view: drop them.
         io.shutdownNow()
+        // Copies in flight stop; their .part files go at the next start (AttachmentStore.recover).
+        attachmentIo.shutdownNow()
         compile.shutdownNow()
         network.shutdownNow()
         devices.quitSafely()

@@ -2,6 +2,7 @@
 import { describe, expect, test } from "nsh/test";
 import { MAX_TITLE_LENGTH, UNTITLED } from "../conversations";
 import type { ConversationEntry, ConversationStore } from "../conversations";
+import type { AttachmentRef } from "../attachments";
 import type { ModelChoice } from "../turn";
 
 export type ConversationStoreWorld = {
@@ -28,6 +29,19 @@ const assistant: ConversationEntry = {
     stopReason: "toolUse",
     timestamp: 1764633601000,
   },
+};
+
+/** A committed attachment as the log keeps it: a reference and metadata, never bytes. */
+const REF: AttachmentRef = {
+  id: "att-mabc12-x7k2p9",
+  conversationId: "mabc10-abc123",
+  displayName: "photo.png",
+  mimeType: "image/png",
+  sizeBytes: 1024,
+  sha256: "a".repeat(64),
+  workspacePath: "/inputs/photo.png",
+  metadata: { width: 1200, height: 800 },
+  state: "ready",
 };
 
 export function conversationStoreContract(name: string, makeWorld: () => ConversationStoreWorld | Promise<ConversationStoreWorld>) {
@@ -69,6 +83,24 @@ export function conversationStoreContract(name: string, makeWorld: () => Convers
       const b = await store.create();
       await store.append(b.id, [user("x".repeat(100))]);
       expect((await store.get(b.id)).title).toBe("x".repeat(MAX_TITLE_LENGTH - 1) + "…");
+    });
+
+    test("a message's attachment references come back verbatim; an attachment-only first message titles it by its first file", async () => {
+      const { store } = await setup();
+      const { id } = await store.create();
+      const entry: ConversationEntry = { type: "user", input: { text: "", attachmentIds: [REF.id] }, attachments: [REF], at: 1764633600000 };
+      await store.append(id, [entry]);
+      expect(await store.read(id)).toEqual([entry]);
+      expect((await store.get(id)).title).toBe("photo.png");
+    });
+
+    test("an entry logged before attachments reads back as it was: no attachments", async () => {
+      const { store } = await setup();
+      const { id } = await store.create();
+      await store.append(id, [user("old")]);
+      const [entry] = await store.read(id);
+      expect(entry).toEqual(user("old"));
+      expect(entry.type === "user" && (entry.input.attachmentIds ?? []).length === 0 && (entry.attachments ?? []).length === 0).toBe(true);
     });
 
     test("a rename sticks; later messages don't replace it", async () => {

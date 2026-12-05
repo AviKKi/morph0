@@ -1,9 +1,9 @@
 // The chat's controls (#25) at the Chat seam: Regenerate, edit-and-resend, the model choice, the thinking
 // summary and token use, with the real turn runner over scripted Codex SSE and the fake ConversationStore.
 import { describe, expect, test } from "nsh/test";
-import { codexReplies, FakeAppStore, FakeBuilder, FakeConversationStore, FakeProviderAuth, FakeRuntime, scriptedCodex } from "@morph0/contracts/fakes";
+import { codexReplies, FakeAppStore, FakeAttachments, FakeBuilder, FakeConversationStore, FakeProviderAuth, FakeRuntime, scriptedCodex } from "@morph0/contracts/fakes";
 import type { CodexEvent, ScriptedReply } from "@morph0/contracts/fakes";
-import type { AgentTool, ConversationStore, CrashReport, Json } from "@morph0/contracts";
+import type { AgentTool, ConversationStore, CrashReport, Json, PendingAttachment } from "@morph0/contracts";
 import { createAgentTools } from "@morph0/agent-tools";
 import { createTurnRunner, userMessage } from "@morph0/turn-runner";
 import { createChat, createChats, DEFAULT_CHOICE, FIX_CRASH_TEXT, openChat } from "./chat-state";
@@ -449,5 +449,127 @@ describe("Ask Agent to fix: the crash card", () => {
     await settled(other);
     expect(other.rows()[0]).toMatchObject({ text: "Never mind the crash", crash: null });
     expect(w.lastBody().includes("total-overflow")).toBe(false);
+  });
+});
+
+describe("attachments", () => {
+  const file = (id: string, extra: Partial<PendingAttachment> = {}): PendingAttachment => ({
+    id, displayName: `${id}.csv`, mimeType: "text/csv", sizeBytes: 100, copiedBytes: 100, state: "ready", sha256: "d".repeat(64), ...extra,
+  });
+
+  async function withFiles(replies: ScriptedReply[], picks: PendingAttachment[][] = []) {
+    const w = await world(replies);
+    const attachments = new FakeAttachments();
+    attachments.nextPick.push(...picks);
+    return { ...w, attachments, deps: { ...w.deps, attachments } };
+  }
+
+  test("a send with ready files commits them to the new Conversation, logs their references and shows them", async () => {
+    const w = await withFiles([codexReplies.text("Got it.", { id: "0" })], [[file("att-a-1"), file("att-b-1")]]);
+    const chat = createChat(w.deps);
+    await chat.pickFiles();
+    expect(chat.sendable("Compare these")).toBe(true);
+    chat.send("Compare these");
+    await settled(chat);
+    expect(w.attachments.commits).toEqual([{ conversationId: chat.id()!, ids: ["att-a-1", "att-b-1"] }]);
+    const [entry] = await w.conversations.read(chat.id()!);
+    expect(entry).toMatchObject({ type: "user", input: { text: "Compare these", attachmentIds: ["att-a-1", "att-b-1"] } });
+    const refs = entry.type === "user" ? entry.attachments! : [];
+    expect(refs.map((r) => r.workspacePath)).toEqual(["/inputs/att-a-1.csv", "/inputs/att-b-1.csv"]);
+    expect(chat.rows()[0]).toMatchObject({ kind: "user", text: "Compare these", attachments: refs });
+    expect(chat.files()).toEqual([]);
+    // The model is told what came, not given the bytes.
+    expect(w.lastBody()).toContain("att-a-1.csv (text/csv, 100 B)");
+  });
+
+  test("files alone can be sent; the Conversation takes its title from the first one", async () => {
+    const w = await withFiles([codexReplies.text("Got it.", { id: "0" })], [[file("att-a-1")]]);
+    const chat = createChat(w.deps);
+    await chat.pickFiles();
+    expect(chat.sendable("")).toBe(true);
+    chat.send("  ");
+    await settled(chat);
+    expect(chat.rows()[0]).toMatchObject({ kind: "user", text: "" });
+    expect(chat.title()).toBe("att-a-1.csv");
+    expect(w.lastBody()).toContain("(no message text)");
+  });
+
+  test("nothing is sent while a file imports; its ready state unblocks the send", async () => {
+    const w = await withFiles([codexReplies.text("ok", { id: "0" })], [[file("att-a-1", { state: "importing", copiedBytes: 0 })]]);
+    const chat = createChat(w.deps);
+    await chat.pickFiles();
+    expect(chat.sendable("Hi")).toBe(false);
+    chat.send("Hi");
+    expect(chat.rows()).toEqual([]);
+    w.attachments.emit(file("att-a-1", { state: "importing", copiedBytes: 40 }));
+    expect(chat.files()[0].copiedBytes).toBe(40);
+    w.attachments.ready("att-a-1");
+    expect(chat.sendable("Hi")).toBe(true);
+    chat.send("Hi");
+    await settled(chat);
+    expect(w.attachments.commits.length).toBe(1);
+  });
+
+  test("failed files aren't sent and stay in the composer", async () => {
+    const failed = file("att-f-1", { state: "failed", error: { code: "type_mismatch", message: "nope" } });
+    const w = await withFiles([codexReplies.text("ok", { id: "0" })], [[file("att-a-1"), failed]]);
+    const chat = createChat(w.deps);
+    await chat.pickFiles();
+    chat.send("Here");
+    await settled(chat);
+    expect(w.attachments.commits[0].ids).toEqual(["att-a-1"]);
+    expect(chat.files().map((f) => f.id)).toEqual(["att-f-1"]);
+    // A failed file alone isn't something to send.
+    expect(chat.sendable("")).toBe(false);
+  });
+
+  test("a refused commit takes the message back, returns the files and says why: no log entry, no turn", async () => {
+    const w = await withFiles([codexReplies.text("ok", { id: "0" })], [[file("att-a-1")]]);
+    w.attachments.refuseNextCommit = { ok: false, code: "conversation_quota", message: "This Conversation's attachments would pass 100 MB." };
+    const chat = createChat(w.deps);
+    await chat.pickFiles();
+    chat.send("Big");
+    await until(() => chat.composerError() !== null, "the refusal");
+    await chat.saved();
+    expect(chat.rows()).toEqual([]);
+    expect(chat.files().map((f) => f.id)).toEqual(["att-a-1"]);
+    expect(chat.busy()).toBe(false);
+    expect(await w.conversations.read(chat.id()!)).toEqual([]);
+    expect(w.codex.requests().length).toBe(0);
+  });
+
+  test("reopened after a restart, a message shows its files; edit-and-resend and regenerate reuse them without a second commit", async () => {
+    const w = await withFiles([codexReplies.text("A1.", { id: "0" }), codexReplies.text("A2.", { id: "1" }), codexReplies.text("A3.", { id: "2" })], [[file("att-a-1")]]);
+    const first = createChat(w.deps);
+    await first.pickFiles();
+    first.send("Q");
+    await settled(first);
+    const chat = await openChat(w.deps, first.id()!);
+    const [row] = chat.rows();
+    expect(row.kind === "user" && row.attachments.map((r) => r.id)).toEqual(["att-a-1"]);
+    chat.regenerate();
+    await settled(chat);
+    expect(w.lastBody()).toContain("att-a-1.csv");
+    expect(chat.edit(chat.rows()[0].id, "")).toBe(true);
+    await settled(chat);
+    expect(w.attachments.commits.length).toBe(1);
+    const [entry] = await w.conversations.read(chat.id()!);
+    expect(entry).toMatchObject({ type: "user", input: { text: "", attachmentIds: ["att-a-1"] } });
+    expect(w.lastBody()).toContain("att-a-1.csv");
+  });
+
+  test("removing a chip drops its staged copy; a pick passes what the composer already holds", async () => {
+    const w = await withFiles([], [[file("att-a-1", { sizeBytes: 300 }), file("att-b-1", { sizeBytes: 200 })], []]);
+    const chat = createChat(w.deps);
+    expect(chat.canAttach()).toBe(true);
+    await chat.pickFiles();
+    chat.removeFile("att-a-1");
+    expect(w.attachments.discarded).toEqual(["att-a-1"]);
+    await chat.pickFiles();
+    expect(w.attachments.picks).toEqual([
+      { conversationId: null, pendingBytes: 0, pendingCount: 0 },
+      { conversationId: null, pendingBytes: 200, pendingCount: 1 },
+    ]);
+    expect(createChat((await world([])).deps).canAttach()).toBe(false);
   });
 });

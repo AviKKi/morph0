@@ -131,3 +131,70 @@ describe("on disk", () => {
     expect(await files.list("conversations")).toEqual([]);
   });
 });
+
+describe("attachments in the log", () => {
+  const ref = {
+    id: "att-mabc12-x7k2p9", conversationId: "mabc10-abc123", displayName: "data.csv", mimeType: "text/csv", sizeBytes: 812,
+    sha256: "b".repeat(64), workspacePath: "/inputs/data.csv", state: "ready",
+  };
+
+  test("a log written before attachments, with a torn last line, reads back unchanged", async () => {
+    const files = new FakeHostFiles();
+    const { id } = await createConversationStore(files, { defaultChoice }).create();
+    const old = [
+      '{"type":"user","input":{"text":"Build me a budget tracker"},"at":1764633600000}',
+      JSON.stringify(reply("Done.")),
+      '{"type":"user","input":{"text":"Add a ch',
+    ].join("\n");
+    await files.write(conversationLog(id), old);
+    expect(await createConversationStore(files, { defaultChoice }).read(id)).toEqual([user("Build me a budget tracker"), reply("Done.")]);
+  });
+
+  test("malformed attachment fields are dropped with a warning; the rest of the entry is kept", async () => {
+    const files = new FakeHostFiles();
+    const { id } = await createConversationStore(files, { defaultChoice }).create();
+    const lines = [
+      { type: "user", input: { text: "a", attachmentIds: [ref.id] }, attachments: [ref, { ...ref, id: "att-other-1" }, { ...ref, workspacePath: "/data/x" }], at: 1 },
+      { type: "user", input: { text: "b", attachmentIds: "nope" }, attachments: [ref], at: 2 },
+      { type: "user", input: { text: "c" }, attachments: { not: "a list" }, at: 3 },
+    ];
+    await files.write(conversationLog(id), lines.map((l) => JSON.stringify(l) + "\n").join(""));
+    const warned: unknown[] = [];
+    const warn = console.warn;
+    console.warn = (...args: unknown[]) => void warned.push(args);
+    try {
+      expect(await createConversationStore(files, { defaultChoice }).read(id)).toEqual([
+        { type: "user", input: { text: "a", attachmentIds: [ref.id] }, attachments: [ref], at: 1 },
+        { type: "user", input: { text: "b", attachmentIds: [] }, attachments: [], at: 2 },
+        { type: "user", input: { text: "c", attachmentIds: [] }, attachments: [], at: 3 },
+      ] as ConversationEntry[]);
+    } finally {
+      console.warn = warn;
+    }
+    expect(warned.length >= 3).toBe(true);
+  });
+
+  test("delete calls onDelete once, after the log is gone; a failing onDelete doesn't fail the delete", async () => {
+    const files = new FakeHostFiles();
+    const deleted: { id: string; logGone: boolean }[] = [];
+    const store = createConversationStore(files, {
+      defaultChoice,
+      onDelete: async (id) => void deleted.push({ id, logGone: !(await files.exists(conversationLog(id))) }),
+    });
+    const { id } = await store.create();
+    await store.append(id, [user("bye")]);
+    await store.delete(id);
+    expect(deleted).toEqual([{ id, logGone: true }]);
+
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      const failing = createConversationStore(files, { defaultChoice, onDelete: async () => { throw new Error("native"); } });
+      const other = await failing.create();
+      await failing.delete(other.id);
+      expect(await failing.list()).toEqual([]);
+    } finally {
+      console.warn = warn;
+    }
+  });
+});

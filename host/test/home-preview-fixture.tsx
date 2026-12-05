@@ -21,10 +21,10 @@ const changed = signal(0);
 const services = { apps: { list: async () => apps }, runtime: { open: async () => {} }, appsChanged: changed } as unknown as Services;
 const page = signal<HomePage>("apps");
 const choice = signal(DEFAULT_CHOICE);
-const rows = signal<ChatRow[]>([{ kind: "user", id: "u", text: "Make a focus timer.", at: 0, crash: null }]);
+const rows = signal<ChatRow[]>([{ kind: "user", id: "u", text: "Make a focus timer.", at: 0, crash: null, attachments: [] }]);
 const chat: Chat = {
   id: () => "fixture", title: () => rows().length ? "Focus timer" : "New conversation", rows,
-  busy: () => false, history: () => ({ app: null, running: false, failed: false, interrupted: false }), send: () => {}, attachment: () => null, attach: () => {}, files: () => [], addFiles: () => {}, removeFile: () => {}, stop: () => {}, retry: () => {},
+  busy: () => false, history: () => ({ app: null, running: false, failed: false, interrupted: false }), send: () => {}, attachment: () => null, attach: () => {}, files: () => [], addFiles: () => {}, removeFile: () => {}, sendable: () => false, canAttach: () => false, pickFiles: async () => {}, retryFile: async () => {}, composerError: () => null, stop: () => {}, retry: () => {},
   regenerate: () => {}, edit: () => false, choice, setChoice: (value) => choice.set(value), app: () => null,
   usage: () => null, contextWindow: () => null, nearlyFull: () => false, saved: async () => {}, retitle: () => {},
 };

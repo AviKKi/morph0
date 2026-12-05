@@ -12,11 +12,14 @@
 // Draft (`TurnTools.autoRun`), shown as a tool card and kept in the Conversation as a Host note the Agent
 // reads next turn. "Ask Agent to fix" attaches a crash report to a new chat's composer; nothing is sent
 // until the user sends it, with a note of their own or none.
+// Attachments (C1): files picked into the composer import in Kotlin (`ChatDeps.attachments`) and show their
+// progress; a send waits for none, commits the ready ones to the Conversation, and logs their references
+// with the user's message. Edit-and-resend and regenerate reuse those references.
 import { autoRunningCard, doneCard, runningCard } from "@morph0/agent-tools";
 import type { AutoRun, ToolCard } from "@morph0/agent-tools";
 import { DEFAULT_EFFORT, UNTITLED } from "@morph0/contracts";
 import type {
-  AgentTool, ConversationEntry, ConversationHistory, ConversationMeta, ConversationStore, CrashReport, Json, ModelChoice, TurnError, TurnEvent, TurnOutcome, TurnRunner, Usage, UserInput,
+  AgentTool, AttachmentMime, AttachmentRef, Attachments, ConversationEntry, ConversationHistory, ConversationMeta, ConversationStore, CrashReport, Json, ModelChoice, TurnError, TurnEvent, TurnOutcome, TurnRunner, Usage, UserInput, PendingAttachment,
 } from "@morph0/contracts";
 import { signal } from "nsh";
 import type { Signal } from "nsh";
@@ -52,9 +55,9 @@ export type ReplyEnding =
 
 /**
  * A user's message; `at` is its place in the Conversation's log (what edit-and-resend cuts at). `crash` is
- * the crash card "Ask Agent to fix" attached to it.
+ * the crash card "Ask Agent to fix" attached to it, `attachments` the files sent with it.
  */
-export type UserRow = { kind: "user"; id: string; text: string; at: number; crash: CrashReport | null };
+export type UserRow = { kind: "user"; id: string; text: string; at: number; crash: CrashReport | null; attachments: readonly AttachmentRef[] };
 
 /** What a message with a crash card and no words of the user's says. */
 export const FIX_CRASH_TEXT = "Fix this crash.";
@@ -83,8 +86,6 @@ export type ChatRow = UserRow | ReplyRow;
 
 export type LiveConversationHistory = ConversationHistory & { running: boolean; interrupted: boolean };
 
-/** A file waiting in the composer. Only what the attachment manager shows: nothing reads its content yet. */
-export type AttachedFile = { id: string; name: string; size: number; mime?: string };
 
 export type Chat = {
   /** The Conversation's id; null until the first message creates it. */
@@ -96,20 +97,30 @@ export type Chat = {
   busy: () => boolean;
   history(): LiveConversationHistory;
   /**
-   * Sends the user's message, with the attached crash card if there is one, and runs a turn. Ignored
-   * while busy, or when the text is blank and nothing is attached.
+   * Sends the user's message, with the attached crash card and the ready files if there are any, and runs a
+   * turn. Ignored unless `sendable(text)`. Failed files stay in the composer.
    */
   send(text: string): void;
+  /** Whether `send(text)` would send: not busy, no file still importing, and text, a crash card or a ready file. */
+  sendable(text: string): boolean;
   /** The crash card waiting in the composer ("Ask Agent to fix"): sent with the next message. */
   attachment: () => CrashReport | null;
   /** Attaches a crash card to the next message, or (null) removes it. */
   attach(crash: CrashReport | null): void;
   /** The files waiting in the composer (the attachment manager), in the order they were added. */
-  files: () => readonly AttachedFile[];
+  files: () => readonly PendingAttachment[];
   /** Adds files to the composer; one already there (same id) is ignored. */
-  addFiles(files: readonly AttachedFile[]): void;
-  /** Removes one file from the composer. */
+  addFiles(files: readonly PendingAttachment[]): void;
+  /** Removes one file from the composer, dropping its staged copy. */
   removeFile(id: string): void;
+  /** Files can be attached (there is a picker). */
+  canAttach(): boolean;
+  /** Opens the system picker and adds what was picked. */
+  pickFiles(): Promise<void>;
+  /** Imports a failed file again. */
+  retryFile(id: string): Promise<void>;
+  /** Why the last send or pick didn't go through (the files are back in the composer), or null. */
+  composerError: () => string | null;
   /** Stop: ends the turn in flight at once. */
   stop(): void;
   /** Runs the last failed turn again (stalled, network, server errors), or the interrupted one ("Continue?"). */
@@ -160,13 +171,16 @@ export const HOST_NOTE = "morph0HostNote";
  */
 export type AgentDeps = {
   runner: TurnRunner;
-  userMessage: (input: UserInput, at?: number) => Json;
+  userMessage: (input: UserInput, at?: number, attachments?: readonly AttachmentRef[]) => Json;
   /** `app`: the Mini App the Conversation was opened for ("Edit with chat", #31), whose context the turn starts with. */
   tools?: (conversationId: string, app: string | null) => TurnTools | Promise<TurnTools>;
 };
 
-/** What a chat needs: the Agent, where its Conversation is kept, and the turn service to hold while a turn runs. */
-export type ChatDeps = AgentDeps & { conversations: ConversationStore; working?: Working };
+/**
+ * What a chat needs: the Agent, where its Conversation is kept, the turn service to hold while a turn runs,
+ * and where attached files go (without it, the composer takes none).
+ */
+export type ChatDeps = AgentDeps & { conversations: ConversationStore; working?: Working; attachments?: Attachments };
 
 /** Row ids are unique across chats, so a list that shows another chat never mistakes one row for another. */
 let nextRow = 0;
@@ -198,7 +212,13 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
   let chosen = false;
   const usage = signal<Usage | null>(restored ? usageOf(restored.entries) : null);
   const attachment = signal<CrashReport | null>(null);
-  const files = signal<readonly AttachedFile[]>([]);
+  const files = signal<readonly PendingAttachment[]>([]);
+  const composerError = signal<string | null>(null);
+  let picking = false;
+  // Imports report here; a file no longer in this composer is someone else's (or removed).
+  deps.attachments?.onState((file) => {
+    if (files().some((f) => f.id === file.id)) files.set(files().map((f) => (f.id === file.id ? file : f)));
+  });
   /** The Conversation's log as it is in the store: what the next turn sends back, verbatim. */
   const entries: ConversationEntry[] = restored ? [...restored.entries] : [];
   let inFlight: AbortController | null = null;
@@ -278,7 +298,7 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
 
   /** Runs a turn for the user's message at `entries[at]`, sending back everything before it. */
   async function run(at: number) {
-    const input = (entries[at] as Extract<ConversationEntry, { type: "user" }>).input;
+    const { input, attachments } = entries[at] as Extract<ConversationEntry, { type: "user" }>;
     const reply = newReply();
     rows.update((r) => [...r, reply]);
     busy.set(true);
@@ -336,7 +356,7 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
       turn = (await deps.tools?.(conversation, app)) ?? null;
       const messages = entries.slice(0, at).map((e) => historyOf(e, deps));
       const systemPrompt = turn?.systemPrompt ?? SYSTEM_PROMPT;
-      outcome = await deps.runner.run({ messages, input, choice: choice(), systemPrompt, tools: turn?.tools ?? [], signal: controller.signal }, onEvent);
+      outcome = await deps.runner.run({ messages, input, ...(attachments?.length ? { attachments } : {}), choice: choice(), systemPrompt, tools: turn?.tools ?? [], signal: controller.signal }, onEvent);
       // Files changed and never run: the Host runs them now, before the turn lets go of its Mini Apps.
       const unrun = turn?.unrun?.() ?? [];
       if (outcome.status === "completed" && turn?.autoRun && unrun.length > 0) {
@@ -380,28 +400,59 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     busy,
     history: () => ({ app: app ?? relatedApp(rows()) ?? historyApp(), failed: failed(), running: busy(), interrupted: wasCutOff() }),
     send(text) {
+      if (!sendable(text)) return;
       const trimmed = text.trim();
       const crash = attachment();
-      if ((trimmed === "" && !crash) || busy()) return;
+      const ready = files().filter((f) => f.state === "ready");
       // Asked something else instead of Retry: the unanswered message stays part of the Conversation.
       unanswered = null;
       attachment.set(null);
-      files.set([]);
-      ask(trimmed === "" ? FIX_CRASH_TEXT : trimmed, crash);
+      composerError.set(null);
+      // Failed files aren't sent: they stay, for Retry or removal.
+      files.set(files().filter((f) => f.state === "failed"));
+      const message = trimmed === "" && crash ? FIX_CRASH_TEXT : trimmed;
+      if (ready.length === 0) ask(message, crash);
+      else void askWithFiles(message, crash, ready);
     },
+    sendable,
     attachment,
     attach(crash) {
       attachment.set(crash);
     },
     files,
-    addFiles(added) {
-      const known = new Set(files().map((f) => f.id));
-      const fresh = added.filter((f) => !known.has(f.id) && known.add(f.id));
-      if (fresh.length > 0) files.set([...files(), ...fresh]);
-    },
+    addFiles,
     removeFile(fileId) {
+      if (!files().some((f) => f.id === fileId)) return;
       files.set(files().filter((f) => f.id !== fileId));
+      deps.attachments?.discard([fileId]).catch((error) => console.warn(`Couldn't drop an attachment: ${messageOf(error)}`));
     },
+    canAttach: () => deps.attachments !== undefined,
+    async pickFiles() {
+      if (!deps.attachments || picking) return;
+      picking = true;
+      try {
+        const waiting = files().filter((f) => f.state !== "failed");
+        const picked = await deps.attachments.pick({ conversationId: id(), pendingBytes: waiting.reduce((sum, f) => sum + f.sizeBytes, 0), pendingCount: waiting.length });
+        composerError.set(null);
+        addFiles(picked);
+      } catch (error) {
+        composerError.set("Couldn't open the file picker.");
+        console.warn(`The file picker failed: ${messageOf(error)}`);
+      } finally {
+        picking = false;
+      }
+    },
+    async retryFile(fileId) {
+      if (!deps.attachments || !files().some((f) => f.id === fileId && f.state === "failed")) return;
+      try {
+        const file = await deps.attachments.retry(fileId);
+        files.set(files().map((f) => (f.id === fileId && f.state === "failed" ? file : f)));
+      } catch (error) {
+        composerError.set("That file is no longer available. Pick it again.");
+        console.warn(`Couldn't retry an attachment: ${messageOf(error)}`);
+      }
+    },
+    composerError,
     stop() {
       inFlight?.abort();
     },
@@ -423,13 +474,13 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     },
     edit(rowId, text) {
       const trimmed = text.trim();
-      if (trimmed === "" || busy()) return false;
+      if (busy()) return false;
       const row = rows().findIndex((r) => r.id === rowId);
       const edited = rows()[row];
-      if (edited?.kind !== "user") return false;
+      if (edited?.kind !== "user" || (trimmed === "" && edited.attachments.length === 0)) return false;
       cut(edited.at, row);
-      // A crash card stays with its message.
-      ask(trimmed, edited.crash);
+      // A crash card and the committed files stay with their message (no second commit).
+      ask(trimmed, edited.crash, edited.attachments);
       return true;
     },
     choice,
@@ -448,10 +499,62 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     retitle: (next) => title.set(next),
   };
 
-  /** Adds the user's message to the chat and the Conversation, and answers it. */
-  function ask(text: string, crash: CrashReport | null = null) {
-    rows.update((r) => [...r, { kind: "user", id: rowId("u"), text, at: entries.length, crash }]);
-    save([{ type: "user", input: crash ? { text, crash } : { text }, at: Date.now() }]);
+  function sendable(text: string): boolean {
+    if (busy()) return false;
+    const pending = files();
+    if (pending.some((f) => f.state === "importing")) return false;
+    return text.trim() !== "" || attachment() !== null || pending.some((f) => f.state === "ready");
+  }
+
+  function addFiles(added: readonly PendingAttachment[]) {
+    const known = new Set(files().map((f) => f.id));
+    const fresh = added.filter((f) => !known.has(f.id) && known.add(f.id));
+    if (fresh.length > 0) files.set([...files(), ...fresh]);
+  }
+
+  /** Adds the user's message to the chat and the Conversation, and answers it. `refs`: files already committed. */
+  function ask(text: string, crash: CrashReport | null = null, refs: readonly AttachmentRef[] = []) {
+    rows.update((r) => [...r, { kind: "user", id: rowId("u"), text, at: entries.length, crash, attachments: refs }]);
+    save([userEntry(text, crash, refs)]);
+    void run(entries.length - 1);
+  }
+
+  /**
+   * A message with files: shown at once, then the files are committed to the Conversation (created first if
+   * new). Only then is it logged and answered. A refused commit takes the message back and returns the
+   * files and the crash card to the composer, with why.
+   */
+  async function askWithFiles(text: string, crash: CrashReport | null, ready: readonly PendingAttachment[]) {
+    const shown = ready.map((f): AttachmentRef => ({
+      id: f.id, conversationId: "", displayName: f.displayName, mimeType: f.mimeType as AttachmentMime, sizeBytes: f.sizeBytes,
+      sha256: f.sha256 ?? "", workspacePath: "", ...(f.metadata && { metadata: f.metadata }), state: "ready",
+    }));
+    const row: UserRow = { kind: "user", id: rowId("u"), text, at: entries.length, crash, attachments: shown };
+    rows.update((r) => [...r, row]);
+    busy.set(true);
+    const conversation = await ensureCreated();
+    let refused: string | null = conversation === null ? "Couldn't save the Conversation, so the files weren't sent." : null;
+    let refs: AttachmentRef[] = [];
+    if (conversation !== null) {
+      try {
+        const result = await deps.attachments!.commit(conversation, ready.map((f) => f.id));
+        if (result.ok) refs = result.refs;
+        else refused = result.message;
+      } catch (error) {
+        refused = "Couldn't attach the files.";
+        console.warn(`Couldn't commit attachments: ${messageOf(error)}`);
+      }
+    }
+    if (refused !== null) {
+      rows.update((r) => r.filter((x) => x !== row));
+      files.set([...ready, ...files()]);
+      if (crash) attachment.set(crash);
+      composerError.set(refused);
+      busy.set(false);
+      return;
+    }
+    rows.update((r) => r.map((x) => (x === row ? { ...row, attachments: refs } : x)));
+    save([userEntry(text, crash, refs)]);
     void run(entries.length - 1);
   }
 }
@@ -496,9 +599,17 @@ function lastIndex<T>(items: readonly T[], match: (item: T) => boolean): number 
   return -1;
 }
 
+/** A user message's log entry; without files, as before attachments. */
+function userEntry(text: string, crash: CrashReport | null, refs: readonly AttachmentRef[]): ConversationEntry {
+  const input: UserInput = { text, ...(crash && { crash }) };
+  if (refs.length === 0) return { type: "user", input, at: Date.now() };
+  return { type: "user", input: { ...input, attachmentIds: refs.map((r) => r.id) }, attachments: refs, at: Date.now() };
+}
+
 /** A log entry as the model is sent it: the user's message as the runner makes it, turn messages verbatim. */
 function historyOf(entry: ConversationEntry, agent: AgentDeps): Json {
-  return entry.type === "user" ? agent.userMessage(entry.input, entry.at) : entry.message;
+  if (entry.type !== "user") return entry.message;
+  return entry.attachments?.length ? agent.userMessage(entry.input, entry.at, entry.attachments) : agent.userMessage(entry.input, entry.at);
 }
 
 function newReply(): ReplyRow {
@@ -599,7 +710,7 @@ function rowsOf(entries: readonly ConversationEntry[]): ChatRow[] {
   entries.forEach((entry, at) => {
     if (entry.type === "user") {
       flush();
-      rows.push({ kind: "user", id: rowId("u"), text: entry.input.text, at, crash: entry.input.crash ?? null });
+      rows.push({ kind: "user", id: rowId("u"), text: entry.input.text, at, crash: entry.input.crash ?? null, attachments: entry.attachments ?? [] });
       return;
     }
     reply ??= { text: [], thinking: [], stopped: false, tools: [], calls: new Map() };

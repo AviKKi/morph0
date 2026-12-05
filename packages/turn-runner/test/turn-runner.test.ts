@@ -4,8 +4,8 @@ import { describe, expect, test } from "nsh/test";
 import { turnRunnerContract } from "@morph0/contracts/contract";
 import { codexReplies, FakeProviderAuth, scriptedCodex } from "@morph0/contracts/fakes";
 import type { ScriptedReply } from "@morph0/contracts/fakes";
-import type { AgentTool, Json, TurnEvent, TurnOutcome, TurnRequest } from "@morph0/contracts";
-import { CODEX_MODEL_LIST, CODEX_MODELS, createTurnRunner, userMessage } from "../index";
+import type { AgentTool, AttachmentRef, Json, TurnEvent, TurnOutcome, TurnRequest } from "@morph0/contracts";
+import { attachmentNote, CODEX_MODEL_LIST, CODEX_MODELS, createTurnRunner, userMessage } from "../index";
 
 turnRunnerContract("createTurnRunner (Pi 1.7.0) over scripted Codex SSE", (setup) => {
   const codex = scriptedCodex(setup.replies);
@@ -219,5 +219,37 @@ describe("the models", () => {
     const w = await world([codexReplies.text("Hi.")]);
     await w.run(request("Hello", [], { choice: { model: "gpt-6.1-terra", effort: "high" } }));
     expect(w.codex.requests()[0].body).toMatchObject({ model: "gpt-6.1-terra", reasoning: { effort: "high" } });
+  });
+});
+
+describe("attachments (until the model can read them)", () => {
+  const ref = (i: number): AttachmentRef => ({
+    id: `att-m${i}-abc`, conversationId: "mabc10-abc123", displayName: `file${i}.csv`, mimeType: "text/csv", sizeBytes: 2048 * i,
+    sha256: "c".repeat(64), workspacePath: `/inputs/file${i}.csv`, state: "ready",
+  });
+
+  test("a message with files gets exactly one bounded metadata note, never their contents", () => {
+    const message = userMessage({ text: "Look", attachmentIds: ["att-m1-abc"] }, 5, [ref(1)]) as { content: { text: string }[] };
+    expect(message.content.length).toBe(2);
+    expect(message.content[1].text).toBe("[Morph0 Host] Attached: file1.csv (text/csv, 2.0 KB). Their contents are not available to you yet.");
+    const many = attachmentNote(Array.from({ length: 25 }, (_, i) => ref(i + 1)));
+    expect(many.includes("file10.csv") && !many.includes("file11.csv") && many.includes("and 15 more")).toBe(true);
+    expect(many.length < 1500).toBe(true);
+  });
+
+  test("blank text with files is still a message; a message without files is as before", () => {
+    const blank = userMessage({ text: "", attachmentIds: ["att-m1-abc"] }, 5, [ref(1)]) as { content: { text: string }[] };
+    expect(blank.content[0].text).toBe("(no message text)");
+    expect(userMessage({ text: "Hi" }, 5)).toEqual({ role: "user", content: [{ type: "text", text: "Hi" }], timestamp: 5 });
+    expect(userMessage({ text: "Hi", attachmentIds: [] }, 5, [])).toEqual({ role: "user", content: [{ type: "text", text: "Hi" }], timestamp: 5 });
+  });
+
+  test("the request carries the note, and no data: URL", async () => {
+    const w = await world([codexReplies.text("Got it.")]);
+    const { outcome } = await w.run(request("", [], { input: { text: "", attachmentIds: ["att-m1-abc"] }, attachments: [ref(1)] }));
+    expect(outcome.status).toBe("completed");
+    const body = JSON.stringify(w.codex.requests()[0].body);
+    expect(body).toContain("file1.csv (text/csv, 2.0 KB)");
+    expect(body.includes("data:")).toBe(false);
   });
 });
