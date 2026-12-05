@@ -24,7 +24,7 @@ const choice = signal(DEFAULT_CHOICE);
 const rows = signal<ChatRow[]>([{ kind: "user", id: "u", text: "Make a focus timer.", at: 0, crash: null }]);
 const chat: Chat = {
   id: () => "fixture", title: () => rows().length ? "Focus timer" : "New conversation", rows,
-  busy: () => false, history: () => ({ app: null, running: false, failed: false, interrupted: false }), send: () => {}, attachment: () => null, attach: () => {}, stop: () => {}, retry: () => {},
+  busy: () => false, history: () => ({ app: null, running: false, failed: false, interrupted: false }), send: () => {}, attachment: () => null, attach: () => {}, files: () => [], addFiles: () => {}, removeFile: () => {}, stop: () => {}, retry: () => {},
   regenerate: () => {}, edit: () => false, choice, setChoice: (value) => choice.set(value), app: () => null,
   usage: () => null, contextWindow: () => null, nearlyFull: () => false, saved: async () => {}, retitle: () => {},
 };

@@ -83,6 +83,9 @@ export type ChatRow = UserRow | ReplyRow;
 
 export type LiveConversationHistory = ConversationHistory & { running: boolean; interrupted: boolean };
 
+/** A file waiting in the composer. Only what the attachment manager shows: nothing reads its content yet. */
+export type AttachedFile = { id: string; name: string; size: number; mime?: string };
+
 export type Chat = {
   /** The Conversation's id; null until the first message creates it. */
   id: () => string | null;
@@ -101,6 +104,12 @@ export type Chat = {
   attachment: () => CrashReport | null;
   /** Attaches a crash card to the next message, or (null) removes it. */
   attach(crash: CrashReport | null): void;
+  /** The files waiting in the composer (the attachment manager), in the order they were added. */
+  files: () => readonly AttachedFile[];
+  /** Adds files to the composer; one already there (same id) is ignored. */
+  addFiles(files: readonly AttachedFile[]): void;
+  /** Removes one file from the composer. */
+  removeFile(id: string): void;
   /** Stop: ends the turn in flight at once. */
   stop(): void;
   /** Runs the last failed turn again (stalled, network, server errors), or the interrupted one ("Continue?"). */
@@ -189,6 +198,7 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
   let chosen = false;
   const usage = signal<Usage | null>(restored ? usageOf(restored.entries) : null);
   const attachment = signal<CrashReport | null>(null);
+  const files = signal<readonly AttachedFile[]>([]);
   /** The Conversation's log as it is in the store: what the next turn sends back, verbatim. */
   const entries: ConversationEntry[] = restored ? [...restored.entries] : [];
   let inFlight: AbortController | null = null;
@@ -376,11 +386,21 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
       // Asked something else instead of Retry: the unanswered message stays part of the Conversation.
       unanswered = null;
       attachment.set(null);
+      files.set([]);
       ask(trimmed === "" ? FIX_CRASH_TEXT : trimmed, crash);
     },
     attachment,
     attach(crash) {
       attachment.set(crash);
+    },
+    files,
+    addFiles(added) {
+      const known = new Set(files().map((f) => f.id));
+      const fresh = added.filter((f) => !known.has(f.id) && known.add(f.id));
+      if (fresh.length > 0) files.set([...files(), ...fresh]);
+    },
+    removeFile(fileId) {
+      files.set(files().filter((f) => f.id !== fileId));
     },
     stop() {
       inFlight?.abort();

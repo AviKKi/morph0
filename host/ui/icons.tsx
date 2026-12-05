@@ -26,6 +26,8 @@ export const ICONS = {
   activity: "M3 12h4l3-7 4 14 3-7h4",
   chat: "M4 5h16v11H9l-5 4V5z",
   grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  clip: "M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L14 7",
+  file: "M6 3h8l4 4v14H6zM14 3v4h4",
   stop: "M7 7h10v10H7z",
 } as const;
 

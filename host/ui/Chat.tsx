@@ -2,7 +2,7 @@
 import { effect, Image, List, platform, Scroll, signal, Text, View } from "nsh";
 import { Button, Input, Sheet, TextView } from "nsh/base";
 import type { AppSummary, CrashReport } from "@morph0/contracts";
-import type { Chat, ReplyEnding, ReplyRow, ToolRow, UserRow } from "./chat-state";
+import type { AttachedFile, Chat, ReplyEnding, ReplyRow, ToolRow, UserRow } from "./chat-state";
 import { formatReset } from "./chat-state";
 import { EFFORTS, effortLabel, formatTokens, MODELS, modelName } from "./models";
 import { Icon } from "./icons";
@@ -31,6 +31,8 @@ type ConversationProps = {
   onHistory: () => void;
   onNewConversation?: (app: string | null) => void;
   miniApps?: MiniAppActions;
+  /** Opens the system file picker. Without it the composer has no attach button. */
+  pickFiles?: () => Promise<readonly AttachedFile[]>;
 };
 
 /** The conversation presented in a sheet when the caller needs an overlay. */
@@ -147,6 +149,9 @@ export function Conversation(props: ConversationProps & { embedded?: boolean }) 
               </View>
             )}
           </If>
+          <If when={chat.files().length > 0}>
+            <AttachmentManager files={chat.files} onRemove={chat.removeFile} />
+          </If>
           <If when={editing()}>
             <View class="mb-2 flex-row items-center gap-2 pl-1">
               <View class="h-2 w-2 bg-brand" />
@@ -154,7 +159,17 @@ export function Conversation(props: ConversationProps & { embedded?: boolean }) 
               <IconButton label="Cancel editing" icon="close" onPress={cancelEdit} />
             </View>
           </If>
-          <View class={`min-h-12 flex-row items-end rounded-card border bg-card pl-3 pr-0.5 ${editing() ? "border-foreground" : "border-border"}`}>
+          <View class={`min-h-12 flex-row items-end rounded-card border bg-card pr-0.5 ${props.pickFiles ? "pl-0.5" : "pl-3"} ${editing() ? "border-foreground" : "border-border"}`}>
+            <If when={props.pickFiles}>
+              <IconButton
+                testID="attach-button"
+                label="Attach files"
+                icon="clip"
+                onPress={() => {
+                  void props.pickFiles!().then((picked) => chat.addFiles(picked), () => {});
+                }}
+              />
+            </If>
             <Input
               testID="chat-input"
               value={draft()}
@@ -204,6 +219,33 @@ export function Conversation(props: ConversationProps & { embedded?: boolean }) 
   );
 }
 
+
+/** The files waiting in the composer: one removable chip each, name and size. */
+function AttachmentManager(props: { files: () => readonly AttachedFile[]; onRemove: (id: string) => void }) {
+  return (
+    <Scroll horizontal testID="attachments" class="mb-2" contentClass="gap-2">
+      <Each of={props.files()}>
+        {(file) => (
+          <View testID={`attachment-${file().id}`} class="h-10 max-w-56 flex-row items-center gap-2 rounded-control border border-border bg-card pl-2">
+            <Icon name="file" size={16} class="tint-muted-foreground" />
+            <Text class="shrink truncate font-body text-caption font-medium text-foreground">{file().name}</Text>
+            <Text class="font-mono text-technical text-muted-foreground">{formatFileSize(file().size)}</Text>
+            <Button testID={`remove-${file().id}`} accessibilityLabel={`Remove ${file().name}`} onPress={() => props.onRemove(file().id)} class="size-10 items-center justify-center">
+              <Icon name="close" size={14} class="tint-muted-foreground" />
+            </Button>
+          </View>
+        )}
+      </Each>
+    </Scroll>
+  );
+}
+
+/** "812 B", "3.4 KB", "1.2 MB". */
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
 
 /** "12.1k / 500k tokens", or just the count when the model's window is unknown. */
 function tokenUse(total: number, window: number | null): string {

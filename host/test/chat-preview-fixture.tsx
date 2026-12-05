@@ -16,7 +16,7 @@ const reply: ReplyRow = {
 };
 const rows: ChatRow[] = [{ kind: "user", id: "u", text: "Build a spending tracker", at: 0, crash: null }, reply];
 const choice = signal(DEFAULT_CHOICE);
-const chat: Chat = { id: () => "fixture", title: () => "Spending tracker", rows: () => rows, busy: () => false, history: () => ({ app: null, running: false, failed: false, interrupted: false }), send: () => {}, attachment: () => null, attach: () => {}, stop: () => {}, retry: () => {}, regenerate: () => {}, edit: () => false, choice, setChoice: (c) => choice.set(c), app: () => "budget", usage: () => ({ inputTokens: 1200, outputTokens: 300, totalTokens: 1500 }), contextWindow: () => 100000, nearlyFull: () => false, saved: async () => {}, retitle: () => {} };
+const chat: Chat = { id: () => "fixture", title: () => "Spending tracker", rows: () => rows, busy: () => false, history: () => ({ app: null, running: false, failed: false, interrupted: false }), send: () => {}, attachment: () => null, attach: () => {}, files: () => [], addFiles: () => {}, removeFile: () => {}, stop: () => {}, retry: () => {}, regenerate: () => {}, edit: () => false, choice, setChoice: (c) => choice.set(c), app: () => "budget", usage: () => ({ inputTokens: 1200, outputTokens: 300, totalTokens: 1500 }), contextWindow: () => 100000, nearlyFull: () => false, saved: async () => {}, retitle: () => {} };
 const preview = signal<string | null>(null);
 const files = createHostFiles((name, data) => host.call(name, data ?? null));
 void host.call("runtime.runHidden", { app: "fixture", version: "draft", bundleDir: "fixture/build", dataDir: "fixture/data", capabilities: [], durationMs: 3000 }).then(async () => preview.set(await files.read("fixture/build/preview.txt")));
