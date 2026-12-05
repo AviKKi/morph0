@@ -6,7 +6,7 @@
 // Kotlin steps the Mini App aside while it's up, and brings it back when App info opens or on Back.
 import { signal, Text, View } from "nsh";
 import type { Services } from "../services";
-import { PrimaryButton, SafeArea } from "./parts";
+import { AppIconTile, BrandBand, Headline, PrimaryButton, SafeArea } from "./parts";
 
 const STEPS = [
   "Tap Open App info below.",
@@ -15,9 +15,19 @@ const STEPS = [
   "Come back and try again.",
 ];
 
+/** A step's number: a small square brand-orange marker, near-black display numeral (never white on orange). */
+function StepMarker(props: { n: number }) {
+  return (
+    <View class="size-6 items-center justify-center rounded-sm bg-brand-orange">
+      <Text class="font-display text-xs font-semibold text-brand-foreground">{`${props.n}.`}</Text>
+    </View>
+  );
+}
+
 export function SmsOnboarding(props: { services: Services; app: string; onOpenAppInfo: () => void }) {
   const name = signal(props.app);
-  const icon = signal({ emoji: "💬", color: "#64748b" });
+  // Until the app's record loads: the default emoji on the tile's muted fallback fill.
+  const icon = signal<{ emoji: string; color: string | null }>({ emoji: "💬", color: null });
   props.services.apps.get(props.app).then((app) => {
     name.set(app.name);
     icon.set(app.icon);
@@ -25,25 +35,24 @@ export function SmsOnboarding(props: { services: Services; app: string; onOpenAp
 
   return (
     <SafeArea>
-      <View testID="sms-onboarding" class="flex-1 justify-center gap-5 px-6">
-        <View class="items-center gap-3">
-          <View class="size-16 items-center justify-center rounded-2xl" style={{ backgroundColor: icon().color }}>
-            <Text class="text-3xl">{icon().emoji}</Text>
-          </View>
-          <Text testID="sms-onboarding-title" class="text-center text-xl font-semibold text-foreground">{`Let ${name()} read your SMS`}</Text>
-          <Text class="text-center text-sm text-muted-foreground">
+      <View testID="sms-onboarding" class="flex-1 justify-center gap-6 px-6">
+        <View class="gap-4">
+          <AppIconTile emoji={icon().emoji} color={icon().color} size="lg" />
+          <Headline testID="sms-onboarding-title">{`Let ${name()} read your SMS`}</Headline>
+          <Text class="text-sm text-muted-foreground">
             {`You allowed ${name()} to read your SMS, but Android blocked it. On Android 15 and later, apps installed from a file or a browser need "Allow restricted settings" before they can read SMS.`}
           </Text>
         </View>
-        <View class="gap-2">
+        <View class="overflow-hidden rounded-lg border border-border bg-card">
+          <BrandBand height={4} />
           {STEPS.map((step, i) => (
-            <View class="flex-row gap-3">
-              <Text class="text-sm font-semibold text-foreground">{`${i + 1}.`}</Text>
+            <View class={`flex-row items-start gap-3 px-4 py-3 ${i > 0 ? "border-t border-border" : ""}`}>
+              <StepMarker n={i + 1} />
               <Text class="flex-1 text-sm text-foreground">{step}</Text>
             </View>
           ))}
         </View>
-        <View class="gap-2">
+        <View class="gap-3">
           <PrimaryButton label="Open App info" onPress={props.onOpenAppInfo} />
           <Text class="text-center text-xs text-muted-foreground">{`Back returns to ${name()}. Installing Morph0 with adb install -g skips all this.`}</Text>
         </View>

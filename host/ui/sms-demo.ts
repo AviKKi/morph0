@@ -7,7 +7,7 @@ import type { NewApp } from "@morph0/contracts";
 export const SMS_DEMO_APP: NewApp = {
   name: "SMS Demo",
   description: "Reads the SMS inbox behind the sms.read Capability.",
-  icon: { emoji: "💬", color: "#7c3aed" },
+  icon: { emoji: "💬", color: "#c4001d" },
   capabilities: ["storage", "sms.read"],
 };
 
@@ -30,24 +30,53 @@ async function read(label: string, query: { limit?: number; contains?: string })
   }
 }
 
-function Button(props: { label: string; onPress: () => void }) {
+// Mistral's palette, light and dark, as classes: a Mini App's view has no Host theme.
+const canvas = "bg-[#fbfbf8] dark:bg-[#101013]";
+const ink = "text-[#18181b] dark:text-[#fafaf4]";
+const hairline = "border-[#e4e3de] dark:border-[#27272b]";
+const card = "rounded-lg border border-[#e4e3de] bg-[#f5f4ef] dark:border-[#27272b] dark:bg-[#1a1a1e]";
+const primary = "bg-[#09090b] dark:bg-[#fafaf4]";
+const onPrimary = "text-[#fafafa] dark:text-[#09090b]";
+const secondary = "border border-[#e4e3de] bg-[#f5f4ef] dark:border-[#27272b] dark:bg-[#1a1a1e]";
+
+function Bands() {
   return (
-    <View onPress={props.onPress} activeStyle={{ opacity: 0.6 }} style={{ padding: 12, borderRadius: 10, backgroundColor: "#ede9fe" }}>
-      <Text style={{ fontSize: 16, color: "#4c1d95" }}>{props.label}</Text>
+    <View class="h-1.5 flex-row">
+      <View class="flex-1 bg-[#ff5229]" />
+      <View class="flex-1 bg-[#ff8204]" />
+      <View class="flex-1 bg-[#e51300]" />
+      <View class="flex-1 bg-[#c4001d]" />
+    </View>
+  );
+}
+
+function Button(props: { label: string; primary?: boolean; onPress: () => void }) {
+  return (
+    <View onPress={props.onPress} activeStyle={{ opacity: 0.6 }} class={"h-11 items-center justify-center rounded-md px-4 " + (props.primary ? primary : secondary)}>
+      <Text class={"text-[14px] font-medium tracking-[0.28px] " + (props.primary ? onPrimary : ink)}>{props.label}</Text>
     </View>
   );
 }
 
 function App() {
   return (
-    <View style={{ flex: 1, backgroundColor: "#ffffff", padding: 20, gap: 12, paddingTop: "env(safe-area-inset-top)" }}>
-      <Text style={{ fontSize: 22, fontWeight: "600" }}>SMS Demo</Text>
-      <Button label="Newest 5" onPress={() => read("newest", { limit: 5 })} />
-      <Button label="Containing debited" onPress={() => read("debited", { contains: "debited" })} />
-      <Text testID="sms-result" style={{ fontSize: 15 }}>{result()}</Text>
-      {rows().map((row, i) => (
-        <Text testID={\`sms-row-\${i}\`} style={{ fontSize: 14, color: "#334155" }}>{row}</Text>
-      ))}
+    <View class={"flex-1 " + canvas} style={{ paddingTop: "env(safe-area-inset-top)" }}>
+      <Bands />
+      <View class="gap-3 p-5">
+        <Text class={"pb-1 text-[28px] leading-[36px] font-medium tracking-[-0.28px] " + ink}>SMS Demo</Text>
+        <Button label="Newest 5" primary onPress={() => read("newest", { limit: 5 })} />
+        <Button label="Containing debited" onPress={() => read("debited", { contains: "debited" })} />
+        <View class={"mt-1 p-4 " + card}>
+          <Text testID="sms-result" class={"font-mono text-[14px] leading-[20px] " + ink}>{result()}</Text>
+        </View>
+        <View>
+          {rows().map((row, i) => (
+            <View class={"border-b py-3 " + hairline}>
+              <Text testID={\`sms-row-\${i}\`} class={"text-[15px] leading-[22px] " + ink}>{row}</Text>
+            </View>
+          ))}
+        </View>
+      </View>
     </View>
   );
 }

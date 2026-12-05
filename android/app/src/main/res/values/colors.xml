@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Native chrome colours, from host/theme.json (light). values-night/colors.xml has the dark ones. -->
+<resources>
+    <color name="canvas">#fbfbf8</color>
+    <color name="surface">#f5f4ef</color>
+    <color name="ink">#18181b</color>
+    <color name="ink_muted">#71717b</color>
+    <color name="border">#e4e3de</color>
+    <!-- Buttons and accents: near-black on light, ink-light on dark. -->
+    <color name="primary">#09090b</color>
+    <color name="on_primary">#fafafa</color>
+
+    <color name="brand">#ff5229</color>
+    <color name="brand_orange">#ff8204</color>
+    <color name="brand_red">#e51300</color>
+    <color name="brand_crimson">#c4001d</color>
+</resources>

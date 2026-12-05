@@ -1,7 +1,7 @@
 package dev.morph0.shell
 
-import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.util.Log
@@ -139,6 +139,7 @@ class NshMiniAppScreen(
     /** "Edit with chat", bottom right above the navigation bar, over the shown view. */
     private fun showEditButton() {
         container.removeView(editButton)
+        styleEditButton()
         editButton.visibility = if (covered) android.view.View.INVISIBLE else android.view.View.VISIBLE
         val params = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END)
         params.rightMargin = dp(16) + systemBars().right
@@ -146,21 +147,40 @@ class NshMiniAppScreen(
         container.addView(editButton, params)
     }
 
-    private fun editWithChatButton() = TextView(container.context).apply {
+    /** The primary button: Hanken Grotesk 500, 14sp, 6dp corners, 40dp high; colours set per show. */
+    private fun editWithChatButton() = object : TextView(container.context) {
+        // uiMode is in the activity's configChanges: follow night mode while shown.
+        override fun onConfigurationChanged(newConfig: android.content.res.Configuration?) {
+            super.onConfigurationChanged(newConfig)
+            styleEditButton()
+        }
+    }.apply {
         text = "Edit with chat"
         contentDescription = "Edit with chat"
-        setTextColor(Color.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-        typeface = android.graphics.Typeface.DEFAULT_BOLD
-        setPadding(dp(16), dp(10), dp(16), dp(10))
-        background = GradientDrawable().apply {
-            cornerRadius = dp(22).toFloat()
-            setColor(Color.parseColor("#E6111827"))
+        letterSpacing = 0.02f
+        typeface = try {
+            Typeface.createFromAsset(context.assets, "fonts/HankenGrotesk-Medium.ttf")
+        } catch (e: RuntimeException) {
+            Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
-        elevation = dp(6).toFloat()
+        gravity = Gravity.CENTER
+        minHeight = dp(40)
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        elevation = dp(2).toFloat()
         isClickable = true
         isFocusable = true
         setOnClickListener { onEditWithChat() }
+    }
+
+    /** Near-black with light text by day, ink-light with near-black text at night. */
+    private fun styleEditButton() {
+        val context = container.context
+        editButton.setTextColor(context.getColor(R.color.on_primary))
+        editButton.background = GradientDrawable().apply {
+            cornerRadius = dp(6).toFloat()
+            setColor(context.getColor(R.color.primary))
+        }
     }
 
     /** The system bars and cutout over the window, in px, as NSH measures its safe area. */

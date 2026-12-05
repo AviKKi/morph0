@@ -12,6 +12,8 @@ import { NET_DEMO_APP, NET_DEMO_FILES } from "./net-demo";
 import { SENSORS_DEMO_APP, SENSORS_DEMO_FILES } from "./sensors-demo";
 import { SMS_DEMO_APP, SMS_DEMO_FILES } from "./sms-demo";
 import type { Services } from "../services";
+import { Icon } from "./icons";
+import { AppIconTile, DraftBadge, Hairline, SectionLabel } from "./parts";
 
 export function Launcher(props: { services: Services }) {
   const { apps, runtime } = props.services;
@@ -149,30 +151,49 @@ export function Launcher(props: { services: Services }) {
   });
 
   return (
-    <View style={{ alignSelf: "stretch", gap: 16 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-        {list().map((app) => (
-          <AppCard app={app} onOpen={() => open(app)} onLongPress={() => longPress(app)} />
-        ))}
-      </View>
-      <If when={list().length === 0}>
-        <Text class="text-base text-muted-foreground">No Mini Apps yet.</Text>
+    <View class="gap-5 self-stretch">
+      <If
+        when={list().length === 0}
+        else={
+          <View class="flex-row flex-wrap gap-x-3 gap-y-2">
+            {list().map((app) => (
+              <AppCard app={app} onOpen={() => open(app)} onLongPress={() => longPress(app)} />
+            ))}
+          </View>
+        }
+      >
+        <View class="items-center justify-center rounded-lg border border-border px-4 py-8">
+          <Text class="text-body text-muted-foreground">No Mini Apps yet.</Text>
+        </View>
       </If>
-      <View testID="install-demo" onPress={installDemo} style={{ alignSelf: "flex-start", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, backgroundColor: "#ede9fe" }} activeStyle={{ opacity: 0.6 }}>
-        <Text style={{ fontSize: 15, color: "#4c1d95", fontWeight: "600" }}>Install demo Mini App</Text>
-      </View>
-      <View testID="install-net-demo" onPress={installNetDemo} style={{ alignSelf: "flex-start", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, backgroundColor: "#cffafe" }} activeStyle={{ opacity: 0.6 }}>
-        <Text style={{ fontSize: 15, color: "#164e63", fontWeight: "600" }}>Install network demo</Text>
-      </View>
-      <View testID="install-sensors-demo" onPress={installSensorsDemo} style={{ alignSelf: "flex-start", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, backgroundColor: "#dcfce7" }} activeStyle={{ opacity: 0.6 }}>
-        <Text style={{ fontSize: 15, color: "#14532d", fontWeight: "600" }}>Install sensors demo</Text>
-      </View>
-      <View testID="install-sms-demo" onPress={installSmsDemo} style={{ alignSelf: "flex-start", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, backgroundColor: "#ede9fe" }} activeStyle={{ opacity: 0.6 }}>
-        <Text style={{ fontSize: 15, color: "#4c1d95", fontWeight: "600" }}>Install SMS demo</Text>
+      <View class="gap-2">
+        <SectionLabel>Demos</SectionLabel>
+        <View class="overflow-hidden rounded-lg border border-border bg-card">
+          <DemoRow testID="install-demo" label="Install demo Mini App" onPress={installDemo} />
+          <Hairline />
+          <DemoRow testID="install-net-demo" label="Install network demo" onPress={installNetDemo} />
+          <Hairline />
+          <DemoRow testID="install-sensors-demo" label="Install sensors demo" onPress={installSensorsDemo} />
+          <Hairline />
+          <DemoRow testID="install-sms-demo" label="Install SMS demo" onPress={installSmsDemo} />
+        </View>
       </View>
       <If when={status() !== ""}>
-        <Text testID="launcher-status" class="text-sm text-muted-foreground">{status()}</Text>
+        <View class="flex-row items-center gap-2">
+          <View class="size-2 bg-brand" />
+          <Text testID="launcher-status" class="flex-1 text-sm text-muted-foreground">{status()}</Text>
+        </View>
       </If>
+    </View>
+  );
+}
+
+/** One install button in the demos list: a full-width row with a plus, pressed to a soft tint. */
+function DemoRow(props: { testID: string; label: string; onPress: () => void }) {
+  return (
+    <View testID={props.testID} onPress={props.onPress} class="h-12 flex-row items-center justify-between px-4 active:bg-soft">
+      <Text class="text-[15px] text-foreground">{props.label}</Text>
+      <Icon name="plus" size={18} class="tint-muted-foreground" />
     </View>
   );
 }
@@ -185,17 +206,12 @@ function AppCard(props: { app: AppSummary; onOpen: () => void; onLongPress: () =
       accessibilityLabel={app.name}
       onPress={props.onOpen}
       onLongPress={props.onLongPress}
-      activeStyle={{ opacity: 0.6 }}
-      style={{ width: 96, alignItems: "center", gap: 6, paddingVertical: 8 }}
+      class="w-[84px] items-center gap-1.5 rounded-lg py-2 active:bg-soft"
     >
-      <View style={{ width: 64, height: 64, borderRadius: 18, backgroundColor: app.icon.color, alignItems: "center", justifyContent: "center" }}>
-        <Text style={{ fontSize: 32 }}>{app.icon.emoji}</Text>
-      </View>
-      <Text class="truncate text-sm text-foreground">
-        {app.name}
-      </Text>
+      <AppIconTile emoji={app.icon.emoji} color={app.icon.color} size="md" />
+      <Text class="w-full truncate text-center text-sm text-foreground">{app.name}</Text>
       <If when={app.hasDraft}>
-        <Text style={{ fontSize: 11, color: "#b45309", fontWeight: "600" }}>{app.hasStable ? "Draft pending" : "Draft"}</Text>
+        <DraftBadge pending={app.hasStable} class="self-center" />
       </If>
     </View>
   );

@@ -2,6 +2,8 @@ package dev.morph0.shell
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -63,6 +65,7 @@ class MainActivity : Activity() {
         val bundleDir = copyHostBundle()
         view = NshView(this)
         view.setErrorListener { Log.e(TAG, "Host NSH error: $it") }
+        registerFonts(view)
         // The Host view's NSH grants are exactly what host/nsh.json declares (built into
         // capabilities.json): the Host namespace of host.call. Never given to a Mini App view (#8).
         val grants = File(bundleDir, "capabilities.json").readText()
@@ -114,14 +117,42 @@ class MainActivity : Activity() {
         router.installOn(NshViewTarget(view))
 
         setContentView(root)
-        // targetSdk 36 forces edge-to-edge; the Host's TSX applies the safe-area insets. Light UI: dark icons.
+        // targetSdk 36 forces edge-to-edge; the Host's TSX applies the safe-area insets. System-bar icons for
+        // the first frame by night mode; NSH sets them per page after that (the Host's and each Mini App's).
         if (Build.VERSION.SDK_INT >= 30) {
-            window.insetsController?.setSystemBarsAppearance(
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
-            )
+            val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (night()) 0 else light, light)
         }
         check(view.loadBundleFile(File(bundleDir, "bundle.js"))) { "Host bundle failed to load" }
+    }
+
+    /**
+     * uiMode is in configChanges, so the activity stays: the canvas behind the views follows night mode here.
+     * Not the system bars: the page on screen (maybe a Mini App's) owns them.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        window.setBackgroundDrawable(ColorDrawable(getColor(R.color.canvas)))
+    }
+
+    private fun night() =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    /**
+     * The Host's fonts (assets/fonts/, OFL: Inter, Hanken Grotesk, Space Mono), registered before the bundle
+     * loads so the first frame has them. host/theme.json names them by family ("Inter", "Hanken Grotesk",
+     * "Space Mono"); without them text falls back to the system font.
+     */
+    private fun registerFonts(target: NshView) {
+        val files = assets.list("fonts").orEmpty().filter { it.endsWith(".ttf") || it.endsWith(".otf") }
+        for (name in files) {
+            try {
+                target.registerFont(assets.open("fonts/$name").use { it.readBytes() })
+            } catch (e: Exception) {
+                Log.w(TAG, "font $name not registered: ${e.message}")
+            }
+        }
+        Log.i(TAG, "fonts registered: ${files.size}")
     }
 
     /** NshView loads from files, with app.json and capabilities.json beside the bundle. */

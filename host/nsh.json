@@ -3,9 +3,22 @@
   "id": "dev.morph0.host",
   "version": "0.0.1",
   "build": 1,
+  "theme": "./theme.json",
+  "statusBar": { "foreground": "auto" },
+  "tailwind": {
+    "fontFamily": { "display": "Hanken Grotesk", "body": "Inter" },
+    "fontSize": {
+      "headline": [28, 1.4286],
+      "title": [24, 1.1667],
+      "button": [14, 1.4286],
+      "body": [16, 1.5]
+    },
+    "tracking": { "display": -0.01, "button": 0.02 }
+  },
   "capabilities": {
     "host": ["host.*", "shell.openCustomTab", "shell.turnService", "shell.openAppInfo", "auth.tokens.*", "files.*", "compiler.*", "runtime.*", "bridge.*"],
     "network": { "hosts": ["auth.openai.com", "chatgpt.com"] },
-    "clipboard": true
+    "clipboard": true,
+    "statusBar": true
   }
 }

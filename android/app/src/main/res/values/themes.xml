@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No AppCompat or Material Components in this app: platform Material themes, light here and dark in
+     values-night/themes.xml (Base.Morph0 only). Colours come from colors.xml, night-qualified too. -->
+<resources>
+    <style name="Base.Morph0" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Base.Morph0.Dialog" parent="android:Theme.Material.Light.Dialog.Alert" />
+    <!-- API 27+ adds windowLightNavigationBar (values-v27/themes.xml). -->
+    <style name="Platform.Morph0" parent="Base.Morph0" />
+
+    <style name="Theme.Morph0" parent="Platform.Morph0">
+        <!-- The canvas from the first frame: no white flash before the Host's view draws. -->
+        <item name="android:windowBackground">@color/canvas</item>
+        <item name="android:colorBackground">@color/canvas</item>
+        <!-- targetSdk 36 is edge to edge; NSH sets the bar icons per page. -->
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">@bool/light_bars</item>
+        <item name="android:colorPrimary">@color/primary</item>
+        <item name="android:colorPrimaryDark">@color/canvas</item>
+        <item name="android:colorAccent">@color/primary</item>
+        <item name="android:colorControlActivated">@color/primary</item>
+        <item name="android:colorControlHighlight">#1f71717b</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:textColorSecondary">@color/ink_muted</item>
+        <item name="android:alertDialogTheme">@style/Theme.Morph0.Dialog</item>
+    </style>
+
+    <!-- Native AlertDialogs (delete, discard, reset...): warm surface, ink text, near-black buttons. -->
+    <style name="Theme.Morph0.Dialog" parent="Base.Morph0.Dialog">
+        <item name="android:windowBackground">@drawable/dialog_surface</item>
+        <item name="android:colorBackground">@color/surface</item>
+        <item name="android:colorPrimary">@color/primary</item>
+        <item name="android:colorAccent">@color/primary</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:textColorSecondary">@color/ink_muted</item>
+        <item name="android:textColorAlertDialogListItem">@color/ink</item>
+    </style>
+</resources>

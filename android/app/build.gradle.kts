@@ -81,7 +81,7 @@ abstract class BuildHostBundle @Inject constructor(private val exec: ExecOperati
 
 val buildHostBundle = tasks.register<BuildHostBundle>("buildHostBundle") {
     sources.from(fileTree(File(repoRoot, "host")) {
-        include("**/*.ts", "**/*.tsx", "nsh.json")
+        include("**/*.ts", "**/*.tsx", "nsh.json", "theme.json")
         exclude(".nsh/**", "node_modules/**", "**/*.test.ts", "**/*.test.tsx")
     })
     // The workspace packages the Host bundles (@morph0/auth, @morph0/contracts, …).

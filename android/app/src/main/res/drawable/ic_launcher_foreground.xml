@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "M0" in near-black, square-cut strokes, inside the adaptive icon's 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- M -->
+    <path
+        android:fillColor="#09090b"
+        android:pathData="M30,40h6l7,12l7,-12h6v28h-6v-17l-7,12l-7,-12v17h-6z" />
+    <!-- 0: a square ring -->
+    <path
+        android:fillColor="#09090b"
+        android:fillType="evenOdd"
+        android:pathData="M61,40h17v28h-17z M67,46v16h5v-16z" />
+</vector>

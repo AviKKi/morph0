@@ -3,7 +3,7 @@
 import { Scroll, Text, View } from "nsh";
 import type { JSX } from "nsh";
 import { AlertDialog } from "nsh/base";
-import { PrimaryButton, QuietButton, SafeArea } from "./parts";
+import { BrandBand, Hairline, PrimaryButton, QuietButton, SafeArea, SectionLabel } from "./parts";
 
 export function Settings(props: {
   signedIn: () => boolean;
@@ -27,31 +27,40 @@ export function Settings(props: {
 
   return (
     <SafeArea top={false}>
+      <Hairline />
       <Scroll class="flex-1">
-      <View class="gap-6 px-4 py-4">
-        <View class="gap-2">
-          <Text class="text-sm font-semibold text-muted-foreground">Account</Text>
-          <If
-            when={props.signedIn()}
-            else={
-              <View class="gap-3">
-                <Text class="text-base text-foreground">Signed out</Text>
-                <PrimaryButton label="Sign in with ChatGPT" onPress={props.onSignIn} />
+        <View class="gap-8 px-4 pt-5 pb-8">
+          <View class="gap-2">
+            <SectionLabel>Account</SectionLabel>
+            <View class="overflow-hidden rounded-lg border border-border bg-card">
+              <View class="flex-row items-center gap-3 px-4 py-4">
+                <View class={`size-2 ${props.signedIn() ? "bg-brand" : "bg-muted-foreground/40"}`} />
+                <If when={props.signedIn()} else={<Text class="flex-1 text-body text-foreground">Signed out</Text>}>
+                  <Text class="flex-1 text-body text-foreground">Signed in with ChatGPT</Text>
+                </If>
               </View>
-            }
-          >
-            <View class="gap-3">
-              <Text class="text-base text-foreground">Signed in with ChatGPT</Text>
-              <QuietButton label="Sign out" destructive onPress={confirmSignOut} />
+              <Hairline />
+              <View class="p-3">
+                <If
+                  when={props.signedIn()}
+                  else={<PrimaryButton label="Sign in with ChatGPT" size="md" onPress={props.onSignIn} />}
+                >
+                  <QuietButton label="Sign out" size="md" destructive onPress={confirmSignOut} />
+                </If>
+              </View>
             </View>
-          </If>
+          </View>
+          {props.children}
+          <View class="gap-2">
+            <SectionLabel>About</SectionLabel>
+            <View class="overflow-hidden rounded-lg border border-border bg-card">
+              <BrandBand height={3} />
+              <View class="px-4 py-4">
+                <Text class="font-mono text-sm text-muted-foreground">{`Shell: ${props.shellName() ?? "…"}`}</Text>
+              </View>
+            </View>
+          </View>
         </View>
-        {props.children}
-        <View class="gap-1">
-          <Text class="text-sm font-semibold text-muted-foreground">About</Text>
-          <Text class="text-sm text-muted-foreground">{`Shell: ${props.shellName() ?? "…"}`}</Text>
-        </View>
-      </View>
       </Scroll>
     </SafeArea>
   );

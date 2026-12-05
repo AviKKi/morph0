@@ -7,6 +7,7 @@ import type { AppSummary } from "@morph0/contracts";
 import type { GrantState, PromptingCapability, Services } from "../services";
 import { PROMPTING } from "../services";
 import { CAPABILITY_TEXT } from "./ConsentScreen";
+import { AppIconTile, Hairline, SectionLabel } from "./parts";
 
 type Row = { app: AppSummary; capabilities: PromptingCapability[]; grants: Partial<Record<PromptingCapability, GrantState>> };
 
@@ -42,34 +43,58 @@ export function CapabilitySettings(props: { services: Services }) {
 
   return (
     <View testID="capability-settings" class="gap-2">
-      <Text class="text-sm font-semibold text-muted-foreground">Mini App Capabilities</Text>
+      <SectionLabel>Mini App Capabilities</SectionLabel>
       <If when={rows().length === 0}>
-        <Text class="text-sm text-muted-foreground">No Mini App uses the internet, SMS, sensors or location.</Text>
+        <View class="rounded-lg border border-border bg-card px-4 py-4">
+          <Text class="text-sm text-muted-foreground">No Mini App uses the internet, SMS, sensors or location.</Text>
+        </View>
       </If>
       <Each of={rows()}>
         {(row) => (
-          <View class="gap-1">
-            <Text class="text-base font-medium text-foreground">{`${row().app.icon.emoji} ${row().app.name}`}</Text>
+          <View class="overflow-hidden rounded-lg border border-border bg-background">
+            <AppHeader app={row().app} />
             <Each of={row().capabilities}>
               {(capability) => (
-                <Switch
-                  testID={`grant-${row().app.id}-${capability()}`}
-                  checked={row().grants[capability()] === "granted"}
-                  onChange={({ checked }) => void toggle(row(), capability(), checked)}
-                  class="flex-row-reverse items-center justify-between py-1.5"
-                  trackClass="w-11 rounded-full bg-muted p-0.5 transition-colors checked:bg-foreground"
-                  thumbClass="size-5 rounded-full bg-background shadow-sm transition-transform checked:translate-x-5"
-                >
-                  <Text class="flex-1 text-sm text-foreground">{`Use ${CAPABILITY_TEXT[capability()].title}`}</Text>
-                </Switch>
+                <View>
+                  <Hairline />
+                  <Switch
+                    testID={`grant-${row().app.id}-${capability()}`}
+                    checked={row().grants[capability()] === "granted"}
+                    onChange={({ checked }) => void toggle(row(), capability(), checked)}
+                    class="min-h-12 flex-row-reverse items-center justify-between gap-3 px-4 py-2 active:bg-soft"
+                    trackClass="w-11 rounded-md border border-border bg-muted p-0.5 transition-colors checked:border-primary checked:bg-primary"
+                    thumbClass="size-5 rounded-sm bg-muted-foreground shadow-sm transition-transform checked:translate-x-[18px] checked:bg-primary-foreground"
+                  >
+                    <Text class="flex-1 text-[15px] text-foreground">{`Use ${CAPABILITY_TEXT[capability()].title}`}</Text>
+                  </Switch>
+                </View>
               )}
             </Each>
           </View>
         )}
       </Each>
       <If when={problem() !== ""}>
-        <Text class="text-sm text-destructive">{problem()}</Text>
+        <View class="flex-row items-center gap-2">
+          <View class="size-2 bg-destructive" />
+          <Text class="flex-1 text-sm text-destructive">{problem()}</Text>
+        </View>
       </If>
+    </View>
+  );
+}
+
+/**
+ * A group's header: the Mini App's icon tile, then its name. The name's text stays "💱 Rates" (what tests
+ * and screen readers read): the emoji is a hidden 1pt span in it, the tile shows it.
+ */
+function AppHeader(props: { app: AppSummary }) {
+  return (
+    <View class="flex-row items-center gap-3 bg-surface px-4 py-3">
+      <AppIconTile emoji={props.app.icon.emoji} color={props.app.icon.color} size="sm" />
+      <Text class="flex-1 truncate font-display text-lg font-medium tracking-display text-foreground">
+        <Text class="text-[1px] text-transparent">{`${props.app.icon.emoji} `}</Text>
+        {props.app.name}
+      </Text>
     </View>
   );
 }

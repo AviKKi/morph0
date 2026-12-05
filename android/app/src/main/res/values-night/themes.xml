@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark parents for Theme.Morph0 and its dialogs (values/themes.xml). -->
+<resources>
+    <style name="Base.Morph0" parent="android:Theme.Material.NoActionBar" />
+    <style name="Base.Morph0.Dialog" parent="android:Theme.Material.Dialog.Alert" />
+</resources>

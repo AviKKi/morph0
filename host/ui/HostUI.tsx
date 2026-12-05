@@ -4,7 +4,7 @@
 // the SMS onboarding when Android refuses a Mini App's sms.read (#35).
 import type { AuthState, CrashReport, ProviderAuth } from "@morph0/contracts";
 import type { Services } from "../services";
-import { cleanup, signal } from "nsh";
+import { cleanup, colorScheme, signal, token } from "nsh";
 import { createNavStack, NavPage, NavStack } from "nsh/base";
 import { AskBar, ChatCard } from "./Chat";
 import type { MiniAppActions } from "./Chat";
@@ -34,6 +34,9 @@ export type Shell = {
   /** Opens Morph0's App info in Android's settings: the SMS onboarding's deep link (#35). */
   openAppInfo?(): Promise<void>;
 };
+
+/** Every page sits on the canvas. */
+const PAGE = "flex-1 bg-background";
 
 type Route = { name: "loading" } | { name: "signIn" } | { name: "home" } | { name: "settings" } | { name: "crash"; report: CrashReport; problem?: string }
   | { name: "consent"; request: ConsentRequest } | { name: "smsOnboarding"; app: string };
@@ -135,21 +138,24 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
     }),
   );
 
+  // Status bar content follows the appearance: dark icons on the light canvas, light ones on the dark.
+  const statusBar = () => ({ foreground: colorScheme() === "dark" ? ("light" as const) : ("dark" as const) });
+
   return (
-    <NavStack state={nav} class="flex-1 bg-background">
+    <NavStack state={nav} class={PAGE}>
       {(route) => {
         switch (route.name) {
           case "loading":
-            return <NavPage headerVisible={false} class="flex-1 bg-background" />;
+            return <NavPage headerVisible={false} statusBar={statusBar()} class={PAGE} />;
           case "signIn":
             return (
-              <NavPage headerVisible={false} class="flex-1 bg-background">
+              <NavPage headerVisible={false} statusBar={statusBar()} class={PAGE}>
                 <SignIn auth={auth} shell={shell} onSignedIn={goHome} onNotNow={goHome} />
               </NavPage>
             );
           case "home":
             return (
-              <NavPage headerVisible={false} class="flex-1 bg-background">
+              <NavPage headerVisible={false} statusBar={statusBar()} class={PAGE}>
                 <Home
                   services={services}
                   signedIn={() => session() === "signedIn"}
@@ -210,7 +216,7 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
             );
           case "crash":
             return (
-              <NavPage headerVisible={false} class="flex-1 bg-background">
+              <NavPage headerVisible={false} statusBar={statusBar()} class={PAGE}>
                 <CrashScreen
                   services={services}
                   report={route.report}
@@ -223,13 +229,13 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
             );
           case "consent":
             return (
-              <NavPage headerVisible={false} class="flex-1 bg-background">
+              <NavPage headerVisible={false} statusBar={statusBar()} class={PAGE}>
                 <ConsentScreen services={services} request={route.request} onDone={() => nav.remove(route)} />
               </NavPage>
             );
           case "smsOnboarding":
             return (
-              <NavPage headerVisible={false} class="flex-1 bg-background">
+              <NavPage headerVisible={false} statusBar={statusBar()} class={PAGE}>
                 <SmsOnboarding
                   services={services}
                   app={route.app}
@@ -242,7 +248,12 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
             );
           case "settings":
             return (
-              <NavPage title="Settings" class="flex-1 bg-background">
+              <NavPage
+                title="Settings"
+                statusBar={statusBar()}
+                headerStyle={{ backgroundColor: token("background"), color: token("foreground"), tintColor: token("foreground") }}
+                class={PAGE}
+              >
                 <Settings
                   signedIn={() => session() === "signedIn"}
                   shellName={shellName}

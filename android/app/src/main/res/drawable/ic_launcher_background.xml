@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The brand stack: four adjoining bands, top to bottom brand, orange, red, crimson. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="@color/brand" android:pathData="M0,0h108v27h-108z" />
+    <path android:fillColor="@color/brand_orange" android:pathData="M0,27h108v27h-108z" />
+    <path android:fillColor="@color/brand_red" android:pathData="M0,54h108v27h-108z" />
+    <path android:fillColor="@color/brand_crimson" android:pathData="M0,81h108v27h-108z" />
+</vector>

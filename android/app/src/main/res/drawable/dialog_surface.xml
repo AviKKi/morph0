@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AlertDialog window: surface fill, hairline border, 8dp corners (controls use 6, cards a little more). -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="16dp"
+    android:insetTop="16dp"
+    android:insetRight="16dp"
+    android:insetBottom="16dp">
+    <shape android:shape="rectangle">
+        <corners android:radius="8dp" />
+        <solid android:color="@color/surface" />
+        <stroke android:width="1dp" android:color="@color/border" />
+    </shape>
+</inset>

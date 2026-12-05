@@ -3,11 +3,12 @@
 import { List, signal, Text, View } from "nsh";
 import { AlertDialog, Button, Sheet } from "nsh/base";
 import type { ConversationMeta, ConversationStore } from "@morph0/contracts";
-import { Icon } from "./Chat";
+import { Icon } from "./icons";
+import { BrandBand, DRAWER_POPUP, Hairline, Headline, SHEET_BACKDROP } from "./parts";
 
 export function HistoryButton(props: { onPress: () => void }) {
   return (
-    <Button testID="history" accessibilityLabel="Conversations" onPress={props.onPress} class="h-11 w-11 items-center justify-center rounded-full active:bg-muted">
+    <Button testID="history" accessibilityLabel="Conversations" onPress={props.onPress} class="h-11 w-11 items-center justify-center rounded-md active:bg-soft">
       <Icon name="history" />
     </Button>
   );
@@ -32,8 +33,8 @@ export function ConversationDrawer(props: {
       }}
       side="left"
       accessibilityLabel="Conversations"
-      popupClass="h-full w-[85%] bg-background"
-      backdropClass="bg-black/30"
+      popupClass={DRAWER_POPUP}
+      backdropClass={SHEET_BACKDROP}
     >
       <DrawerContent {...props} />
     </Sheet>
@@ -112,20 +113,32 @@ function DrawerContent(props: Parameters<typeof ConversationDrawer>[0]) {
 
   return (
     <View class="flex-1 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
-      <Text class="px-5 pt-4 pb-2 text-lg font-semibold text-foreground">Conversations</Text>
+      <BrandBand height={4} />
+      <Headline class="px-5 pt-5 pb-4">Conversations</Headline>
+      <Hairline />
       <If when={status() !== ""}>
-        <Text testID="drawer-status" class="px-5 pb-2 text-sm text-destructive">{status()}</Text>
+        <View class="mx-5 mt-4 flex-row overflow-hidden rounded-md border border-border bg-card">
+          <View class="w-1 bg-destructive" />
+          <Text testID="drawer-status" class="flex-1 px-3 py-2 text-sm text-destructive">{status()}</Text>
+        </View>
       </If>
       <If when={list()?.length === 0}>
-        <Text class="px-5 py-2 text-base text-muted-foreground">No Conversations yet. Ask something on home to start one.</Text>
+        <View class="gap-3 px-5 pt-6">
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" class="flex-row">
+            <View class="size-2 bg-brand-orange" />
+            <View class="size-2 bg-brand" />
+            <View class="size-2 bg-brand-red" />
+          </View>
+          <Text class="text-body text-muted-foreground">No Conversations yet. Ask something on home to start one.</Text>
+        </View>
       </If>
       <List
         testID="conversation-list"
         each={list() ?? []}
         keyExtractor={(c) => c.id}
-        estimatedItemSize={56}
+        estimatedItemSize={65}
         style={{ flex: 1 }}
-        contentClass="px-2 pb-4"
+        contentClass="pb-4"
       >
         {(c) => (
           <View
@@ -133,10 +146,13 @@ function DrawerContent(props: Parameters<typeof ConversationDrawer>[0]) {
             accessibilityLabel={c().title}
             onPress={() => props.onOpen(c().id)}
             onLongPress={() => void actions(c())}
-            class={`gap-0.5 rounded-xl px-3 py-2.5 active:bg-muted ${c().id === props.current() ? "bg-muted" : ""}`}
+            class={`flex-row border-b border-border active:bg-soft ${c().id === props.current() ? "bg-surface" : ""}`}
           >
-            <Text class="truncate text-base text-foreground">{c().title}</Text>
-            <Text class="truncate text-xs text-muted-foreground">{subtitle(c())}</Text>
+            <View class={`w-1 ${c().id === props.current() ? "bg-brand" : ""}`} />
+            <View class="flex-1 gap-1 py-3 pr-5 pl-4">
+              <Text class={`truncate text-base text-foreground ${c().id === props.current() ? "font-medium" : ""}`}>{c().title}</Text>
+              <Text class="truncate text-xs text-muted-foreground">{subtitle(c())}</Text>
+            </View>
           </View>
         )}
       </List>

@@ -8,7 +8,7 @@ import type { NewApp } from "@morph0/contracts";
 export const SENSORS_DEMO_APP: NewApp = {
   name: "Sensors Demo",
   description: "Watches sensors and location behind their Capabilities.",
-  icon: { emoji: "🧭", color: "#15803d" },
+  icon: { emoji: "🧭", color: "#e51300" },
   capabilities: ["storage", "sensors", "location"],
 };
 
@@ -92,27 +92,58 @@ const here = () => run("location", async () => {
   return \`\${round(f.latitude)},\${round(f.longitude)} ±\${Math.round(f.accuracy)}m precise=\${f.precise}\`;
 });
 
-function Button(props: { label: string; id: string; onPress: () => void }) {
+// Mistral's palette, light and dark, as classes: a Mini App's view has no Host theme.
+const canvas = "bg-[#fbfbf8] dark:bg-[#101013]";
+const ink = "text-[#18181b] dark:text-[#fafaf4]";
+const muted = "text-[#71717b] dark:text-[#a1a1aa]";
+const hairline = "border-[#e4e3de] dark:border-[#27272b]";
+const card = "rounded-lg border border-[#e4e3de] bg-[#f5f4ef] dark:border-[#27272b] dark:bg-[#1a1a1e]";
+const primary = "bg-[#09090b] dark:bg-[#fafaf4]";
+const onPrimary = "text-[#fafafa] dark:text-[#09090b]";
+const secondary = "border border-[#e4e3de] bg-[#f5f4ef] dark:border-[#27272b] dark:bg-[#1a1a1e]";
+
+function Bands() {
   return (
-    <View testID={props.id} onPress={props.onPress} activeStyle={{ opacity: 0.6 }} style={{ padding: 12, borderRadius: 10, backgroundColor: "#dcfce7" }}>
-      <Text style={{ fontSize: 16, color: "#14532d" }}>{props.label}</Text>
+    <View class="h-1.5 flex-row">
+      <View class="flex-1 bg-[#ff5229]" />
+      <View class="flex-1 bg-[#ff8204]" />
+      <View class="flex-1 bg-[#e51300]" />
+      <View class="flex-1 bg-[#c4001d]" />
     </View>
   );
 }
 
+function Button(props: { label: string; id: string; primary?: boolean; onPress: () => void }) {
+  return (
+    <View testID={props.id} onPress={props.onPress} activeStyle={{ opacity: 0.6 }} class={"h-11 items-center justify-center rounded-md px-4 " + (props.primary ? primary : secondary)}>
+      <Text class={"text-[14px] font-medium tracking-[0.28px] " + (props.primary ? onPrimary : ink)}>{props.label}</Text>
+    </View>
+  );
+}
+
+function Reading(props: { id: string; value: string }) {
+  return <Text testID={props.id} class={"px-1 font-mono text-[13px] leading-[18px] " + muted}>{props.value}</Text>;
+}
+
 function App() {
   return (
-    <View style={{ flex: 1, backgroundColor: "#ffffff", padding: 20, gap: 10, paddingTop: "env(safe-area-inset-top)" }}>
-      <Text style={{ fontSize: 22, fontWeight: "600" }}>Sensors Demo</Text>
-      <Button id="demo-accel" label="Watch accelerometer" onPress={toggleAccel} />
-      <Text testID="accel-result" style={{ fontSize: 15 }}>{accel()}</Text>
-      <Button id="demo-light" label="Watch light" onPress={toggleLight} />
-      <Text testID="light-result" style={{ fontSize: 15 }}>{light()}</Text>
-      <Button id="demo-location" label="Current location" onPress={here} />
-      <Button id="demo-watch" label="Watch location" onPress={toggleFixes} />
-      <Text testID="watch-result" style={{ fontSize: 15 }}>{fixes()}</Text>
-      <Button id="demo-steps" label="Steps" onPress={steps} />
-      <Text testID="demo-result" style={{ fontSize: 15 }}>{result()}</Text>
+    <View class={"flex-1 " + canvas} style={{ paddingTop: "env(safe-area-inset-top)" }}>
+      <Bands />
+      <View class="gap-2.5 p-5">
+        <Text class={"pb-1 text-[28px] leading-[36px] font-medium tracking-[-0.28px] " + ink}>Sensors Demo</Text>
+        <Button id="demo-accel" label="Watch accelerometer" primary onPress={toggleAccel} />
+        <Reading id="accel-result" value={accel()} />
+        <Button id="demo-light" label="Watch light" onPress={toggleLight} />
+        <Reading id="light-result" value={light()} />
+        <View class={"my-1 border-t " + hairline} />
+        <Button id="demo-location" label="Current location" onPress={here} />
+        <Button id="demo-watch" label="Watch location" onPress={toggleFixes} />
+        <Reading id="watch-result" value={fixes()} />
+        <Button id="demo-steps" label="Steps" onPress={steps} />
+        <View class={"mt-1 p-4 " + card}>
+          <Text testID="demo-result" class={"font-mono text-[14px] leading-[20px] " + ink}>{result()}</Text>
+        </View>
+      </View>
     </View>
   );
 }

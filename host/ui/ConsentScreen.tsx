@@ -5,7 +5,7 @@
 // Kotlin steps the Mini App aside while it's up: the screen is the Host's, over whatever the Host showed.
 import { cleanup, signal, Text, View } from "nsh";
 import type { ConsentAnswer, ConsentRequest, PromptingCapability, Services } from "../services";
-import { PrimaryButton, QuietButton, SafeArea } from "./parts";
+import { AppIconTile, BrandBand, Hairline, Headline, PrimaryButton, QuietButton, SafeArea } from "./parts";
 
 /** What each Capability lets a Mini App do, as the dialog and settings say it. */
 export const CAPABILITY_TEXT: Record<PromptingCapability, { title: string; detail: string }> = {
@@ -18,7 +18,8 @@ export const CAPABILITY_TEXT: Record<PromptingCapability, { title: string; detai
 export function ConsentScreen(props: { services: Services; request: ConsentRequest; onDone: () => void }) {
   const { services, request } = props;
   const name = signal(request.app);
-  const icon = signal({ emoji: "", color: "#64748b" });
+  // Until the app's record loads: no emoji, the tile's muted fallback fill.
+  const icon = signal<{ emoji: string; color: string | null }>({ emoji: "", color: null });
   let answered = false;
 
   services.apps.get(request.app).then((app) => {
@@ -38,19 +39,23 @@ export function ConsentScreen(props: { services: Services; request: ConsentReque
   const text = CAPABILITY_TEXT[request.capability];
   return (
     <SafeArea>
-      <View testID="consent-screen" class="flex-1 justify-center gap-4 px-6">
-        <View class="items-center gap-3">
-          <View class="size-16 items-center justify-center rounded-2xl" style={{ backgroundColor: icon().color }}>
-            <Text class="text-3xl">{icon().emoji}</Text>
-          </View>
-          <Text testID="consent-title" class="text-center text-xl font-semibold text-foreground">{`Allow ${name()} to use ${text.title}?`}</Text>
-          <Text class="text-center text-sm text-muted-foreground">{text.detail}</Text>
-          <Text class="text-center text-xs text-muted-foreground">You can change this any time in Settings.</Text>
+      <View testID="consent-screen" class="flex-1 justify-center gap-8 px-6">
+        <View class="gap-5">
+          <AppIconTile emoji={icon().emoji} color={icon().color} size="lg" />
+          <Headline testID="consent-title">{`Allow ${name()} to use ${text.title}?`}</Headline>
         </View>
-        <View class="gap-2">
+        <View class="gap-3">
+          <View class="overflow-hidden rounded-lg border border-border bg-card">
+            <BrandBand height={4} />
+            <Text class="px-4 py-4 text-body text-foreground">{text.detail}</Text>
+          </View>
+          <Text class="text-sm text-muted-foreground">You can change this any time in Settings.</Text>
+        </View>
+        <Hairline />
+        <View class="gap-3">
           <PrimaryButton label="Allow" onPress={() => answer("allow")} />
           <QuietButton label="Not now" onPress={() => answer("not_now")} />
-          <QuietButton label="Deny" destructive onPress={() => answer("deny")} />
+          <QuietButton label="Deny" destructive plain onPress={() => answer("deny")} />
         </View>
       </View>
     </SafeArea>

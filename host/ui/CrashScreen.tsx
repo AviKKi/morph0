@@ -8,7 +8,7 @@ import { cleanup, Scroll, signal, Text, View } from "nsh";
 import { ENTRY_FILE } from "@morph0/contracts";
 import type { AppStore, CrashReport } from "@morph0/contracts";
 import type { Services } from "../services";
-import { PrimaryButton, QuietButton, SafeArea } from "./parts";
+import { Hairline, Headline, PrimaryButton, QuietButton, SafeArea, SectionLabel, VersionBadge } from "./parts";
 
 /** Console lines the screen shows; the crash record keeps up to CRASH_CONSOLE_LINES. */
 const SHOWN_CONSOLE_LINES = 20;
@@ -44,41 +44,63 @@ export function CrashScreen(props: {
 
   return (
     <SafeArea>
-      <View testID="crash-screen" class="flex-1 gap-3 px-4 pt-4">
-        <View class="flex-row items-center gap-2">
-          <Text class="text-2xl font-semibold text-foreground">{`${name()} stopped`}</Text>
-          <Text testID="crash-version" style={{ fontSize: 12, fontWeight: "600", color: report.version === "draft" ? "#b45309" : "#475569" }}>
-            {report.version === "draft" ? "Draft" : "Stable"}
-          </Text>
+      <FailureBand />
+      <View testID="crash-screen" class="flex-1 gap-4 pt-6">
+        <View class="gap-2 px-5">
+          <View class="flex-row items-start gap-3">
+            <Headline class="flex-1">{`${name()} stopped`}</Headline>
+            <VersionBadge version={report.version} testID="crash-version" class="mt-3" />
+          </View>
+          <Text class="text-body text-muted-foreground">{built ? "It hit an error while running." : "It couldn't be built."}</Text>
         </View>
-        <Text class="text-sm text-muted-foreground">{built ? "It hit an error while running." : "It couldn't be built."}</Text>
-        <Scroll class="flex-1 rounded-xl bg-muted">
-          <View selectable class="gap-2 p-3">
-            <Text testID="crash-message" style={{ fontFamily: "monospace", fontSize: 13, color: "#b91c1c" }}>
-              {report.error.message}
-            </Text>
-            <If when={built}>
-              <Text testID="crash-stack" style={{ fontFamily: "monospace", fontSize: 12 }} class="text-foreground">
-                {stackFrames(report.error)}
+        <Scroll class="flex-1">
+          <View selectable class="gap-4 px-5 pb-4">
+            <View class="flex-row overflow-hidden rounded-lg border border-border bg-card">
+              <View class="w-1 bg-code-error" />
+              <Text testID="crash-message" class="flex-1 px-3 py-3 font-mono text-[13px] leading-5 text-code-error">
+                {report.error.message}
               </Text>
+            </View>
+            <If when={built}>
+              <View class="rounded-lg border border-border bg-surface p-3">
+                <Text testID="crash-stack" class="font-mono text-xs leading-5 text-foreground">
+                  {stackFrames(report.error)}
+                </Text>
+              </View>
             </If>
             <If when={console.length > 0}>
-              <Text class="text-xs font-semibold text-muted-foreground">{`Console (last ${console.length} of ${report.console.length} lines)`}</Text>
-              <Text testID="crash-console" style={{ fontFamily: "monospace", fontSize: 12 }} class="text-muted-foreground">
-                {console.map((l) => `[${l.level}] ${l.text}`).join("\n")}
-              </Text>
+              <View class="gap-2">
+                <SectionLabel>{`Console (last ${console.length} of ${report.console.length} lines)`}</SectionLabel>
+                <View class="rounded-lg border border-border bg-surface p-3">
+                  <Text testID="crash-console" class="font-mono text-xs leading-5 text-muted-foreground">
+                    {console.map((l) => `[${l.level}] ${l.text}`).join("\n")}
+                  </Text>
+                </View>
+              </View>
             </If>
           </View>
         </Scroll>
         <If when={note !== ""}>
-          <Text testID="crash-note" class="text-sm text-muted-foreground">{note}</Text>
+          <Text testID="crash-note" class="px-5 text-sm text-code-error">{note}</Text>
         </If>
       </View>
-      <View class="gap-2 px-4 pb-3 pt-2">
+      <Hairline />
+      <View class="gap-2 px-5 pb-3 pt-3">
         <PrimaryButton label="Restart app" onPress={restart} />
         <QuietButton label="Ask Agent to fix" onPress={props.onAskAgent} />
       </View>
     </SafeArea>
+  );
+}
+
+/** The failure mark across the top: the red end of the brand stack, as adjoining stripes (decorative). */
+function FailureBand() {
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" class="flex-row" style={{ height: 6 }}>
+      <View class="flex-1 bg-brand-orange" />
+      <View class="bg-brand-red" style={{ flex: 2 }} />
+      <View class="bg-brand-crimson" style={{ flex: 3 }} />
+    </View>
   );
 }
 

@@ -4,34 +4,17 @@
 // last reply can be regenerated; a long press on a message edits and resends it; the thinking summary
 // collapses once a reply ends; token use shows under the title, with a banner once the Conversation is
 // nearly full.
-import { effect, Image, List, Scroll, signal, Text, View } from "nsh";
+import { effect, List, Scroll, signal, Text, View } from "nsh";
 import { Button, Input, Sheet, TextView } from "nsh/base";
 import type { AppSummary, CrashReport } from "@morph0/contracts";
 import type { Chat, ReplyEnding, ReplyRow, ToolRow, UserRow } from "./chat-state";
 import { formatReset } from "./chat-state";
 import { EFFORTS, effortLabel, formatTokens, MODELS, modelName } from "./models";
-import { PrimaryButton, QuietButton } from "./parts";
+import { Icon } from "./icons";
+import { AppIconTile, BrandBand, BUTTON_TEXT, Card, DraftBadge, Hairline, PrimaryButton, QuietButton, SectionLabel, SHEET_BACKDROP, SHEET_GRABBER, SHEET_POPUP, VersionBadge } from "./parts";
 
 /** How many reply text views were made. Only tests read it: a streamed chunk must update a reply's text, not remake it. */
 export const chatStats = { replyTexts: 0 };
-
-const ICONS = {
-  send: "M12 19V5M6 11l6-6 6 6",
-  down: "M6 9l6 6 6-6",
-  spark: "M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z",
-  history: "M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7v5l3 2",
-  right: "M9 6l6 6-6 6",
-  retry: "M20 12a8 8 0 1 1-2.3-5.6L20 8M20 3v5h-5",
-  check: "M5 12l5 5 9-10",
-  close: "M6 6l12 12M18 6L6 18",
-} as const;
-
-export function Icon(props: { name: keyof typeof ICONS; size?: number; class?: string }) {
-  const src = `data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="${ICONS[props.name]}" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  )}`;
-  return <Image src={src} class={props.class ?? "tint-foreground"} style={{ width: props.size ?? 20, height: props.size ?? 20, pointerEvents: "none" }} />;
-}
 
 /** Home's composer: typing a message and sending it opens the chat card with the reply. */
 export function AskBar(props: { onAsk: (text: string) => void; busy: () => boolean; hasChat: () => boolean; onOpenChat: () => void }) {
@@ -45,9 +28,9 @@ export function AskBar(props: { onAsk: (text: string) => void; busy: () => boole
   return (
     <View class="gap-2">
       <If when={props.hasChat()}>
-        <QuietButton label="Back to chat" onPress={props.onOpenChat} />
+        <QuietButton label="Back to chat" size="md" onPress={props.onOpenChat} />
       </If>
-      <View class="flex-row items-center gap-2 rounded-2xl border border-border bg-muted pl-4 pr-1.5">
+      <View class="flex-row items-center gap-2 rounded-md border border-border bg-card py-1 pl-3 pr-1">
         <Input
           testID="composer"
           value={draft()}
@@ -55,7 +38,7 @@ export function AskBar(props: { onAsk: (text: string) => void; busy: () => boole
           onSubmit={ask}
           returnKeyType="send"
           placeholder="Ask or build…"
-          class="flex-1 py-3 text-base text-foreground"
+          class="flex-1 py-2.5 text-base text-foreground placeholder:text-muted-foreground"
         />
         <SendButton testID="ask-send" onPress={ask} enabled={draft().trim() !== "" && !props.busy()} />
       </View>
@@ -70,9 +53,9 @@ function SendButton(props: { testID: string; onPress: () => void; enabled: boole
       accessibilityLabel="Send"
       onPress={props.onPress}
       disabled={!props.enabled}
-      class="h-10 w-10 items-center justify-center rounded-full bg-foreground active:opacity-80 disabled:opacity-30"
+      class="h-10 w-10 items-center justify-center rounded-md bg-primary active:opacity-85 disabled:opacity-30"
     >
-      <Icon name="send" class="tint-background" />
+      <Icon name="send" size={18} class="tint-primary-foreground" />
     </Button>
   );
 }
@@ -136,19 +119,19 @@ export function ChatCard(props: {
       detents={["large"]}
       closeOnSwipe
       grabber
-      grabberClass="mt-2 h-1.5 w-10 self-center rounded-full bg-border"
+      grabberClass={SHEET_GRABBER}
       grabberAccessibilityLabel="Swipe down to go back"
       accessibilityLabel="Chat"
-      popupClass="rounded-t-3xl bg-background"
-      backdropClass="bg-black/30"
+      popupClass={SHEET_POPUP}
+      backdropClass={SHEET_BACKDROP}
     >
       <View class="flex-1">
-        <View class="flex-row items-center px-2 py-1">
-          <Button accessibilityLabel="Back to home" onPress={props.onClose} class="h-11 w-11 items-center justify-center rounded-full active:bg-muted">
+        <View class="flex-row items-center px-2 pt-1 pb-2">
+          <Button accessibilityLabel="Back to home" onPress={props.onClose} class="h-11 w-11 items-center justify-center rounded-md active:bg-soft">
             <Icon name="down" />
           </Button>
-          <View class="flex-1 items-center gap-0.5">
-            <Text testID="chat-title" class="truncate text-center text-base font-semibold text-foreground">
+          <View class="flex-1 items-center gap-1">
+            <Text testID="chat-title" class="truncate text-center font-display text-lg font-medium tracking-display text-foreground">
               {chat.title()}
             </Text>
             <View class="flex-row items-center gap-2">
@@ -156,9 +139,9 @@ export function ChatCard(props: {
                 testID="model-button"
                 accessibilityLabel="Model and effort"
                 onPress={() => modelSheet.set(true)}
-                class="flex-row items-center gap-0.5 rounded-full bg-muted px-2.5 py-1 active:opacity-70"
+                class="flex-row items-center gap-1 rounded-md border border-border bg-card px-2 py-1 active:bg-soft"
               >
-                <Text class="text-xs font-semibold text-foreground">{`${modelName(chat.choice().model)} · ${effortLabel(chat.choice().effort)}`}</Text>
+                <Text class="font-display text-xs font-medium tracking-button text-foreground">{`${modelName(chat.choice().model)} · ${effortLabel(chat.choice().effort)}`}</Text>
                 <Icon name="down" size={12} class="tint-muted-foreground" />
               </Button>
               <If when={chat.usage()}>
@@ -172,6 +155,7 @@ export function ChatCard(props: {
           </View>
           <View class="w-11" />
         </View>
+        <Hairline />
         <If when={chat.app() !== null && chat.rows().length === 0}>
           <EditingHint app={chat.app()!} miniApps={props.miniApps} />
         </If>
@@ -184,7 +168,7 @@ export function ChatCard(props: {
           estimatedItemSize={80}
           keyboardDismissMode="interactive"
           style={{ flex: 1 }}
-          contentClass="gap-5 px-4 pt-2 pb-4"
+          contentClass="gap-6 px-4 pt-4 pb-4"
         >
           {(row) => (
             <If when={row().kind === "user"} else={<Reply row={() => row() as ReplyRow} last={() => row().id === lastId()} chat={chat} onSignInAgain={props.onSignInAgain} miniApps={props.miniApps} />}>
@@ -193,36 +177,40 @@ export function ChatCard(props: {
           )}
         </List>
         {/* In the column, not the Sheet's footer: the footer overlays the panel and would hide the list's end. */}
-        <View class="px-3 pt-2 pb-[env(safe-area-inset-bottom)]">
+        <View class="border-t border-border px-3 pt-3 pb-[env(safe-area-inset-bottom)]">
           <If when={chat.nearlyFull()}>
-            <View testID="context-banner" class="mb-2 gap-2 rounded-2xl border border-border bg-muted px-4 py-3">
-              <Text class="text-sm text-foreground">
-                {`This Conversation uses ${percentOf(chat.usage()?.totalTokens ?? 0, chat.contextWindow())} of the model's context window. Replies get worse as it fills: start a new Conversation${chat.app() ? ` about ${chat.app()}` : ""}.`}
-              </Text>
-              <QuietButton label="New Conversation" onPress={() => props.onNewConversation?.(chat.app())} />
+            <View testID="context-banner" class="mb-3 flex-row overflow-hidden rounded-lg border border-border bg-card">
+              <BrandBand vertical />
+              <View class="flex-1 gap-3 px-4 py-3">
+                <Text class="text-sm text-foreground">
+                  {`This Conversation uses ${percentOf(chat.usage()?.totalTokens ?? 0, chat.contextWindow())} of the model's context window. Replies get worse as it fills: start a new Conversation${chat.app() ? ` about ${chat.app()}` : ""}.`}
+                </Text>
+                <QuietButton label="New Conversation" size="md" onPress={() => props.onNewConversation?.(chat.app())} />
+              </View>
             </View>
           </If>
           <If when={chat.attachment()}>
             {(crash) => (
-              <View class="mb-2 flex-row items-start gap-2">
+              <View class="mb-3 flex-row items-start gap-2">
                 <View class="flex-1">
                   <CrashCard crash={crash()} testID="crash-attachment" />
                 </View>
-                <Button accessibilityLabel="Remove the crash report" onPress={() => chat.attach(null)} class="h-9 w-9 items-center justify-center rounded-full active:bg-muted">
+                <Button accessibilityLabel="Remove the crash report" onPress={() => chat.attach(null)} class="h-9 w-9 items-center justify-center rounded-md active:bg-soft">
                   <Icon name="close" size={16} class="tint-muted-foreground" />
                 </Button>
               </View>
             )}
           </If>
           <If when={editing()}>
-            <View class="mb-2 flex-row items-center gap-2 pl-4">
-              <Text class="flex-1 text-sm font-medium text-muted-foreground">Editing message</Text>
-              <Button accessibilityLabel="Cancel editing" onPress={cancelEdit} class="h-9 w-9 items-center justify-center rounded-full active:bg-muted">
+            <View class="mb-2 flex-row items-center gap-2 pl-1">
+              <View class="h-2 w-2 bg-brand" />
+              <Text class="flex-1 font-display text-sm font-medium tracking-button text-foreground">Editing message</Text>
+              <Button accessibilityLabel="Cancel editing" onPress={cancelEdit} class="h-9 w-9 items-center justify-center rounded-md active:bg-soft">
                 <Icon name="close" size={16} class="tint-muted-foreground" />
               </Button>
             </View>
           </If>
-          <View class="flex-row items-end gap-2 rounded-3xl border border-border bg-muted pl-4 pr-1.5 py-1.5">
+          <View class={`flex-row items-end gap-2 rounded-md border bg-card py-1 pl-3 pr-1 ${editing() ? "border-foreground" : "border-border"}`}>
             <Input
               testID="chat-input"
               value={draft()}
@@ -232,7 +220,7 @@ export function ChatCard(props: {
               returnKeyType="send"
               multiline
               placeholder={chat.attachment() ? "Add a note (optional)…" : "Ask or build…"}
-              class="max-h-32 flex-1 py-2 text-base text-foreground"
+              class="max-h-32 flex-1 py-2.5 text-base text-foreground placeholder:text-muted-foreground"
             />
             {/* One button that is Send or Stop: swapping two buttons would leave the hidden one's state stale. */}
             <Button
@@ -240,10 +228,10 @@ export function ChatCard(props: {
               accessibilityLabel={chat.busy() ? "Stop" : "Send"}
               onPress={() => (chat.busy() ? chat.stop() : send())}
               disabled={!chat.busy() && draft().trim() === "" && !chat.attachment()}
-              class="h-10 w-10 items-center justify-center rounded-full bg-foreground active:opacity-80 disabled:opacity-30"
+              class="h-10 w-10 items-center justify-center rounded-md bg-primary active:opacity-85 disabled:opacity-30"
             >
-              <If when={chat.busy()} else={<Icon name="send" class="tint-background" />}>
-                <View class="h-3.5 w-3.5 rounded-sm bg-background" />
+              <If when={chat.busy()} else={<Icon name="send" size={18} class="tint-primary-foreground" />}>
+                <View class="h-3 w-3 rounded-[2px] bg-primary-foreground" />
               </If>
             </Button>
           </View>
@@ -274,49 +262,57 @@ function ModelSheet(props: { chat: Chat; open: () => boolean; onClose: () => voi
       }}
       closeOnSwipe
       grabber
-      grabberClass="mt-2 h-1.5 w-10 self-center rounded-full bg-border"
+      grabberClass={SHEET_GRABBER}
       accessibilityLabel="Model and effort"
-      popupClass="max-h-[85%] rounded-t-3xl bg-background"
-      backdropClass="bg-black/30"
+      popupClass={`max-h-[85%] ${SHEET_POPUP}`}
+      backdropClass={SHEET_BACKDROP}
     >
-      <View class="gap-3 px-4 pt-3 pb-[env(safe-area-inset-bottom)]">
-        <Text class="text-xs font-semibold tracking-wide text-muted-foreground">MODEL</Text>
-        <Scroll class="shrink" contentClass="gap-0.5">
+      <View class="gap-3 px-4 pt-4 pb-[env(safe-area-inset-bottom)]">
+        <SectionLabel>MODEL</SectionLabel>
+        <Scroll class="shrink" contentClass="border-t border-border">
           <Each of={[...MODELS]}>
             {(m) => (
               <Button
                 testID={`model-${m().id}`}
                 accessibilityLabel={m().name}
                 onPress={() => chat.setChoice({ ...chat.choice(), model: m().id })}
-                class={`flex-row items-center gap-3 rounded-xl px-3 py-2.5 active:bg-muted ${chat.choice().model === m().id ? "bg-muted" : ""}`}
+                class={`flex-row items-stretch border-b border-border active:bg-soft ${chat.choice().model === m().id ? "bg-card" : ""}`}
               >
-                <Text class="flex-1 text-base font-medium text-foreground">{m().name}</Text>
-                <Text class="text-xs text-muted-foreground">{`${formatTokens(m().contextWindow)} context`}</Text>
-                <View class="h-5 w-5 items-center justify-center">
+                {/* The selection marker: the brand stack as a band down the chosen row's edge. */}
+                <View class="w-1">
                   <If when={chat.choice().model === m().id}>
-                    <Icon name="check" size={18} />
+                    <BrandBand vertical class="flex-1" />
                   </If>
+                </View>
+                <View class="flex-1 flex-row items-center gap-3 px-3 py-3">
+                  <Text class={`flex-1 font-display text-base tracking-display text-foreground ${chat.choice().model === m().id ? "font-semibold" : "font-medium"}`}>{m().name}</Text>
+                  <Text class="text-xs text-muted-foreground">{`${formatTokens(m().contextWindow)} context`}</Text>
+                  <View class="h-5 w-5 items-center justify-center">
+                    <If when={chat.choice().model === m().id}>
+                      <Icon name="check" size={18} />
+                    </If>
+                  </View>
                 </View>
               </Button>
             )}
           </Each>
         </Scroll>
-        <Text class="text-xs font-semibold tracking-wide text-muted-foreground">REASONING EFFORT</Text>
-        <View class="flex-row rounded-xl bg-muted p-1">
+        <SectionLabel class="mt-2">REASONING EFFORT</SectionLabel>
+        <View class="flex-row overflow-hidden rounded-md border border-border">
           <Each of={[...EFFORTS]}>
-            {(effort) => (
+            {(effort, i) => (
               <Button
                 testID={`effort-${effort()}`}
                 accessibilityLabel={effortLabel(effort())}
                 onPress={() => chat.setChoice({ ...chat.choice(), effort: effort() })}
-                class={`h-9 flex-1 items-center justify-center rounded-lg ${chat.choice().effort === effort() ? "bg-background" : ""}`}
+                class={`h-10 flex-1 items-center justify-center ${i() > 0 ? "border-l border-border" : ""} ${chat.choice().effort === effort() ? "bg-primary" : "active:bg-soft"}`}
               >
-                <Text class={`text-sm text-foreground ${chat.choice().effort === effort() ? "font-semibold" : ""}`}>{effortLabel(effort())}</Text>
+                <Text class={`${BUTTON_TEXT} ${chat.choice().effort === effort() ? "text-primary-foreground" : "text-foreground"}`}>{effortLabel(effort())}</Text>
               </Button>
             )}
           </Each>
         </View>
-        <PrimaryButton label="Done" onPress={props.onClose} />
+        <PrimaryButton label="Done" onPress={props.onClose} class="mt-2" />
       </View>
     </Sheet>
   );
@@ -330,18 +326,21 @@ export function CrashCard(props: { crash: CrashReport; testID: string }) {
   const c = () => props.crash;
   const frame = () => c().error.stack.split("\n").map((l) => l.trim()).find((l) => l.startsWith("at ")) ?? "";
   return (
-    <View testID={props.testID} class="gap-1 rounded-2xl border border-destructive bg-background px-3 py-2.5">
-      <View class="flex-row items-center gap-2">
-        <Text class="flex-1 text-sm font-semibold text-foreground">{`${c().app} crashed`}</Text>
-        <Text style={{ fontSize: 12, fontWeight: "600", color: c().version === "draft" ? "#b45309" : "#475569" }}>{c().version === "draft" ? "Draft" : "Stable"}</Text>
+    <View testID={props.testID} class="flex-row overflow-hidden rounded-lg border border-border bg-card">
+      <View class="w-1 bg-code-error" />
+      <View class="flex-1 gap-1.5 px-3 py-2.5">
+        <View class="flex-row items-center gap-2">
+          <Text class="flex-1 font-display text-sm font-medium tracking-display text-foreground">{`${c().app} crashed`}</Text>
+          <VersionBadge version={c().version} />
+        </View>
+        <Text style={{ numberOfLines: 3 }} class="font-mono text-xs text-code-error">{c().error.message}</Text>
+        <If when={frame() !== ""}>
+          <Text class="font-mono text-xs text-muted-foreground">{frame()}</Text>
+        </If>
+        <Text class="text-xs text-muted-foreground">
+          {`${c().console.length} console line${c().console.length === 1 ? "" : "s"} attached${c().version === "stable" ? " · the fix goes into a Draft" : ""}`}
+        </Text>
       </View>
-      <Text style={{ fontFamily: "monospace", fontSize: 12, color: "#b91c1c", numberOfLines: 3 }}>{c().error.message}</Text>
-      <If when={frame() !== ""}>
-        <Text style={{ fontFamily: "monospace", fontSize: 12 }} class="text-muted-foreground">{frame()}</Text>
-      </If>
-      <Text class="text-xs text-muted-foreground">
-        {`${c().console.length} console line${c().console.length === 1 ? "" : "s"} attached${c().version === "stable" ? " · the fix goes into a Draft" : ""}`}
-      </Text>
     </View>
   );
 }
@@ -359,7 +358,7 @@ function UserBubble(props: { row: () => UserRow; editing: () => boolean; onEdit:
       <View
         accessibilityHint="Long press to edit and resend"
         onLongPress={() => props.onEdit(props.row())}
-        class={`max-w-[85%] rounded-3xl px-4 py-2.5 ${props.editing() ? "border border-foreground bg-muted" : "bg-muted"}`}
+        class={`max-w-[85%] rounded-lg border bg-surface px-4 py-2.5 ${props.editing() ? "border-foreground" : "border-border"}`}
       >
         <Text class="text-base text-foreground">
           {props.row().text}
@@ -379,22 +378,24 @@ function Reply(props: { row: () => ReplyRow; last: () => boolean; chat: Chat; on
   return (
     <View class="gap-2">
       <If when={row().phase() === "waiting"}>
-        <View testID="reply-pending" class="h-3 w-3 animate-pulse rounded-full bg-foreground" />
+        <View testID="reply-pending" class="w-8 animate-pulse py-1.5">
+          <BrandBand />
+        </View>
       </If>
       <If when={row().phase() === "reasoning" && row().thinking() === ""}>
         <View class="flex-row items-center gap-1.5">
-          <Icon name="spark" size={14} class="tint-muted-foreground" />
-          <Text class="animate-pulse text-sm font-medium text-muted-foreground">Reasoning…</Text>
+          <Icon name="spark" size={14} class="tint-brand" />
+          <Text class="animate-pulse font-display text-sm font-medium tracking-button text-muted-foreground">Reasoning…</Text>
         </View>
       </If>
       <If when={row().thinking() !== ""}>
         <Button
           accessibilityLabel={row().thinkingOpen() ? "Hide thinking" : "Show thinking"}
           onPress={() => row().thinkingOpen.update((open) => !open)}
-          class="flex-row items-center gap-1.5 self-start py-1"
+          class="flex-row items-center gap-1.5 self-start rounded-md py-1 pr-1 active:bg-soft"
         >
-          <Icon name="spark" size={14} class="tint-muted-foreground" />
-          <Text class={`text-sm font-medium text-muted-foreground ${row().phase() === "reasoning" ? "animate-pulse" : ""}`}>
+          <Icon name="spark" size={14} class="tint-brand" />
+          <Text class={`font-display text-sm font-medium tracking-button text-muted-foreground ${row().phase() === "reasoning" ? "animate-pulse" : ""}`}>
             {row().phase() === "reasoning" ? "Reasoning…" : row().phase() === "done" ? "Thought" : "Thinking"}
           </Text>
           <Icon name={row().thinkingOpen() ? "down" : "right"} size={14} class="tint-muted-foreground" />
@@ -406,13 +407,17 @@ function Reply(props: { row: () => ReplyRow; last: () => boolean; chat: Chat; on
         options={{ streaming: row().phase() !== "done" }}
         class={row().thinkingOpen() && row().thinking() !== "" ? "border-l-2 border-border pl-3 text-sm text-muted-foreground" : ""}
       />
-      <Each of={row().tools()}>{(tool) => <ToolLine tool={tool()} />}</Each>
+      <If when={row().tools().length > 0}>
+        <View class="overflow-hidden rounded-lg border border-border bg-card">
+          <Each of={row().tools()}>{(tool, i) => <ToolLine tool={tool()} first={i() === 0} />}</Each>
+        </View>
+      </If>
       <ReplyText row={props.row} />
       <If when={props.last() && row().phase() === "done" && !props.chat.busy() && canRegenerate(row().ending())}>
         <Button
           accessibilityLabel="Regenerate"
           onPress={() => props.chat.regenerate()}
-          class="h-9 w-9 items-center justify-center self-start rounded-full active:bg-muted"
+          class="h-9 w-9 items-center justify-center self-start rounded-md border border-border active:bg-soft"
         >
           <Icon name="retry" size={16} class="tint-muted-foreground" />
         </Button>
@@ -430,12 +435,12 @@ function canRegenerate(ending: ReplyEnding | null): boolean {
   return ending === null || ending.kind === "stopped";
 }
 
-/** One tool call as one line: a dot that pulses while it runs (red for a problem), and its card. */
-function ToolLine(props: { tool: ToolRow }) {
+/** One tool call as one hairline-divided row: a square that pulses brand while it runs (red for a problem), and its card. */
+function ToolLine(props: { tool: ToolRow; first: boolean }) {
   return (
-    <View testID="tool-card" class="flex-row items-center gap-2 rounded-xl bg-muted px-3 py-2">
+    <View testID="tool-card" class={`flex-row items-center gap-3 px-3 py-2.5 ${props.first ? "" : "border-t border-border"}`}>
       <View
-        class={`h-2 w-2 rounded-full ${props.tool.running() ? "animate-pulse bg-muted-foreground" : props.tool.card().problem ? "bg-destructive" : "bg-foreground"}`}
+        class={`h-1.5 w-1.5 ${props.tool.running() ? "animate-pulse bg-brand" : props.tool.card().problem ? "bg-destructive" : "bg-foreground"}`}
       />
       <TextView markdown={props.tool.card().text} class="flex-1 text-sm text-foreground" />
     </View>
@@ -447,7 +452,7 @@ function EditingHint(props: { app: string; miniApps?: MiniAppActions }) {
   const name = signal(props.app);
   props.miniApps?.get(props.app).then((s) => name.set(s.name), () => {});
   return (
-    <Text testID="chat-editing" class="px-5 py-2 text-sm text-muted-foreground">
+    <Text testID="chat-editing" class="mx-4 mt-3 border-l-2 border-brand pl-3 text-sm text-muted-foreground">
       {`Ask for a change to ${name()}. Edits go into a Draft that runs on a copy of its data; ${name()} stays as it is until you Keep.`}
     </Text>
   );
@@ -489,55 +494,36 @@ function MiniAppCard(props: { app: string; actions: MiniAppActions; proposed?: b
     busy.set(false);
   };
   return (
-    <View testID={`miniapp-card-${props.app}`} class="gap-3 rounded-2xl border border-border bg-background px-4 py-3">
+    <Card testID={`miniapp-card-${props.app}`} class="gap-3">
       <If when={!gone()} else={<Text class="text-sm text-muted-foreground">{`${props.app} was removed`}</Text>}>
         <If when={props.proposed === true && summary()?.hasDraft === true}>
-          <Text testID={`ready-to-keep-${props.app}`} class="text-base font-semibold text-foreground">
+          <Text testID={`ready-to-keep-${props.app}`} class="font-display text-lg font-medium tracking-display text-foreground">
             Ready to keep?
           </Text>
         </If>
         <View class="flex-row items-center gap-3">
-          <View style={{ width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: summary()?.icon.color ?? "#e5e7eb" }}>
-            <Text style={{ fontSize: 22 }}>{summary()?.icon.emoji ?? ""}</Text>
-          </View>
-          <View class="flex-1 gap-0.5">
-            <Text class="text-base font-semibold text-foreground">{summary()?.name ?? props.app}</Text>
-            <Text class="text-sm text-muted-foreground">{statusOf(summary())}</Text>
+          <AppIconTile size="sm" emoji={summary()?.icon.emoji ?? ""} color={summary()?.icon.color} />
+          <View class="flex-1 gap-1">
+            <Text class="font-display text-base font-medium tracking-display text-foreground">{summary()?.name ?? props.app}</Text>
+            <If when={summary()?.hasDraft === true} else={<Text class="text-sm text-muted-foreground">{statusOf(summary())}</Text>}>
+              <DraftBadge label={statusOf(summary())} />
+            </If>
           </View>
         </View>
         <View class="flex-row gap-2">
-          <Button
-            testID={`open-${props.app}`}
-            onPress={() => run("open it", () => props.actions.open(props.app))}
-            disabled={summary() === null}
-            class="flex-1 rounded-xl bg-foreground px-4 py-2.5 active:opacity-80 disabled:opacity-40"
-          >
-            <Text class="text-center text-sm font-semibold text-background">Open</Text>
-          </Button>
+          <PrimaryButton testID={`open-${props.app}`} label="Open" size="md" onPress={() => run("open it", () => props.actions.open(props.app))} disabled={summary() === null} class="flex-1" />
           <If when={summary()?.hasDraft === true}>
-            <Button
-              testID={`keep-${props.app}`}
-              onPress={() => run("keep it", () => props.actions.keep(props.app))}
-              class="flex-1 rounded-xl border border-border px-4 py-2.5 active:bg-muted"
-            >
-              <Text class="text-center text-sm font-semibold text-foreground">Keep</Text>
-            </Button>
+            <QuietButton testID={`keep-${props.app}`} label="Keep" size="md" onPress={() => run("keep it", () => props.actions.keep(props.app))} class="flex-1" />
           </If>
           <If when={summary()?.hasDraft === true}>
-            <Button
-              testID={`discard-${props.app}`}
-              onPress={() => run("discard it", () => props.actions.discard(props.app))}
-              class="flex-1 rounded-xl border border-border px-4 py-2.5 active:bg-muted"
-            >
-              <Text class="text-center text-sm font-semibold text-destructive">Discard</Text>
-            </Button>
+            <QuietButton testID={`discard-${props.app}`} label="Discard" size="md" destructive onPress={() => run("discard it", () => props.actions.discard(props.app))} class="flex-1" />
           </If>
         </View>
         <If when={note() !== ""}>
           <Text class="text-sm text-destructive">{note()}</Text>
         </If>
       </If>
-    </View>
+    </Card>
   );
 }
 
@@ -561,42 +547,45 @@ function Ending(props: { ending: ReplyEnding; last: boolean; chat: Chat; onSignI
         const e = props.ending;
         switch (e.kind) {
           case "stopped":
-            return <Text class="text-sm text-muted-foreground">Stopped</Text>;
+            return <Text class="font-display text-sm font-medium tracking-button text-muted-foreground">Stopped</Text>;
           case "interrupted":
             return (
-              <View class="gap-2 rounded-2xl bg-muted px-4 py-3">
+              <View class="gap-3 rounded-lg border border-border bg-card px-4 py-3">
                 <Text class="text-sm text-foreground">Morph0 was closed before this reply finished.</Text>
                 <If when={props.last}>
-                  <QuietButton label="Continue?" onPress={() => props.chat.retry()} />
+                  <QuietButton label="Continue?" size="md" onPress={() => props.chat.retry()} class="self-start" />
                 </If>
               </View>
             );
           case "sign_in_again":
             return (
-              <View class="gap-3 rounded-2xl border border-destructive px-4 py-3">
-                <Text class="text-base font-semibold text-destructive">You were signed out</Text>
+              <View class="gap-3 rounded-lg border border-destructive bg-card px-4 py-3">
+                <Text class="font-display text-lg font-medium tracking-display text-destructive">You were signed out</Text>
                 <Text class="text-sm text-foreground">
                   ChatGPT signed you out, so this reply stopped. Sign in again, then ask again. Your Conversations and Mini Apps are kept.
                 </Text>
-                <PrimaryButton label="Sign in again" onPress={props.onSignInAgain} />
+                <PrimaryButton label="Sign in again" size="md" onPress={props.onSignInAgain} />
               </View>
             );
           case "usage_limit": {
             const reset = formatReset(e.resetsAt);
             return (
-              <View class="gap-1 rounded-2xl bg-muted px-4 py-3">
-                <Text class="text-base font-semibold text-foreground">You've reached your ChatGPT usage limit</Text>
+              <View class="gap-1 rounded-lg border border-border bg-card px-4 py-3">
+                <Text class="font-display text-lg font-medium tracking-display text-foreground">You've reached your ChatGPT usage limit</Text>
                 <Text class="text-sm text-muted-foreground">{reset ? `Your limit ${reset}.` : "Try again once your limit resets."}</Text>
               </View>
             );
           }
           case "failed":
             return (
-              <View class="gap-2 rounded-2xl bg-muted px-4 py-3">
-                <Text class="text-sm text-foreground">{e.message}</Text>
-                <If when={e.retryable && props.last}>
-                  <QuietButton label="Retry" onPress={() => props.chat.retry()} />
-                </If>
+              <View class="flex-row overflow-hidden rounded-lg border border-border bg-card">
+                <View class="w-1 bg-destructive" />
+                <View class="flex-1 gap-3 px-4 py-3">
+                  <Text class="text-sm text-foreground">{e.message}</Text>
+                  <If when={e.retryable && props.last}>
+                    <QuietButton label="Retry" size="md" onPress={() => props.chat.retry()} class="self-start" />
+                  </If>
+                </View>
               </View>
             );
         }

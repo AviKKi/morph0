@@ -37,7 +37,8 @@ class TurnService : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setSmallIcon(R.drawable.ic_stat_morph0)
+            .setColor(getColor(R.color.brand))
             .setContentTitle("Morph0 is working…")
             .setContentText("Your reply keeps going while you're away.")
             .setContentIntent(open)

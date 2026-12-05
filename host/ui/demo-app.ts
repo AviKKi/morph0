@@ -9,7 +9,7 @@ import type { NewApp } from "@morph0/contracts";
 export const DEMO_APP: NewApp = {
   name: "Demo",
   description: "A ten-file Mini App, linked on this device.",
-  icon: { emoji: "🧩", color: "#6d28d9" },
+  icon: { emoji: "🧩", color: "#ff5229" },
   capabilities: ["storage"],
 };
 
@@ -23,8 +23,13 @@ import { theme } from "./lib";
 
 function App() {
   return (
-    <View style={{ flex: 1, backgroundColor: theme.background, paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}>
-      <View style={{ flex: 1, padding: 20, gap: 16 }}>
+    <View class={"flex-1 " + theme.canvas} style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}>
+      <View class="h-1.5 flex-row">
+        {theme.bands.map((band) => (
+          <View class={"flex-1 " + band} />
+        ))}
+      </View>
+      <View class="flex-1 gap-4 p-5">
         <Header title="Demo Mini App" subtitle="10 files, linked on device" />
         <Counter start={0} />
         <StatRow values={[3, 5, 8]} />
@@ -41,9 +46,9 @@ import { theme } from "../lib/theme";
 
 export default function Header(props: { title: string; subtitle: string }) {
   return (
-    <View style={{ gap: 4 }}>
-      <Text style={{ fontSize: 28, fontWeight: "700", color: theme.text }}>{props.title}</Text>
-      <Text style={{ fontSize: 15, color: theme.muted }}>{props.subtitle}</Text>
+    <View class="gap-1 pb-1">
+      <Text class={"text-[28px] leading-[36px] font-medium tracking-[-0.28px] " + theme.text}>{props.title}</Text>
+      <Text class={"text-[15px] leading-[22px] " + theme.muted}>{props.subtitle}</Text>
     </View>
   );
 }
@@ -61,13 +66,13 @@ export function Counter(props: { start: number }) {
     console.log("tapped", count());
   };
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 16, borderRadius: 16, backgroundColor: theme.card }}>
-      <View onPress={tap} style={{ paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, backgroundColor: theme.accent }}>
-        <Text style={{ color: "#ffffff", fontWeight: "600" }}>Tap me</Text>
+    <View class={"flex-row items-center gap-3 p-4 " + theme.card}>
+      <View onPress={tap} class={"h-10 justify-center rounded-md px-4 active:opacity-80 " + theme.primary}>
+        <Text class={"text-[14px] font-medium tracking-[0.28px] " + theme.onPrimary}>Tap me</Text>
       </View>
-      <Text style={{ fontSize: 17, color: theme.text }}>{"Tapped " + plural(count(), "time")}</Text>
-      <View onPress={() => crash(count())} style={{ paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, backgroundColor: "#fee2e2" }}>
-        <Text style={{ color: "#b91c1c", fontWeight: "600" }}>Crash</Text>
+      <Text class={"flex-1 text-[16px] " + theme.text}>{"Tapped " + plural(count(), "time")}</Text>
+      <View onPress={() => crash(count())} class={"h-10 justify-center rounded-md border px-3 active:opacity-70 " + theme.hairline + " " + theme.canvas}>
+        <Text class={"text-[14px] font-medium tracking-[0.28px] " + theme.danger}>Crash</Text>
       </View>
     </View>
   );
@@ -79,16 +84,16 @@ import { fixed, theme } from "../lib";
 
 function Stat(props: { label: string; value: string }) {
   return (
-    <View style={{ flex: 1, padding: 12, borderRadius: 12, backgroundColor: theme.card, gap: 2 }}>
-      <Text style={{ fontSize: 13, color: theme.muted }}>{props.label}</Text>
-      <Text style={{ fontSize: 20, fontWeight: "600", color: theme.text }}>{props.value}</Text>
+    <View class={"flex-1 gap-1 p-3 " + theme.card}>
+      <Text class={"text-[13px] " + theme.muted}>{props.label}</Text>
+      <Text class={"text-[22px] font-medium tracking-[-0.22px] " + theme.text}>{props.value}</Text>
     </View>
   );
 }
 
 export function StatRow(props: { values: number[] }) {
   return (
-    <View style={{ flexDirection: "row", gap: 12 }}>
+    <View class="flex-row gap-3">
       <Stat label="Sum" value={String(sum(props.values))} />
       <Stat label="Average" value={fixed(average(props.values), 2)} />
     </View>
@@ -101,20 +106,27 @@ import { theme } from "../lib";
 
 export function TipList() {
   return (
-    <View style={{ gap: 8 }}>
+    <View class={"border-t " + theme.hairline}>
       {TIPS.map((tip, i) => (
-        <Text style={{ fontSize: 15, color: theme.text }}>{(i + 1) + ". " + tip}</Text>
+        <View class={"border-b py-3 " + theme.hairline}>
+          <Text class={"text-[15px] leading-[22px] " + theme.text}>{(i + 1) + ". " + tip}</Text>
+        </View>
       ))}
     </View>
   );
 }
 `,
-  "lib/theme.ts": `export const theme = {
-  background: "#f5f3ff",
-  card: "#ede9fe",
-  accent: "#6d28d9",
-  text: "#1e1b4b",
-  muted: "#6b7280",
+  "lib/theme.ts": `// Class strings in Mistral's palette, light and dark: a Mini App's view has no Host theme.
+export const theme = {
+  canvas: "bg-[#fbfbf8] dark:bg-[#101013]",
+  card: "rounded-lg border border-[#e4e3de] bg-[#f5f4ef] dark:border-[#27272b] dark:bg-[#1a1a1e]",
+  hairline: "border-[#e4e3de] dark:border-[#27272b]",
+  text: "text-[#18181b] dark:text-[#fafaf4]",
+  muted: "text-[#71717b] dark:text-[#a1a1aa]",
+  primary: "bg-[#09090b] dark:bg-[#fafaf4]",
+  onPrimary: "text-[#fafafa] dark:text-[#09090b]",
+  danger: "text-[#c4001d] dark:text-[#ff5229]",
+  bands: ["bg-[#ff5229]", "bg-[#ff8204]", "bg-[#e51300]", "bg-[#c4001d]"],
 };
 `,
   "lib/format.ts": `export function plural(n: number, word: string): string {
