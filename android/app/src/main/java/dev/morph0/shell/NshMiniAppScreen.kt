@@ -9,6 +9,8 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -44,9 +46,10 @@ class NshMiniAppScreen(
     private val shown = linkedMapOf<NshView, ViewBridge?>()
     private var covered = false
     private var foreground = true
+    private val ui = Handler(Looper.getMainLooper())
     private val editButton: TextView by lazy { editWithChatButton() }
 
-    private class View(val nsh: NshView, val bridge: ViewBridge?, val draftStrip: Boolean) : MiniAppView {
+    private inner class View(val nsh: NshView, val bridge: ViewBridge?, val draftStrip: Boolean) : MiniAppView {
         override fun load(bundle: File): Boolean {
             val start = System.nanoTime()
             val loaded = nsh.loadBundleFile(bundle)
@@ -74,7 +77,9 @@ class NshMiniAppScreen(
         override fun handleBack() = nsh.handleBack()
         override fun destroy() {
             bridge?.close()
-            nsh.destroy()
+            // An NSH BackHandler can decline Back and call the Activity while NSH is applying
+            // a batch. The screen is already detached. Keep its native handle through afterBatch.
+            ui.post(nsh::destroy)
         }
     }
 
