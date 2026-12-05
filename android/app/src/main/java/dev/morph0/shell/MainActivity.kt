@@ -120,6 +120,7 @@ class MainActivity : Activity() {
         registerTokenStoreCalls(router, keystoreTokenStore(applicationContext))
         registerFileCalls(router, store, io)
         registerRuntimeCalls(router, compiler, miniApps, compile, hiddenRuns)
+        registerAppDataCalls(router, store, io, screen::usesStorage)
         turns = TurnForeground(AndroidTurnService(this))
         registerTurnServiceCalls(router, turns)
         registerConsentCalls(router, ConsentCalls(gate), ::syncCover)
@@ -274,9 +275,13 @@ private class ActivityShellActions(private val activity: Activity, private val o
 }
 
 /** Installs router handlers on a real NshView (the Host's or a Mini App's), logging each call's name (never its data). */
-internal class NshViewTarget(private val view: NshView) : HostCallTarget {
+internal class NshViewTarget(private val view: NshView, private val active: () -> Boolean = { true }) : HostCallTarget {
     override fun handle(name: String, handler: HostCallHandler) {
-        view.handle(name) { data, reply ->
+        view.handle(name) onCall@ { data, reply ->
+            if (!active()) {
+                reply.reject("$name failed")
+                return@onCall
+            }
             Log.i(TAG, "host.call $name")
             handler.handle(data, object : HostReply {
                 override fun resolve(value: Any?) = reply.resolve(value)

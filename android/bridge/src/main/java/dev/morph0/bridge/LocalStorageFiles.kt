@@ -35,10 +35,28 @@ class LocalStorageFiles(private val dir: File, private val quota: Long = QUOTA_B
         return items
     }
 
+    /** A Host edit compares and updates one key on the same I/O queue as the Mini App. */
+    @Synchronized
+    fun update(key: String, expected: String?, value: String?): Boolean {
+        checkKey(key)
+        val file = File(dir, fileName(key))
+        val current = if (file.isFile) file.readText() else null
+        // A retry after a saved update can succeed without writing the same value again.
+        if (current == value) return true
+        if (current != expected) return false
+        if (value == null) {
+            remove(key)
+        } else {
+            if (!dir.isDirectory && !dir.mkdirs()) throw IOException("could not create a localStorage directory")
+            set(key, value)
+        }
+        return true
+    }
+
     @Synchronized
     fun set(key: String, value: String) {
+        checkKey(key)
         val keyBytes = utf8(key)
-        if (keyBytes > MAX_KEY_BYTES) throw Refused("localStorage keys are at most $MAX_KEY_BYTES bytes")
         if (!dir.isDirectory) throw Refused("this view's data folder is gone")
         val file = File(dir, fileName(key))
         val bytes = value.toByteArray(Charsets.UTF_8)
@@ -64,6 +82,10 @@ class LocalStorageFiles(private val dir: File, private val quota: Long = QUOTA_B
     @Synchronized
     fun clear() {
         for ((_, file) in keyFiles()) if (!file.delete()) throw IOException("could not clear localStorage")
+    }
+
+    private fun checkKey(key: String) {
+        if (utf8(key) > MAX_KEY_BYTES) throw Refused("localStorage keys are at most $MAX_KEY_BYTES bytes")
     }
 
     /** The key files in [dir], by key; other files (NSH's `storage.json`, temp files) left out. */

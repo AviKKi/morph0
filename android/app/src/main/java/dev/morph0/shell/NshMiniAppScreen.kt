@@ -48,8 +48,9 @@ class NshMiniAppScreen(
     private var foreground = true
     private val ui = Handler(Looper.getMainLooper())
     private val editButton: TextView by lazy { editWithChatButton() }
+    private val liveViews = mutableSetOf<View>()
 
-    private inner class View(val nsh: NshView, val bridge: ViewBridge?, val draftStrip: Boolean) : MiniAppView {
+    private inner class View(val nsh: NshView, val bridge: ViewBridge?, val spec: ViewSpec) : MiniAppView {
         override fun load(bundle: File): Boolean {
             val start = System.nanoTime()
             val loaded = nsh.loadBundleFile(bundle)
@@ -79,7 +80,13 @@ class NshMiniAppScreen(
             bridge?.close()
             // An NSH BackHandler can decline Back and call the Activity while NSH is applying
             // a batch. The screen is already detached. Keep its native handle through afterBatch.
-            ui.post(nsh::destroy)
+            ui.post {
+                try {
+                    nsh.destroy()
+                } finally {
+                    liveViews.remove(this)
+                }
+            }
         }
     }
 
@@ -110,6 +117,9 @@ class NshMiniAppScreen(
     /** Whether a Mini App is shown (covered or not). */
     val isShowing: Boolean get() = shown.isNotEmpty()
 
+    /** Both shown and hidden views cache this storage in memory until destroyed. */
+    fun usesStorage(dir: File): Boolean = liveViews.any { it.spec.storageDir == dir }
+
     override fun create(spec: ViewSpec, onError: (String) -> Unit): MiniAppView {
         val nsh = NshView(container.context)
         nsh.setErrorListener { message ->
@@ -122,15 +132,18 @@ class NshMiniAppScreen(
         // Its own router, over its own data folder: localStorage (#28), fetch behind consent (#33), and
         // nothing of the Host's.
         val viewBridge = bridge?.open(spec.app, spec.capabilities) { name, data -> nsh.send(name, data) }
-        miniAppRouter(spec.storageDir, io, viewBridge?.network, viewBridge?.sensors, viewBridge?.location, viewBridge?.sms).installOn(NshViewTarget(nsh))
-        return View(nsh, viewBridge, spec.draftStrip)
+        val view = View(nsh, viewBridge, spec)
+        miniAppRouter(spec.storageDir, io, viewBridge?.network, viewBridge?.sensors, viewBridge?.location, viewBridge?.sms)
+            .installOn(NshViewTarget(nsh) { view in liveViews })
+        liveViews.add(view)
+        return view
     }
 
     override fun show(view: MiniAppView) {
         val nsh = (view as View).nsh
         nsh.visibility = if (covered) android.view.View.INVISIBLE else android.view.View.VISIBLE
         val params = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-        if (view.draftStrip) params.topMargin = systemBars().top + dp(DRAFT_STRIP_DP)
+        if (view.spec.draftStrip) params.topMargin = systemBars().top + dp(DRAFT_STRIP_DP)
         container.addView(nsh, params)
         shown[nsh] = view.bridge
         view.bridge?.shown(!covered && foreground)

@@ -603,6 +603,66 @@
         ]
       }
     },
+    "runtime.writeData": {
+      "request": {
+        "valid": [
+          {
+            "app": "budget-tracker",
+            "version": "stable",
+            "key": "entries",
+            "expected": null,
+            "value": "[1]"
+          },
+          {
+            "app": "budget-tracker",
+            "version": "draft",
+            "key": "entries",
+            "expected": "[1]",
+            "value": null
+          }
+        ],
+        "invalid": [
+          {
+            "app": "budget-tracker",
+            "version": "stable",
+            "key": "entries",
+            "value": "[1]"
+          },
+          {
+            "app": "../other",
+            "version": "stable",
+            "key": "entries",
+            "expected": null,
+            "value": "[1]"
+          },
+          {
+            "app": "budget-tracker",
+            "version": "stable",
+            "key": "entries",
+            "expected": null,
+            "value": [
+              1
+            ]
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true
+          },
+          {
+            "ok": false,
+            "message": "The stored value changed."
+          }
+        ],
+        "invalid": [
+          {
+            "ok": false
+          }
+        ]
+      }
+    },
     "runtime.runHidden": {
       "request": {
         "valid": [

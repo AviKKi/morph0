@@ -838,6 +838,78 @@
         "type": "null"
       }
     },
+    "runtime.writeData": {
+      "kind": "call",
+      "from": "host",
+      "owner": "runtime",
+      "description": "Updates one localStorage key when its current value matches. Stable targets persistent data, including initial data for an app with only a Draft.",
+      "request": {
+        "type": "object",
+        "required": [
+          "app",
+          "version",
+          "key",
+          "expected",
+          "value"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/appId"
+          },
+          "version": {
+            "$ref": "#/$defs/version"
+          },
+          "key": {
+            "type": "string"
+          },
+          "expected": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "message"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      }
+    },
     "runtime.runHidden": {
       "kind": "call",
       "from": "host",
