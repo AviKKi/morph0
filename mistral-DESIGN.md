@@ -353,6 +353,28 @@ Expected on Web: For each important component: what the web norm is, what this a
 
 A responsive site whose orange bands stay full width at both sizes. [Measured]
 
+## Morph0 Android scale
+
+These are Morph0's mobile design choices. The published Vibe screenshots and the web measurements above inform the visual language. They do not establish native Android dimensions. Keep Morph0's existing warm light and near-black dark palettes, flat surfaces, and 1dp rules. Use orange for selection and status, with a 3dp four-color strip where it serves a purpose such as sign-in or a pending reply.
+
+| Text role | Size / line height (sp) | Weight |
+|---|---:|---|
+| Wordmark | 26 / 32 | 500 |
+| Page heading | 24 / 30 | 500 |
+| Conversation title | 18 / 24 | 500 |
+| Card heading | 16 / 22 | 500 |
+| Reply and body | 15 / 23 | 400 |
+| User message | 15 / 22 | 400 |
+| List and button labels | 14 / 20 | 400 for lists, 500 for buttons |
+| Metadata and section labels | 12 / 16 | 400 for metadata, 500 for section labels |
+| Technical metadata and badges | 11 / 16, 11 / 14 | 400 for technical text, 500 for badges |
+
+Use Inter for interface copy, Hanken Grotesk for Morph0's wordmark, and JetBrains Mono for code and technical text. The Host defines the type and radius scales in `host/nsh.json` and the palette in `host/theme.json`.
+
+Use a 4dp spacing step, with 16dp page padding, 12dp drawer and card padding, and 8dp between related items. Headers are about 56dp tall. Standard and primary button surfaces are 36dp and 40dp inside 48dp tap targets. Icon buttons center a 20dp icon on a 32dp surface inside a 48dp target. Use 48–56dp conversation rows, 32dp read-only tool rows, a 48dp minimum composer, and 56dp launcher icons. Preserve room for system font scaling, so these heights are minimums for text content.
+
+Use 4dp corners for badges, inline code, and selected history rows; 6dp for controls and message bubbles; 8dp for cards and the composer; 10dp for app icons; and 12dp for sheets. Use hairlines and surface contrast for separation.
+
 ## Cross-platform consistency
 
 Consistent across platforms: warm neutrals, the hot orange stack and small corners. [Measured for web, Inferred for the apps]

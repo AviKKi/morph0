@@ -6,13 +6,21 @@
   "theme": "./theme.json",
   "statusBar": { "foreground": "auto" },
   "tailwind": {
-    "fontFamily": { "display": "Hanken Grotesk", "body": "Inter" },
+    "fontFamily": { "display": "Hanken Grotesk", "body": "Inter", "mono": "JetBrains Mono" },
     "fontSize": {
-      "headline": [28, 1.4286],
-      "title": [24, 1.1667],
+      "brand": [26, 1.2308],
+      "headline": [24, 1.25],
+      "title": [18, 1.3333],
+      "card-title": [16, 1.375],
+      "body": [15, 1.5333],
+      "message": [15, 1.4667],
+      "label": [14, 1.4286],
       "button": [14, 1.4286],
-      "body": [16, 1.5]
+      "caption": [12, 1.3333],
+      "technical": [11, 1.4545],
+      "badge": [11, 1.2727]
     },
+    "radius": { "badge": 4, "control": 6, "card": 8, "app": 10, "sheet": 12 },
     "tracking": { "display": -0.01, "button": 0.02 }
   },
   "capabilities": {

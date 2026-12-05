@@ -148,9 +148,9 @@ class MainActivity : Activity() {
         (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
     /**
-     * The Host's fonts (assets/fonts/, OFL: Inter, Hanken Grotesk, Space Mono), registered before the bundle
+     * The Host's fonts (assets/fonts/, OFL: Inter, Hanken Grotesk, JetBrains Mono), registered before the bundle
      * loads so the first frame has them. host/theme.json names them by family ("Inter", "Hanken Grotesk",
-     * "Space Mono"); without them text falls back to the system font.
+     * "JetBrains Mono"); without them text falls back to the system font.
      */
     private fun registerFonts(target: NshView) {
         val files = assets.list("fonts").orEmpty().filter { it.endsWith(".ttf") || it.endsWith(".otf") }
