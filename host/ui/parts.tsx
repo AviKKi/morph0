@@ -1,7 +1,7 @@
 // Small building blocks shared by the Host's screens. nsh/base controls carry no look of their own: the look
 // is the theme's (host/theme.json) through these parts. Screens compose them; a colour or font a screen
 // needs goes in the theme, not inline.
-import { Text, View } from "nsh";
+import { keyboardFrame, Text, View } from "nsh";
 import type { JSX } from "nsh";
 import { Button } from "nsh/base";
 
@@ -70,11 +70,18 @@ export function QuietButton(props: {
 // ---------------------------------------------------------------------------------------------------------
 // Layout
 
+/** The keyboard and bottom system bar occupy the same edge. Reserve just the overlapping inset. */
+export function bottomInset(avoidKeyboard = false) {
+  return avoidKeyboard && keyboardFrame().height > 0
+    ? "pb-[env(keyboard-inset-height)]"
+    : "pb-[env(safe-area-inset-bottom)]";
+}
+
 /** A screen's content inside the safe area (targetSdk 36 is edge-to-edge), on the canvas. */
-export function SafeArea(props: { children?: JSX.Element; top?: boolean; class?: string }) {
+export function SafeArea(props: { children?: JSX.Element; top?: boolean; avoidKeyboard?: boolean; class?: string }) {
   return (
     <View
-      class={`flex-1 bg-background pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] ${props.top === false ? "" : "pt-[env(safe-area-inset-top)]"} ${props.class ?? ""}`}
+      class={`flex-1 bg-background pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] ${bottomInset(props.avoidKeyboard)} ${props.top === false ? "" : "pt-[env(safe-area-inset-top)]"} ${props.class ?? ""}`}
     >
       {props.children}
     </View>

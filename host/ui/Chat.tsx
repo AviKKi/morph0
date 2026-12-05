@@ -1,5 +1,5 @@
 // Conversation UI: streaming messages, draft previews, and the composer with model and effort controls.
-import { effect, Image, List, Scroll, signal, Text, View } from "nsh";
+import { effect, Image, List, platform, Scroll, signal, Text, View } from "nsh";
 import { Button, Input, Sheet, TextView } from "nsh/base";
 import type { AppSummary, CrashReport } from "@morph0/contracts";
 import type { Chat, ReplyEnding, ReplyRow, ToolRow, UserRow } from "./chat-state";
@@ -48,6 +48,8 @@ export function ChatCard(props: ConversationProps & { open: () => boolean }) {
       grabberAccessibilityLabel="Swipe down to go back"
       accessibilityLabel="Chat"
       popupClass={SHEET_POPUP}
+      // The embedded Android modal reports the keyboard inset but keeps its full-height surface.
+      popupStyle={platform.os === "android" ? { marginBottom: "env(keyboard-inset-height)" } : undefined}
       backdropClass={SHEET_BACKDROP}
     >
       <Conversation {...props} />

@@ -1,10 +1,10 @@
 // Conversation history and its actions. Rows use the index and the current Mini App catalog.
-import { effect, List, signal, Text, View } from "nsh";
+import { effect, List, platform, signal, Text, View } from "nsh";
 import { AlertDialog, Button, Input, Sheet } from "nsh/base";
 import type { AppSummary, ConversationMeta, ConversationStore } from "@morph0/contracts";
 import type { LiveConversationHistory } from "./chat-state";
 import { Icon } from "./icons";
-import { AppIconTile, BUTTON_TEXT, DRAWER_POPUP, Hairline, Headline, SectionLabel, SHEET_BACKDROP } from "./parts";
+import { AppIconTile, bottomInset, BUTTON_TEXT, DRAWER_POPUP, Hairline, Headline, SectionLabel, SHEET_BACKDROP } from "./parts";
 
 type DrawerProps = {
   conversations: Pick<ConversationStore, "list" | "rename" | "delete">;
@@ -142,7 +142,7 @@ function DrawerContent(props: DrawerProps) {
   };
 
   return (
-    <View class="flex-1 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
+    <View class={`flex-1 pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] ${bottomInset(platform.os === "android")}`}>
       <View class="min-h-14 flex-row items-center justify-between gap-2 px-4">
         <Headline class="flex-1">Conversations</Headline>
         <Button testID="close-history" accessibilityLabel="Close conversation history" onPress={props.onClose} class="size-12 items-center justify-center rounded-md active:bg-soft">

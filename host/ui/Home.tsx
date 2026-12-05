@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { Keyboard, Scroll, signal, Text, View } from "nsh";
 import type { JSX } from "nsh";
 import { Button } from "nsh/base";
 import type { Services } from "../services";
@@ -27,7 +27,7 @@ export function Home(props: {
 }) {
   const tab = () => props.page === "discover" ? "apps" : props.page;
   return (
-    <SafeArea>
+    <SafeArea avoidKeyboard={props.page === "chats"}>
       <View class={`flex-1 ${props.page === "chats" ? "" : "hidden"}`}>
         {props.chat}
       </View>
@@ -71,7 +71,10 @@ export function Home(props: {
           </If>
         </View>
       </If>
-      <BottomBar tab={tab()} onSelect={props.onSelect} working={props.working} />
+      <BottomBar tab={tab()} onSelect={(next) => {
+        if (props.page === "chats" && next !== "chats") Keyboard.dismiss();
+        props.onSelect(next);
+      }} working={props.working} />
     </SafeArea>
   );
 }
