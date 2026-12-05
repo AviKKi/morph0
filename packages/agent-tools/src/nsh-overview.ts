@@ -23,6 +23,10 @@ a component body runs once; what changes is read inside bindings (\`{count()}\`)
   (\`\`class={\`px-3 \${active() ? "bg-muted" : ""}\`}\`\`). Text's \`numberOfLines\` is a style key
   (\`style={{ numberOfLines: 1 }}\`), not a prop. Check each element's props on its page with nsh_docs.
 - It runs on Android, full screen, edge to edge: pad the root with the safe-area insets (as below).
+- Use \`createNavStack\`, \`NavStack\`, and \`NavPage\` from \`nsh/base\` for multiple screens. Push detail routes so Android Back pops them.
+- If signals switch screens or show a custom overlay, register \`BackHandler.on("press", …)\` from \`nsh/mobile\`.
+  Restore the previous screen or close the overlay and return \`true\`. Return \`false\` when there's nothing left to
+  dismiss so Back can close the Mini App and return to Morph0. See \`navigation\` and \`nav-stack\`.
 - The phone may be light or dark. Use the theme tokens, which follow the appearance (\`bg-background\`,
   \`text-foreground\`, \`bg-card\`, \`text-muted-foreground\`, \`border-border\`, \`bg-primary\`,
   \`text-primary-foreground\`), or give each fixed colour its dark one (\`bg-white dark:bg-zinc-900\`).
