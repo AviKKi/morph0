@@ -117,7 +117,7 @@ describe("Mini App permissions in settings", () => {
     const k = kotlin(await installed());
     k.grants.set("rates", { network: "granted" });
     const app = await home(k);
-    await app.press("text:Settings");
+    await app.press("id:settings");
     await app.waitFor("id:grant-rates-network");
     expect(app.shows("text:💱 Rates")).toBe(true);
     // Notes declares nothing that asks: no switches for it.
@@ -137,7 +137,7 @@ describe("Mini App permissions in settings", () => {
   test("a Mini App never asked shows its switch off", async () => {
     const k = kotlin(await installed());
     const app = await home(k);
-    await app.press("text:Settings");
+    await app.press("id:settings");
     await app.waitFor("id:grant-rates-network");
     expect(app.accessibility("id:grant-rates-network")?.checked).toBe("false");
   });
@@ -157,7 +157,9 @@ test("deleting a Mini App drops its consent too", async () => {
 test("the network demo installs, declares network, builds and opens", async () => {
   const k = kotlin(await installed());
   const app = await home(k);
+  await app.press("id:discover-apps");
   await app.press("id:install-net-demo");
+  await app.press("id:nav-apps");
   await app.waitFor("id:app-net-demo");
   await app.press("id:app-net-demo");
   await app.waitUntil(() => k.calls("runtime.open").length === 1);
@@ -167,7 +169,9 @@ test("the network demo installs, declares network, builds and opens", async () =
 test("the sensors demo installs, declares sensors and location, builds and opens", async () => {
   const k = kotlin(await installed());
   const app = await home(k);
+  await app.press("id:discover-apps");
   await app.press("id:install-sensors-demo");
+  await app.press("id:nav-apps");
   await app.waitFor("id:app-sensors-demo");
   await app.press("id:app-sensors-demo");
   await app.waitUntil(() => k.calls("runtime.open").length === 1);

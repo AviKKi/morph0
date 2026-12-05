@@ -59,7 +59,7 @@ describe("first run", () => {
   test("shows the device-code sign-in screen, and chat is out of reach", async () => {
     const app = await open("./App.tsx", { host: kotlin(), network: openai().network, clock: {} });
     await app.waitFor(`text:${SIGN_IN}`);
-    expect(app.shows("id:composer")).toBe(false);
+    expect(app.shows("id:chat-input")).toBe(false);
   });
 
   test("signs in with a device code approved in a Custom Tab, and lands on home signed in", async () => {
@@ -73,7 +73,7 @@ describe("first run", () => {
     expect(app.host.calls().filter((c) => c.name === "shell.openCustomTab")).toEqual([{ name: "shell.openCustomTab", data: { url: VERIFICATION_URI } }]);
     await app.waitFor("text:Waiting for you to approve…");
     backend.approve();
-    await app.waitFor("id:composer", { timeout: 30_000 });
+    await app.waitFor("id:nav-apps", { timeout: 30_000 });
     expect(app.shows("text:CODE-0001")).toBe(false);
     expect(Object.keys(JSON.parse(side.saved.value!)).sort()).toEqual(["access", "accountId", "expires", "refresh"]);
   });
@@ -102,8 +102,9 @@ describe("first run", () => {
   test("'Not now' opens home signed out: Mini Apps reachable, chat replaced by a sign-in button", async () => {
     const app = await open("./App.tsx", { host: kotlin(), network: openai().network, clock: {} });
     await app.press("text:Not now");
-    await app.waitFor("text:Mini Apps");
-    expect(app.shows("id:composer")).toBe(false);
+    await app.waitFor("text:Your apps");
+    expect(app.shows("id:chat-input")).toBe(false);
+    await app.press("id:nav-chats");
     await app.press("text:Sign in to chat");
     await app.waitFor(`text:${SIGN_IN}`);
   });
@@ -112,15 +113,15 @@ describe("first run", () => {
 describe("signed in", () => {
   test("a restart with saved tokens opens home signed in, without the sign-in screen", async () => {
     const app = await open("./App.tsx", { host: kotlin(signedInTokens()), network: openai().network, clock: {} });
-    await app.waitFor("id:composer");
+    await app.waitFor("id:nav-apps");
     expect(app.shows(`text:${SIGN_IN}`)).toBe(false);
   });
 
   test("sign out in settings deletes the tokens, keeps everything else, and shows the sign-in screen", async () => {
     const side = kotlin(signedInTokens());
     const app = await open("./App.tsx", { host: side, network: openai().network, clock: {} });
-    await app.waitFor("id:composer");
-    await app.press("text:Settings");
+    await app.waitFor("id:nav-apps");
+    await app.press("id:settings");
     await app.waitFor("text:Signed in with ChatGPT");
     expect(app.shows("text:Shell: android-shell test")).toBe(true);
     app.onDialog((dialog) => {
@@ -137,8 +138,8 @@ describe("signed in", () => {
   test("cancelling the sign-out confirmation keeps the session", async () => {
     const side = kotlin(signedInTokens());
     const app = await open("./App.tsx", { host: side, network: openai().network, clock: {} });
-    await app.waitFor("id:composer");
-    await app.press("text:Settings");
+    await app.waitFor("id:nav-apps");
+    await app.press("id:settings");
     app.onDialog(() => "Cancel");
     await app.press("text:Sign out");
     expect(app.shows("text:Signed in with ChatGPT")).toBe(true);
@@ -154,12 +155,13 @@ function codex(reply: ScriptedReply) {
 }
 
 describe("chat", () => {
-  test("a message from home goes to ChatGPT with the session's token, and the reply shows in the chat card", async () => {
+  test("Create opens Chats, where a message goes to ChatGPT with the session's token", async () => {
     const side = kotlin(signedInTokens());
     const app = await open("./App.tsx", { host: side, network: { ...openai().network, ...codex(codexReplies.text("Hello from Codex.")) }, clock: {} });
-    await app.waitFor("id:composer");
-    await app.type("id:composer", "Hi");
-    await app.press("id:ask-send");
+    await app.waitFor("id:nav-apps");
+    await app.press("id:create-app");
+    await app.type("id:chat-input", "Hi");
+    await app.press("id:chat-send");
     await app.waitFor("text:Hello from Codex.", { timeout: 10_000 });
     const [sent] = app.requests().filter((r) => r.url.startsWith("https://chatgpt.com/"));
     expect(sent.headers.authorization).toBe(`Bearer ${jwt(7)}`);

@@ -29,13 +29,15 @@ function kotlin(backing: Map<string, string>) {
 /** The Host UI on home. Opening it again over the same `files` is a restart. */
 async function harness(replies: ScriptedReply[], files: Map<string, string> = FakeHostFiles.backing()) {
   const app = await open(HARNESS, { host: { params: { replies, stallTimeoutMs: 300 }, handlers: kotlin(files) } });
-  await app.waitFor("id:composer");
+  await app.waitFor("id:nav-apps");
   return app;
 }
 
 async function ask(app: App, text: string) {
-  await app.type("id:composer", text);
-  await app.press("id:ask-send");
+  await app.press("id:nav-apps");
+  await app.press("id:create-app");
+  await app.type("id:chat-input", text);
+  await app.press("id:chat-send");
 }
 
 /** What the Host asked of the shell's foreground service, in order: true starts it, false stops it. */
@@ -63,12 +65,12 @@ describe("the 'Morph0 is working…' service", () => {
     const app = await harness([slow(150), codexReplies.text("Other.", { id: "2" })]);
     await ask(app, "Long story");
     await app.waitUntil(() => joined(app).includes("word5"), { timeout: 10_000 });
-    await app.back();
     await ask(app, "Something else");
     await app.waitFor("text:Other.", { timeout: 10_000 });
     // The second turn ended, the first is still going: the service stays.
     expect(service(app)).toEqual([true]);
-    await app.back();
+    await app.press("id:nav-apps");
+    await app.press("id:nav-chats");
     await app.press("id:history");
     await app.press("text:Long story");
     await app.waitFor("label:Stop", { state: "gone", timeout: 10_000 });
@@ -103,6 +105,7 @@ describe("a turn killed with the process", () => {
     const killed = new Map(files);
 
     const app = await harness([codexReplies.text("Answer two.", { id: "3" })], killed);
+    await app.press("id:nav-chats");
     await app.press("id:history");
     await app.press("text:First question");
     await app.waitFor("text:Continue?");
@@ -125,6 +128,7 @@ describe("a turn killed with the process", () => {
 
     // Answered: after another restart, nothing is offered.
     const again = await harness([], killed);
+    await again.press("id:nav-chats");
     await again.press("id:history");
     await again.press("text:First question");
     await again.waitFor("text:Answer two.");
@@ -139,6 +143,7 @@ describe("a turn killed with the process", () => {
     await first.waitFor("label:Stop", { state: "gone", timeout: 10_000 });
 
     const app = await harness([], files);
+    await app.press("id:nav-chats");
     await app.press("id:history");
     await app.press("text:Quick question");
     await app.waitFor("text:Done.");
@@ -153,6 +158,7 @@ describe("a turn killed with the process", () => {
     const killed = new Map(files);
 
     const app = await harness([codexReplies.text("Both answered.", { id: "2" })], killed);
+    await app.press("id:nav-chats");
     await app.press("id:history");
     await app.press("text:Interrupted question");
     await app.waitFor("text:Continue?");

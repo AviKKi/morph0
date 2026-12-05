@@ -4,13 +4,13 @@
 // the SMS onboarding when Android refuses a Mini App's sms.read (#35).
 import type { AuthState, CrashReport, ProviderAuth } from "@morph0/contracts";
 import type { Services } from "../services";
-import { cleanup, colorScheme, signal, token } from "nsh";
+import { cleanup, colorScheme, signal, token, View } from "nsh";
 import { createNavStack, NavPage, NavStack } from "nsh/base";
-import { AskBar, ChatCard } from "./Chat";
+import { Conversation } from "./Chat";
 import type { MiniAppActions } from "./Chat";
 import { createChats } from "./chat-state";
 import type { AgentDeps } from "./chat-state";
-import { ConversationDrawer, HistoryButton } from "./Conversations";
+import { ConversationDrawer } from "./Conversations";
 import { CapabilitySettings } from "./CapabilitySettings";
 import { ConsentScreen } from "./ConsentScreen";
 import type { ConsentRequest } from "../services";
@@ -18,6 +18,8 @@ import { CrashScreen, startDraftForFix } from "./CrashScreen";
 import { confirmDiscard } from "./draft-dialogs";
 import { DraftStrip } from "./DraftStrip";
 import { Home } from "./Home";
+import type { HomePage } from "./Home";
+import { Headline, PrimaryButton } from "./parts";
 import { Settings } from "./Settings";
 import { SmsOnboarding } from "./SmsOnboarding";
 import { SignIn } from "./SignIn";
@@ -46,6 +48,7 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
   const session = signal<AuthState | null>(null);
   const shellName = signal<string | null>(null);
   const nav = createNavStack<Route>([{ name: "loading" }]);
+  const homePage = signal<HomePage>("apps");
 
   shell.ping().then((name) => shellName.set(name), () => shellName.set("unreachable"));
   cleanup(auth.subscribe((state) => session.set(state)));
@@ -87,7 +90,7 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
     }
     goHome();
     chats.startNew({ app: report.app, crash: report });
-    chatOpen.set(true);
+    homePage.set("chats");
   };
   const restartAfterCrash = (route: Route & { name: "crash" }) => {
     nav.remove(route);
@@ -106,21 +109,34 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
   }));
 
   const goHome = () => nav.setRoutes([{ name: "home" }]);
-  const goSignIn = () => nav.setRoutes([{ name: "signIn" }]);
+  const goSignIn = () => {
+    homePage.set("apps");
+    chats.clearSelection();
+    nav.setRoutes([{ name: "signIn" }]);
+  };
 
-  // Conversations (#24): saved as they go; home's composer starts a new one, the drawer resumes one.
+  // Conversations (#24): Create starts one, and the Chats tab resumes it.
   // A turn in flight keeps the shell's "Morph0 is working…" service on (#26).
-  const working = shell.turnService ? createWorking((running) => shell.turnService!(running)) : undefined;
+  const working = createWorking(shell.turnService);
   const chats = createChats({ ...props.agent, conversations: services.conversations, working });
-  const chatOpen = signal(false);
   const drawerOpen = signal(false);
-  // The chat's Mini App cards (#30): open what the Agent made (its Draft), and Keep it. The chat card is a
-  // sheet above the Mini App's view, so it closes first; "Back to chat" brings it back.
+  const selectHomePage = (page: HomePage) => {
+    if (page === "chats" && session() === "signedIn" && !chats.current()) chats.startNew();
+    homePage.set(page);
+  };
+  const newChat = () => {
+    if (session() !== "signedIn") return goSignIn();
+    chats.startNew();
+    homePage.set("chats");
+  };
+
+  // Opening a preview returns the launcher to Apps underneath the Mini App's native view.
   const miniApps: MiniAppActions = {
     get: (app) => services.apps.get(app),
+    preview: (app, version) => services.preview?.(app, version) ?? Promise.resolve(null),
     open: async (app) => {
       const version = (await services.apps.get(app)).hasDraft ? "draft" : "stable";
-      chatOpen.set(false);
+      homePage.set("apps");
       await services.runtime.open(app, version);
     },
     keep: (app) => services.view.keep(app),
@@ -134,7 +150,7 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
   cleanup(
     services.view.onEditWithChat((app) => {
       chats.startNew({ app });
-      chatOpen.set(true);
+      homePage.set("chats");
     }),
   );
 
@@ -155,43 +171,45 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
             );
           case "home":
             return (
-              <NavPage headerVisible={false} statusBar={statusBar()} class={PAGE}>
+              <NavPage
+                headerVisible={false}
+                statusBar={statusBar()}
+                popOnBack={homePage() === "apps"}
+                onBackPress={() => homePage.set("apps")}
+                class={PAGE}
+              >
                 <Home
                   services={services}
-                  signedIn={() => session() === "signedIn"}
-                  onSignIn={goSignIn}
+                  page={homePage()}
+                  onSelect={selectHomePage}
                   onSettings={() => nav.push({ name: "settings" })}
-                  leading={<HistoryButton onPress={() => drawerOpen.set(true)} />}
-                  composer={
-                    <AskBar
-                      onAsk={(text) => {
-                        chats.start(text);
-                        chatOpen.set(true);
-                      }}
-                      busy={() => false}
-                      hasChat={() => (chats.current()?.rows().length ?? 0) > 0}
-                      onOpenChat={() => chatOpen.set(true)}
-                    />
+                  onCreate={newChat}
+                  working={working.running()}
+                  chat={
+                    <If when={chats.current() !== null} else={
+                      <View class="flex-1 gap-4 px-4 pt-5">
+                        <Headline>Chats</Headline>
+                        <PrimaryButton label={session() === "signedIn" ? "New conversation" : "Sign in to chat"} onPress={newChat} />
+                      </View>
+                    }>
+                      <Each of={chats.current() ? [chats.current()!] : []}>
+                        {(chat) => (
+                          <Conversation
+                            chat={chat()}
+                            embedded
+                            onClose={() => homePage.set("apps")}
+                            onHistory={() => drawerOpen.set(true)}
+                            onSignInAgain={goSignIn}
+                            onNewConversation={(app) => chats.startNew({ app })}
+                            miniApps={miniApps}
+                          />
+                        )}
+                      </Each>
+                    </If>
                   }
                 />
                 {/* Over the page, in the gap Kotlin leaves above a Mini App with a Draft (#31). */}
                 <DraftStrip services={services} />
-                {/* Keyed by the chat: another Conversation gets a card of its own. */}
-                <Each of={chats.current() ? [chats.current()!] : []}>
-                  {(chat) => (
-                    <ChatCard
-                      chat={chat()}
-                      open={chatOpen}
-                      onClose={() => chatOpen.set(false)}
-                      onSignInAgain={() => {
-                        chatOpen.set(false);
-                        goSignIn();
-                      }}
-                      onNewConversation={(app) => chats.startNew({ app })}
-                      miniApps={miniApps}
-                    />
-                  )}
-                </Each>
                 <ConversationDrawer
                   conversations={services.conversations}
                   open={drawerOpen}
@@ -201,16 +219,13 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
                     drawerOpen.set(false);
                     try {
                       await chats.resume(id);
-                      chatOpen.set(true);
+                      homePage.set("chats");
                     } catch (e) {
                       console.warn(`Couldn't open Conversation ${id}: ${e instanceof Error ? e.message : String(e)}`);
                     }
                   }}
                   onRenamed={(id, title) => chats.renamed(id, title)}
-                  onDelete={(id) => {
-                    if (chats.current()?.id() === id) chatOpen.set(false);
-                    chats.forget(id);
-                  }}
+                  onDelete={(id) => chats.forget(id)}
                 />
               </NavPage>
             );

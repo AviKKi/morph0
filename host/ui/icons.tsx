@@ -21,6 +21,8 @@ export const ICONS = {
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   external: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
   alert: "M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z",
+  activity: "M3 12h4l3-7 4 14 3-7h4",
+  chat: "M4 5h16v11H9l-5 4V5z",
   grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   stop: "M7 7h10v10H7z",
 } as const;

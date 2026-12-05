@@ -92,11 +92,12 @@ async function installed(files: Record<string, string>, keep = true) {
 }
 
 /** The Host on home (signed out), with the Mini App opened from its card. */
-async function opened(k: ReturnType<typeof kotlin>, id: string) {
+async function opened(k: ReturnType<typeof kotlin>, id: string, version: "stable" | "draft" = "stable") {
   const app = await open("../App.tsx", { host: { handlers: k.handlers } });
   await app.press("text:Not now");
-  await app.waitFor(`id:app-${id}`);
-  await app.press(`id:app-${id}`);
+  const appCard = `id:${version === "draft" ? "draft" : "app"}-${id}`;
+  await app.waitFor(appCard);
+  await app.press(appCard);
   return app;
 }
 
@@ -138,7 +139,7 @@ describe("the crash screen", () => {
   test("Restart app reloads the hidden view and leaves the crash screen; it closes nothing", async () => {
     const { backing, id } = await installed(THROWING, false);
     const k = kotlin(backing);
-    const app = await opened(k, id);
+    const app = await opened(k, id, "draft");
     await app.waitUntil(() => k.calls("runtime.open").length === 1);
     await app.host.send("runtime.crashed", await crashed(k, id, "draft", []));
     await app.waitFor("id:crash-screen");
@@ -147,7 +148,7 @@ describe("the crash screen", () => {
     await app.waitFor("id:crash-screen", { state: "gone" });
     expect(k.calls("runtime.restart")).toEqual([{ app: id }]);
     expect(k.calls("runtime.close")).toEqual([]);
-    expect(app.shows(`id:app-${id}`)).toBe(true);
+    expect(app.shows(`id:draft-${id}`)).toBe(true);
   });
 
   test("Back from the crash screen closes the crashed view", async () => {
@@ -167,7 +168,7 @@ describe("the crash screen", () => {
   test("a failed build shows where; once fixed, Restart app builds and opens it", async () => {
     const { backing, store, id } = await installed({ ...THROWING, "lib/total.ts": "export function total( {\n" }, false);
     const k = kotlin(backing);
-    const app = await opened(k, id);
+    const app = await opened(k, id, "draft");
     await app.waitFor("id:crash-screen");
     expect(app.shows("text:It couldn't be built.")).toBe(true);
     expect(app.texts().some((t) => t.startsWith("lib/total.ts:1:"))).toBe(true);
@@ -230,7 +231,7 @@ describe("the crash screen", () => {
   test("the crash card can be removed before sending", async () => {
     const { backing, id } = await installed(THROWING, false);
     const k = kotlin(backing);
-    const app = await opened(k, id);
+    const app = await opened(k, id, "draft");
     await app.waitUntil(() => k.calls("runtime.open").length === 1);
     await app.host.send("runtime.crashed", await crashed(k, id, "draft", []));
     await app.waitFor("id:crash-screen");

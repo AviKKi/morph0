@@ -1,18 +1,8 @@
-// The Conversations drawer (#24): a left drawer from home's history button, listing every Conversation,
-// newest first. Tapping one opens it in the chat card; a long press offers Rename and Delete.
+// The Chats history drawer lists every Conversation, newest first. A long press offers Rename and Delete.
 import { List, signal, Text, View } from "nsh";
-import { AlertDialog, Button, Sheet } from "nsh/base";
+import { AlertDialog, Sheet } from "nsh/base";
 import type { ConversationMeta, ConversationStore } from "@morph0/contracts";
-import { Icon } from "./icons";
 import { BrandBand, DRAWER_POPUP, Hairline, Headline, SHEET_BACKDROP } from "./parts";
-
-export function HistoryButton(props: { onPress: () => void }) {
-  return (
-    <Button testID="history" accessibilityLabel="Conversations" onPress={props.onPress} class="h-11 w-11 items-center justify-center rounded-md active:bg-soft">
-      <Icon name="history" />
-    </Button>
-  );
-}
 
 export function ConversationDrawer(props: {
   conversations: ConversationStore;
@@ -129,7 +119,7 @@ function DrawerContent(props: Parameters<typeof ConversationDrawer>[0]) {
             <View class="size-2 bg-brand" />
             <View class="size-2 bg-brand-red" />
           </View>
-          <Text class="text-body text-muted-foreground">No Conversations yet. Ask something on home to start one.</Text>
+          <Text class="text-body text-muted-foreground">No conversations yet. Send a message to start one.</Text>
         </View>
       </If>
       <List

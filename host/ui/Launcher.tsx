@@ -1,9 +1,4 @@
-// The launcher (#27): the Mini Apps as cards (emoji on its colour, name, "Draft" for one never kept,
-// "Draft pending" for one with an unkept edit, #31: it opens its Stable, whose Draft strip offers Try Draft).
-// Tapping a card builds it if needed and opens it full screen (a crash or a failed build shows the crash
-// screen, #29); a long press offers Delete, after a confirmation, and Keep for a Mini App never kept
-// (#30). "Install demo Mini App" writes the checked-in ten-file demo and keeps it. The list follows every
-// change to a Mini App (the Agent's too).
+// The launcher opens kept apps and puts drafts in a separate review section.
 import { effect, signal, Text, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 import type { AppSummary } from "@morph0/contracts";
@@ -13,12 +8,13 @@ import { SENSORS_DEMO_APP, SENSORS_DEMO_FILES } from "./sensors-demo";
 import { SMS_DEMO_APP, SMS_DEMO_FILES } from "./sms-demo";
 import type { Services } from "../services";
 import { Icon } from "./icons";
-import { AppIconTile, DraftBadge, Hairline, SectionLabel } from "./parts";
+import { AppIconTile, Hairline, Title } from "./parts";
 
-export function Launcher(props: { services: Services }) {
+export function Launcher(props: { services: Services; discover: boolean; onCreate: () => void }) {
   const { apps, runtime } = props.services;
   const list = signal<AppSummary[]>([]);
   const status = signal("");
+  const drafts = () => list().filter((app) => app.hasDraft);
 
   /** Lists the Mini Apps; a reply older than the latest request is dropped. */
   let latest = 0;
@@ -32,11 +28,11 @@ export function Launcher(props: { services: Services }) {
     }
   };
 
-  const open = async (app: AppSummary) => {
+  const open = async (app: AppSummary, draft = false) => {
     status.set(`Opening ${app.name}…`);
     const started = Date.now();
     try {
-      await runtime.open(app.id, app.hasStable ? "stable" : "draft");
+      await runtime.open(app.id, draft || !app.hasStable ? "draft" : "stable");
       console.log(`perf open ${app.id} ${Date.now() - started} ms`);
       if (status() === `Opening ${app.name}…`) status.set("");
     } catch (e) {
@@ -152,32 +148,56 @@ export function Launcher(props: { services: Services }) {
 
   return (
     <View class="gap-5 self-stretch">
-      <If
-        when={list().length === 0}
-        else={
-          <View class="flex-row flex-wrap gap-x-3 gap-y-2">
-            {list().map((app) => (
-              <AppCard app={app} onOpen={() => open(app)} onLongPress={() => longPress(app)} />
-            ))}
+      <If when={!props.discover}>
+        <View class="flex-row flex-wrap gap-y-2">
+          {list().filter((app) => app.hasStable).map((app) => (
+            <AppCard app={app} onOpen={() => open(app)} onLongPress={() => longPress(app)} />
+          ))}
+          <View testID="create-app" accessibilityLabel="Create an app" onPress={props.onCreate} class="w-1/4 items-center gap-2 rounded-md px-1 py-2 active:bg-soft">
+            <View class="size-16 items-center justify-center rounded-md bg-primary">
+              <Icon name="plus" size={25} class="tint-primary-foreground" />
+            </View>
+            <Text class="w-full text-center text-sm text-foreground">Create</Text>
           </View>
-        }
-      >
-        <View class="items-center justify-center rounded-lg border border-border px-4 py-8">
-          <Text class="text-body text-muted-foreground">No Mini Apps yet.</Text>
+        </View>
+        <If when={drafts().length > 0}>
+          <View class="gap-3 pt-3">
+            <Title small>Pending drafts</Title>
+            <View class="border-y border-border bg-surface">
+              {drafts().map((app, i) => (
+                <View
+                  testID={`draft-${app.id}`}
+                  accessibilityLabel={`Preview draft of ${app.name}`}
+                  onPress={() => open(app, true)}
+                  onLongPress={() => longPress(app)}
+                  class={`min-h-16 flex-row items-center gap-3 px-3 py-2 active:bg-soft ${i > 0 ? "border-t border-border" : ""}`}
+                >
+                  <AppIconTile emoji={app.icon.emoji} color={app.icon.color} size="sm" />
+                  <View class="flex-1 gap-0.5">
+                    <Text class="text-base text-foreground">{app.name}</Text>
+                    <Text class="text-sm text-muted-foreground">{app.hasStable ? "Unkept changes" : "New app"}</Text>
+                  </View>
+                  <Icon name="right" size={18} class="tint-muted-foreground" />
+                </View>
+              ))}
+            </View>
+          </View>
+        </If>
+      </If>
+      <If when={props.discover}>
+        <View class="gap-2">
+          <Text class="pb-2 text-body text-muted-foreground">Install a sample app to try it on your device.</Text>
+          <View class="border-y border-border bg-surface">
+            <DemoRow testID="install-demo" label="Install demo Mini App" onPress={installDemo} />
+            <Hairline />
+            <DemoRow testID="install-net-demo" label="Install network demo" onPress={installNetDemo} />
+            <Hairline />
+            <DemoRow testID="install-sensors-demo" label="Install sensors demo" onPress={installSensorsDemo} />
+            <Hairline />
+            <DemoRow testID="install-sms-demo" label="Install SMS demo" onPress={installSmsDemo} />
+          </View>
         </View>
       </If>
-      <View class="gap-2">
-        <SectionLabel>Demos</SectionLabel>
-        <View class="overflow-hidden rounded-lg border border-border bg-card">
-          <DemoRow testID="install-demo" label="Install demo Mini App" onPress={installDemo} />
-          <Hairline />
-          <DemoRow testID="install-net-demo" label="Install network demo" onPress={installNetDemo} />
-          <Hairline />
-          <DemoRow testID="install-sensors-demo" label="Install sensors demo" onPress={installSensorsDemo} />
-          <Hairline />
-          <DemoRow testID="install-sms-demo" label="Install SMS demo" onPress={installSmsDemo} />
-        </View>
-      </View>
       <If when={status() !== ""}>
         <View class="flex-row items-center gap-2">
           <View class="size-2 bg-brand" />
@@ -206,13 +226,10 @@ function AppCard(props: { app: AppSummary; onOpen: () => void; onLongPress: () =
       accessibilityLabel={app.name}
       onPress={props.onOpen}
       onLongPress={props.onLongPress}
-      class="w-[84px] items-center gap-1.5 rounded-lg py-2 active:bg-soft"
+      class="w-1/4 items-center gap-2 rounded-md px-1 py-2 active:bg-soft"
     >
       <AppIconTile emoji={app.icon.emoji} color={app.icon.color} size="md" />
       <Text class="w-full truncate text-center text-sm text-foreground">{app.name}</Text>
-      <If when={app.hasDraft}>
-        <DraftBadge pending={app.hasStable} class="self-center" />
-      </If>
     </View>
   );
 }

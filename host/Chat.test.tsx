@@ -30,13 +30,15 @@ function kotlinFiles(backing: Map<string, string>) {
 /** The Host UI on home. Opening it again over the same `files` is a restart. */
 async function harness(params: Params, files: Map<string, string> = FakeHostFiles.backing(), options: Partial<OpenOptions> = {}) {
   const app = await open(HARNESS, { ...options, host: { params, handlers: kotlinFiles(files) } });
-  await app.waitFor("id:composer");
+  await app.waitFor("id:nav-apps");
   return app;
 }
 
 async function ask(app: App, text: string) {
-  await app.type("id:composer", text);
-  await app.press("id:ask-send");
+  await app.press("id:nav-apps");
+  await app.press("id:create-app");
+  await app.type("id:chat-input", text);
+  await app.press("id:chat-send");
 }
 
 async function stats(app: App) {
@@ -52,19 +54,19 @@ function slow(n: number, id = "1"): ScriptedReply {
 const joined = (app: App) => app.texts().join(" ");
 
 describe("asking from home", () => {
-  test("opens the chat card over the launcher, and the reply streams in incrementally", async () => {
-    const app = await harness({ replies: [slow(120)] });
+  test("opens Chats from Create, and the reply streams in incrementally", async () => {
+    const app = await harness({ replies: [slow(80)] });
     await ask(app, "Tell me a story");
     await app.waitFor("text:Tell me a story");
-    expect(app.shows("label:Back to home")).toBe(true);
+    expect(app.shows("id:nav-apps")).toBe(true);
     // Part of the reply is on screen while the rest is still coming.
     await app.waitUntil(() => joined(app).includes("word10"), { timeout: 10_000 });
-    expect(joined(app).includes("word119")).toBe(false);
-    await app.waitUntil(() => joined(app).includes("word119"), { timeout: 10_000 });
-    expect(app.value("id:composer")).toBe("");
+    expect(joined(app).includes("word79")).toBe(false);
+    await app.waitUntil(() => joined(app).includes("word79"), { timeout: 10_000 });
+    expect(app.value("id:chat-input")).toBe("");
     // The list follows the end, and its end sits above the card's composer, not under it.
     await app.waitFor("label:Stop", { state: "gone", timeout: 10_000 });
-    const reply = app.layout("text:/word119/")!;
+    const reply = app.layout("text:/word79/")!;
     const composer = app.layout("id:chat-input")!;
     expect(reply.clipped).toBe(false);
     expect(reply.y + reply.height <= composer.y).toBe(true);
@@ -97,32 +99,34 @@ describe("asking from home", () => {
     const reasoning: ScriptedReply = { ...(codexReplies.reasoning("Weigh the two options carefully.", "Pick B.") as Extract<ScriptedReply, { kind: "stream" }>), delayMs: 25 };
     const app = await harness({ replies: [reasoning] });
     await ask(app, "A or B?");
-    await app.waitFor("text:Reasoning…", { timeout: 10_000 });
+    await app.waitFor("id:reply-pending", { timeout: 10_000 });
     expect(joined(app).includes("Pick B.")).toBe(false);
     await app.waitFor("text:Pick B.", { timeout: 10_000 });
-    expect(app.shows("text:Reasoning…")).toBe(false);
+    expect(app.shows("id:reply-pending")).toBe(false);
   });
 });
 
 describe("the chat card", () => {
-  test("Back returns to the launcher; 'Back to chat' opens the same Conversation again", async () => {
+  test("Apps opens the launcher, and Chats resumes the same conversation", async () => {
     const app = await harness({ replies: [codexReplies.text("Hello there.")] });
     await ask(app, "Hi");
     await app.waitFor("text:Hello there.", { timeout: 10_000 });
-    await app.back();
+    await app.press("id:nav-apps");
     await app.waitFor("text:Hi", { state: "gone" });
-    expect(app.shows("text:Mini Apps")).toBe(true);
-    await app.press("text:Back to chat");
+    expect(app.shows("text:Your apps")).toBe(true);
+    await app.press("id:nav-chats");
     await app.waitFor("text:Hello there.");
   });
 
-  test("swiping the card down returns to the launcher", async () => {
+  test("switching to Activity keeps the conversation available", async () => {
     const app = await harness({ replies: [codexReplies.text("Hello there.")] });
     await ask(app, "Hi");
     await app.waitFor("text:Hello there.", { timeout: 10_000 });
-    await app.drag("id:chat-title", { x: 0, y: 700 });
+    await app.press("id:nav-activity");
     await app.waitFor("text:Hello there.", { state: "gone" });
-    expect(app.shows("id:composer")).toBe(true);
+    await app.waitFor("id:activity-page");
+    await app.press("id:nav-chats");
+    await app.waitFor("text:Hello there.");
   });
 
   test("Stop ends the reply at once, and the next turn works", async () => {
@@ -150,7 +154,7 @@ describe("when a turn fails", () => {
     await app.press("text:Sign in with ChatGPT");
     await app.waitFor("text:/^FAKE-/");
     await app.host.send("test.approve");
-    await app.waitFor("id:composer", { timeout: 10_000 });
+    await app.waitFor("id:nav-apps", { timeout: 10_000 });
     // Nothing was resent on its own.
     expect((await stats(app)).requests).toBe(1);
     await ask(app, "Hello again");
@@ -201,6 +205,7 @@ describe("Conversations", () => {
     // A restart: a new Host over the same files.
     const app = await harness({ replies: [codexReplies.text("Answer two.", { id: "2" })] }, files);
     expect(app.shows("text:Answer one.")).toBe(false);
+    await app.press("id:nav-chats");
     await app.press("id:history");
     await app.press("text:First question");
     await app.waitFor("text:Answer one.");
@@ -222,16 +227,17 @@ describe("Conversations", () => {
     await app.waitFor("text:One.", { timeout: 10_000 });
     await app.waitFor("id:chat-title");
     await app.waitUntil(() => app.texts().includes("Plan a trip to Lisbon"));
-    await app.back();
     await ask(app, "Budget for groceries");
     await app.waitFor("text:Two.", { timeout: 10_000 });
     // A new Conversation: the first one's messages aren't in it.
     expect(app.shows("text:One.")).toBe(false);
-    await app.back();
+    await app.press("id:nav-apps");
+    await app.press("id:nav-chats");
     await app.press("id:history");
     await app.waitFor("text:Plan a trip to Lisbon");
-    const titles = app.texts().filter((t) => t === "Budget for groceries" || t === "Plan a trip to Lisbon");
-    expect(titles).toEqual(["Budget for groceries", "Plan a trip to Lisbon"]);
+    const newer = app.layout("id:conversation-list >> text:Budget for groceries")!;
+    const older = app.layout("id:conversation-list >> text:Plan a trip to Lisbon")!;
+    expect(newer.y < older.y).toBe(true);
     // Opening the older one resumes it.
     await app.press("text:Plan a trip to Lisbon");
     await app.waitFor("text:One.");
@@ -242,10 +248,10 @@ describe("Conversations", () => {
     const app = await harness({ replies: [slow(150), codexReplies.text("Other.", { id: "2" })] });
     await ask(app, "Long story");
     await app.waitUntil(() => joined(app).includes("word5"), { timeout: 10_000 });
-    await app.back();
     await ask(app, "Something else");
     await app.waitFor("text:Other.", { timeout: 10_000 });
-    await app.back();
+    await app.press("id:nav-apps");
+    await app.press("id:nav-chats");
     await app.press("id:history");
     await app.press("text:Long story");
     await app.waitUntil(() => joined(app).includes("word149"), { timeout: 10_000 });
@@ -268,20 +274,22 @@ describe("Conversations", () => {
     const app = await harness({ replies: [codexReplies.text("Sure.")] }, files, { modules });
     await ask(app, "Plan a trip to Lisbon");
     await app.waitFor("text:Sure.", { timeout: 10_000 });
-    await app.back();
+    await app.press("id:nav-apps");
+    await app.press("id:nav-chats");
     await app.press("id:history");
-    await app.longPress("text:Plan a trip to Lisbon");
+    await app.longPress("id:conversation-list >> text:Plan a trip to Lisbon");
     await app.waitFor("text:Lisbon trip");
     expect(shown).toEqual([
       { title: "Plan a trip to Lisbon", presentation: "actionSheet" },
       { title: "Rename Conversation", presentation: undefined },
     ]);
     // The open chat takes the new title too.
-    await app.press("text:Lisbon trip");
+    await app.press("id:conversation-list >> text:Lisbon trip");
     await app.waitFor("text:Sure.");
     expect(app.texts().filter((t) => t === "Lisbon trip" || t === "Plan a trip to Lisbon")).toEqual(["Lisbon trip", "Plan a trip to Lisbon"]);
 
     const restarted = await harness({}, files);
+    await restarted.press("id:nav-chats");
     await restarted.press("id:history");
     await restarted.waitFor("text:Lisbon trip");
     expect(restarted.shows("text:Plan a trip to Lisbon")).toBe(false);
@@ -292,6 +300,7 @@ describe("Conversations", () => {
     const app = await harness({ replies: [codexReplies.text("Sure.")] }, files);
     await ask(app, "Delete me later");
     await app.waitFor("text:Sure.", { timeout: 10_000 });
+    await app.press("id:nav-chats");
     await app.press("id:history");
     let answer = "Cancel";
     app.onDialog((dialog) => (dialog.sheet ? "Delete" : answer));
@@ -300,11 +309,12 @@ describe("Conversations", () => {
     expect(app.shows("text:Delete me later")).toBe(true);
     answer = "Delete";
     await app.longPress("id:conversation-list >> text:Delete me later");
-    await app.waitFor("text:/No Conversations yet/");
+    await app.waitFor("text:/No conversations yet/");
 
     const restarted = await harness({}, files);
+    await restarted.press("id:nav-chats");
     await restarted.press("id:history");
-    await restarted.waitFor("text:/No Conversations yet/");
+    await restarted.waitFor("text:/No conversations yet/");
     expect([...files.keys()].filter((path) => path.endsWith(".jsonl"))).toEqual([]);
   });
 });

@@ -629,6 +629,7 @@ export type Chats = {
    * attached to its composer ("Ask Agent to fix").
    */
   startNew(options?: { app?: string | null; crash?: CrashReport }): Chat;
+  clearSelection(): void;
   /** Opens a Conversation; when another open was asked for meanwhile, that one stays current. */
   resume(id: string): Promise<Chat>;
   /** A Conversation was renamed: its chat shows the new title. */
@@ -658,6 +659,10 @@ export function createChats(deps: ChatDeps): Chats {
       return chat;
     },
     startNew,
+    clearSelection() {
+      latest++;
+      current.set(null);
+    },
     async resume(id) {
       const request = ++latest;
       let chat = of(id);

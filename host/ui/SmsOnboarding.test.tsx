@@ -131,7 +131,9 @@ describe("the SMS onboarding", () => {
 test("the SMS demo installs, declares sms.read, builds and opens", async () => {
   const k = kotlin(await installed());
   const app = await home(k);
+  await app.press("id:discover-apps");
   await app.press("id:install-sms-demo");
+  await app.press("id:nav-apps");
   await app.waitFor("id:app-sms-demo");
   await app.press("id:app-sms-demo");
   await app.waitUntil(() => k.calls("runtime.open").length === 1);

@@ -53,11 +53,11 @@ const budget = { name: "Budget", description: "Spending.", icon: { emoji: "💰"
 async function home(handlers: Record<string, FakeHostHandler>) {
   const app = await open("../App.tsx", { host: { handlers } });
   await app.press("text:Not now");
-  await app.waitFor("id:install-demo");
+  await app.waitFor("id:create-app");
   return app;
 }
 
-test("the launcher shows each Mini App as a card; a never-kept one says Draft", async () => {
+test("kept apps appear in the grid and new drafts appear in the review section", async () => {
   const backing = FakeHostFiles.backing();
   const store = createAppStore(new FakeHostFiles(backing));
   const kept = await store.create(budget);
@@ -65,18 +65,20 @@ test("the launcher shows each Mini App as a card; a never-kept one says Draft", 
   await store.create({ ...budget, name: "Steps", icon: { emoji: "👟", color: "#2255aa" } });
 
   const app = await home(kotlin(backing).handlers);
-  await app.waitFor("id:app-steps");
+  await app.waitFor("id:draft-steps");
   expect(app.shows("id:app-budget >> text:💰")).toBe(true);
   expect(app.shows("id:app-budget >> text:Budget")).toBe(true);
   expect(app.shows("id:app-budget >> text:Draft")).toBe(false);
-  expect(app.shows("id:app-steps >> text:Draft")).toBe(true);
+  expect(app.shows("id:app-steps")).toBe(false);
+  expect(app.shows("id:draft-steps >> text:New app")).toBe(true);
 });
 
 test("the demo installs as a kept ten-file Mini App, and opening it builds it into one bundle", async () => {
   const k = kotlin();
   const app = await home(k.handlers);
-  await app.waitFor("No Mini Apps yet.");
+  await app.press("id:discover-apps");
   await app.press("id:install-demo");
+  await app.press("id:nav-apps");
   await app.waitFor("id:app-demo");
   expect(Object.keys(DEMO_FILES).length).toBe(10);
   for (const [path, source] of Object.entries(DEMO_FILES)) expect(await k.files.read(`apps/demo/stable/${path}`)).toBe(source);
@@ -99,8 +101,10 @@ test("the demo installs as a kept ten-file Mini App, and opening it builds it in
 test("bundles are a cache: opening again reuses it, and deleting it rebuilds from source", async () => {
   const k = kotlin();
   const app = await home(k.handlers);
-  await app.waitFor("id:install-demo");
+  await app.waitFor("id:create-app");
+  await app.press("id:discover-apps");
   await app.press("id:install-demo");
+  await app.press("id:nav-apps");
   await app.waitFor("id:app-demo");
   await app.press("id:app-demo");
   await app.waitUntil(() => k.opened.length === 1);
@@ -122,8 +126,8 @@ test("a Mini App that doesn't build says where on the crash screen, and opens no
   await store.writeFile(id, "App.tsx", `import { mount } from "nsh";\nmount(() => (;\n`);
   const k = kotlin(backing);
   const app = await home(k.handlers);
-  await app.waitFor("id:app-budget");
-  await app.press("id:app-budget");
+  await app.waitFor("id:draft-budget");
+  await app.press("id:draft-budget");
   await app.waitFor("id:crash-screen");
   expect(app.texts().some((t) => t.startsWith("App.tsx:2:"))).toBe(true);
   expect(k.opened).toEqual([]);
@@ -135,11 +139,11 @@ test("a delete that fails says so and keeps the card", async () => {
   await store.create(budget);
   const k = kotlin(backing, { "files.remove": () => { throw new Error("disk full"); } });
   const app = await home(k.handlers);
-  await app.waitFor("id:app-budget");
+  await app.waitFor("id:draft-budget");
   app.onDialog(() => "Delete");
-  await app.longPress("id:app-budget");
+  await app.longPress("id:draft-budget");
   await app.waitUntil(() => app.texts().some((t) => t.startsWith("Couldn't delete Budget")));
-  expect(app.shows("id:app-budget")).toBe(true);
+  expect(app.shows("id:draft-budget")).toBe(true);
 });
 
 test("deleting asks first: Cancel keeps the Mini App, Delete removes its code, Draft and data", async () => {
@@ -163,7 +167,7 @@ test("deleting asks first: Cancel keeps the Mini App, Delete removes its code, D
   await app.longPress("id:app-budget");
   await app.waitFor("id:app-budget", { state: "gone" });
   expect(await files.exists(`apps/${id}`)).toBe(false);
-  expect(app.shows("No Mini Apps yet.")).toBe(true);
+  expect(app.shows("id:create-app")).toBe(true);
 });
 
 test("a never-kept Mini App's long press offers Keep, which makes it Stable (#30)", async () => {
@@ -172,12 +176,12 @@ test("a never-kept Mini App's long press offers Keep, which makes it Stable (#30
   const store = createAppStore(files);
   await store.create(budget);
   const app = await home(kotlin(backing).handlers);
-  await app.waitFor("id:app-budget >> text:Draft");
+  await app.waitFor("id:draft-budget");
 
   app.onDialog(() => "Keep");
-  await app.longPress("id:app-budget");
+  await app.longPress("id:draft-budget");
   expect(app.dialogs().map((d) => d.title)).toEqual(["Budget"]);
-  await app.waitFor("id:app-budget >> text:Draft", { state: "gone" });
+  await app.waitFor("id:draft-budget", { state: "gone" });
   expect(await store.get("budget")).toMatchObject({ hasStable: true, hasDraft: false });
   expect(app.shows("text:Kept Budget")).toBe(true);
 });

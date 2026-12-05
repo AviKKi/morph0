@@ -40,7 +40,7 @@ function kotlinFiles() {
 /** The Host UI on home with Budget kept once (App.tsx and lib/label.ts, real data), and maybe a Draft pending. */
 async function harness(steps: readonly Step[], draft?: Record<string, string>) {
   const app = await open("./test/chat-harness.tsx", { host: { params: { replies: replies(steps), agentTools: true, stallTimeoutMs: 3000 }, handlers: kotlinFiles() } });
-  await app.waitFor("id:composer");
+  await app.waitFor("id:nav-apps");
   await app.host.send("test.seed", { name: "Budget", files: { "App.tsx": V1, "lib/label.ts": LABEL("v1") }, data: { entries: "[1]" }, draft: draft ?? {} });
   await app.waitFor("id:app-budget");
   return app;
@@ -74,10 +74,11 @@ describe("Edit with chat", () => {
     ];
     const app = await harness(steps);
     // A Conversation already on the chat card: Edit with chat still starts a new one.
-    await app.type("id:composer", "hello");
-    await app.press("id:ask-send");
+    await app.press("id:create-app");
+    await app.type("id:chat-input", "hello");
+    await app.press("id:chat-send");
     await app.waitFor("text:Hi.", { timeout: 10_000 });
-    await app.press("label:Back to home");
+    await app.press("id:nav-apps");
 
     await app.press("id:app-budget");
     await until(app, (s) => s.shown?.version === "stable");
@@ -99,6 +100,7 @@ describe("Edit with chat", () => {
     // Only the edit made the Draft; Stable is untouched until Keep.
     expect(s.apps).toEqual([{ id: "budget", hasStable: true, hasDraft: true }]);
     await app.waitFor("text:Draft pending");
+    await app.press("label:Draft options");
     expect(app.shows("id:discard-budget")).toBe(true);
 
     await app.press("id:keep-budget");
@@ -117,7 +119,8 @@ describe("Edit with chat", () => {
     await action(app, "stable", "edit_with_chat");
     await app.type("id:chat-input", "Break it");
     await app.press("id:chat-send");
-    await app.waitFor("id:discard-budget", { timeout: 10_000 });
+    await app.waitFor("id:miniapp-card-budget", { timeout: 10_000 });
+    await app.press("label:Draft options");
 
     app.onDialog(() => "Cancel");
     await app.press("id:discard-budget");
@@ -125,6 +128,7 @@ describe("Edit with chat", () => {
     expect((await stats(app)).apps).toEqual([{ id: "budget", hasStable: true, hasDraft: true }]);
 
     app.onDialog(() => "Discard");
+    await app.press("label:Draft options");
     await app.press("id:discard-budget");
     await app.waitFor("text:Kept");
     expect((await stats(app)).apps).toEqual([{ id: "budget", hasStable: true, hasDraft: false }]);
@@ -134,7 +138,7 @@ describe("Edit with chat", () => {
 describe("the Draft strip", () => {
   test("a Stable with a Draft pending says so in the launcher, opens Stable, and offers Try Draft", async () => {
     const app = await harness([], { "lib/label.ts": LABEL("v2") });
-    await app.waitFor("id:app-budget >> text:Draft pending");
+    await app.waitFor("id:draft-budget");
     await app.press("id:app-budget");
     await app.waitFor("id:draft-strip");
     expect((await stats(app)).shown).toEqual({ app: "budget", version: "stable" });
@@ -162,7 +166,7 @@ describe("the Draft strip", () => {
     expect(s.shown).toEqual({ app: "budget", version: "stable" });
     expect(s.opened.slice(-1)).toEqual(["budget:stable"]);
     expect(s.apps).toEqual([{ id: "budget", hasStable: true, hasDraft: false }]);
-    await app.waitFor("id:app-budget >> text:Draft pending", { state: "gone" });
+    await app.waitFor("id:draft-budget", { state: "gone" });
   });
 
   test("Discard and reset Draft data ask first; Discard goes back to Stable", async () => {

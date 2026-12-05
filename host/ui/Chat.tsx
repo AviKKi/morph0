@@ -1,68 +1,20 @@
-// The chat (#23): "Ask or build…" on home, and the chat card that slides over the launcher with the reply
-// streaming in (Markdown, code, tables and formulas through TextView). Swipe the card down or press Back to
-// return to the launcher. Its controls (#25): the model name at the top opens the model + effort sheet; the
-// last reply can be regenerated; a long press on a message edits and resends it; the thinking summary
-// collapses once a reply ends; token use shows under the title, with a banner once the Conversation is
-// nearly full.
-import { effect, List, Scroll, signal, Text, View } from "nsh";
+// Conversation UI: streaming messages, draft previews, and the composer with model and effort controls.
+import { effect, Image, List, Scroll, signal, Text, View } from "nsh";
 import { Button, Input, Sheet, TextView } from "nsh/base";
 import type { AppSummary, CrashReport } from "@morph0/contracts";
 import type { Chat, ReplyEnding, ReplyRow, ToolRow, UserRow } from "./chat-state";
 import { formatReset } from "./chat-state";
 import { EFFORTS, effortLabel, formatTokens, MODELS, modelName } from "./models";
 import { Icon } from "./icons";
-import { AppIconTile, BrandBand, BUTTON_TEXT, Card, DraftBadge, Hairline, PrimaryButton, QuietButton, SectionLabel, SHEET_BACKDROP, SHEET_GRABBER, SHEET_POPUP, VersionBadge } from "./parts";
+import { BrandBand, BUTTON_TEXT, Card, Hairline, PrimaryButton, QuietButton, SectionLabel, SHEET_BACKDROP, SHEET_GRABBER, SHEET_POPUP, VersionBadge } from "./parts";
 
 /** How many reply text views were made. Only tests read it: a streamed chunk must update a reply's text, not remake it. */
 export const chatStats = { replyTexts: 0 };
 
-/** Home's composer: typing a message and sending it opens the chat card with the reply. */
-export function AskBar(props: { onAsk: (text: string) => void; busy: () => boolean; hasChat: () => boolean; onOpenChat: () => void }) {
-  const draft = signal("");
-  const ask = () => {
-    const text = draft().trim();
-    if (text === "" || props.busy()) return;
-    draft.set("");
-    props.onAsk(text);
-  };
-  return (
-    <View class="gap-2">
-      <If when={props.hasChat()}>
-        <QuietButton label="Back to chat" size="md" onPress={props.onOpenChat} />
-      </If>
-      <View class="flex-row items-center gap-2 rounded-md border border-border bg-card py-1 pl-3 pr-1">
-        <Input
-          testID="composer"
-          value={draft()}
-          onChange={({ value }) => draft.set(value)}
-          onSubmit={ask}
-          returnKeyType="send"
-          placeholder="Ask or build…"
-          class="flex-1 py-2.5 text-base text-foreground placeholder:text-muted-foreground"
-        />
-        <SendButton testID="ask-send" onPress={ask} enabled={draft().trim() !== "" && !props.busy()} />
-      </View>
-    </View>
-  );
-}
-
-function SendButton(props: { testID: string; onPress: () => void; enabled: boolean }) {
-  return (
-    <Button
-      testID={props.testID}
-      accessibilityLabel="Send"
-      onPress={props.onPress}
-      disabled={!props.enabled}
-      class="h-10 w-10 items-center justify-center rounded-md bg-primary active:opacity-85 disabled:opacity-30"
-    >
-      <Icon name="send" size={18} class="tint-primary-foreground" />
-    </Button>
-  );
-}
-
 /** What a Mini App card in chat (#30) does: show the app, open it, Keep its Draft. */
 export type MiniAppActions = {
   get(app: string): Promise<AppSummary>;
+  preview?(app: string, version: "draft" | "stable"): Promise<string | null>;
   /** Opens the Draft when there is one (what the Agent just made), else Stable. */
   open(app: string): Promise<void>;
   keep(app: string): Promise<void>;
@@ -72,20 +24,45 @@ export type MiniAppActions = {
   changed: () => number;
 };
 
-/** The chat as a card over the launcher. `onNewConversation` starts an empty one linked to `app` (the nearly-full banner). */
-export function ChatCard(props: {
+type ConversationProps = {
   chat: Chat;
-  open: () => boolean;
   onClose: () => void;
   onSignInAgain: () => void;
+  onHistory: () => void;
   onNewConversation?: (app: string | null) => void;
   miniApps?: MiniAppActions;
-}) {
+};
+
+/** The conversation presented in a sheet when the caller needs an overlay. */
+export function ChatCard(props: ConversationProps & { open: () => boolean }) {
+  return (
+    <Sheet
+      open={props.open()}
+      onOpenChange={(e) => {
+        if (!e.open) props.onClose();
+      }}
+      detents={["large"]}
+      closeOnSwipe
+      grabber
+      grabberClass={SHEET_GRABBER}
+      grabberAccessibilityLabel="Swipe down to go back"
+      accessibilityLabel="Chat"
+      popupClass={SHEET_POPUP}
+      backdropClass={SHEET_BACKDROP}
+    >
+      <Conversation {...props} />
+    </Sheet>
+  );
+}
+
+/** The conversation and composer shared by the Chats tab and the chat sheet. */
+export function Conversation(props: ConversationProps & { embedded?: boolean }) {
   const { chat } = props;
   const draft = signal("");
   /** The user message being edited (edit-and-resend): sending replaces it and what came after. */
   const editing = signal<string | null>(null);
   const modelSheet = signal(false);
+  const detailsOpen = signal(false);
   const send = () => {
     const text = draft().trim();
     // A crash card ("Ask Agent to fix") can go without a word of the user's.
@@ -111,49 +88,24 @@ export function ChatCard(props: {
   };
 
   return (
-    <Sheet
-      open={props.open()}
-      onOpenChange={(e) => {
-        if (!e.open) props.onClose();
-      }}
-      detents={["large"]}
-      closeOnSwipe
-      grabber
-      grabberClass={SHEET_GRABBER}
-      grabberAccessibilityLabel="Swipe down to go back"
-      accessibilityLabel="Chat"
-      popupClass={SHEET_POPUP}
-      backdropClass={SHEET_BACKDROP}
-    >
+    <>
       <View class="flex-1">
         <View class="flex-row items-center px-2 pt-1 pb-2">
-          <Button accessibilityLabel="Back to home" onPress={props.onClose} class="h-11 w-11 items-center justify-center rounded-md active:bg-soft">
-            <Icon name="down" />
+          <Button testID="history" accessibilityLabel="Conversation history" onPress={props.onHistory} class="h-11 w-11 items-center justify-center rounded-md active:bg-soft">
+            <Icon name="history" />
           </Button>
-          <View class="flex-1 items-center gap-1">
-            <Text testID="chat-title" class="truncate text-center font-display text-lg font-medium tracking-display text-foreground">
-              {chat.title()}
-            </Text>
-            <View class="flex-row items-center gap-2">
-              <Button
-                testID="model-button"
-                accessibilityLabel="Model and effort"
-                onPress={() => modelSheet.set(true)}
-                class="flex-row items-center gap-1 rounded-md border border-border bg-card px-2 py-1 active:bg-soft"
-              >
-                <Text class="font-display text-xs font-medium tracking-button text-foreground">{`${modelName(chat.choice().model)} · ${effortLabel(chat.choice().effort)}`}</Text>
-                <Icon name="down" size={12} class="tint-muted-foreground" />
-              </Button>
-              <If when={chat.usage()}>
-                {(usage) => (
-                  <Text testID="token-use" class={`text-xs ${chat.nearlyFull() ? "text-destructive" : "text-muted-foreground"}`}>
-                    {tokenUse(usage().totalTokens, chat.contextWindow())}
-                  </Text>
-                )}
-              </If>
-            </View>
+          <View class="flex-1 gap-0.5 px-1">
+            <Text testID="chat-title" class="truncate font-display text-lg font-medium tracking-display text-foreground">{chat.title()}</Text>
+            <If when={chat.app() !== null}><AppContext app={chat.app()!} miniApps={props.miniApps} /></If>
           </View>
-          <View class="w-11" />
+          <If when={props.embedded}>
+            <Button testID="new-chat" accessibilityLabel="New conversation" onPress={() => props.onNewConversation?.(null)} class="size-12 items-center justify-center rounded-md active:bg-soft">
+              <Icon name="plus" />
+            </Button>
+          </If>
+          <Button accessibilityLabel="Session details" onPress={() => detailsOpen.set(true)} class="h-11 w-11 items-center justify-center rounded-md active:bg-soft">
+            <Icon name="more" />
+          </Button>
         </View>
         <Hairline />
         <If when={chat.app() !== null && chat.rows().length === 0}>
@@ -177,7 +129,7 @@ export function ChatCard(props: {
           )}
         </List>
         {/* In the column, not the Sheet's footer: the footer overlays the panel and would hide the list's end. */}
-        <View class="border-t border-border px-3 pt-3 pb-[env(safe-area-inset-bottom)]">
+        <View class={`border-t border-border px-3 pt-3 ${props.embedded ? "pb-3" : "pb-[env(safe-area-inset-bottom)]"}`}>
           <If when={chat.nearlyFull()}>
             <View testID="context-banner" class="mb-3 flex-row overflow-hidden rounded-lg border border-border bg-card">
               <BrandBand vertical />
@@ -210,7 +162,8 @@ export function ChatCard(props: {
               </Button>
             </View>
           </If>
-          <View class={`flex-row items-end gap-2 rounded-md border bg-card py-1 pl-3 pr-1 ${editing() ? "border-foreground" : "border-border"}`}>
+          <View class={`gap-1 rounded-md border bg-card p-2 ${editing() ? "border-foreground" : "border-border"}`}>
+            <View class="flex-row items-end gap-2">
             <Input
               testID="chat-input"
               value={draft()}
@@ -222,6 +175,12 @@ export function ChatCard(props: {
               placeholder={chat.attachment() ? "Add a note (optional)…" : "Ask or build…"}
               class="max-h-32 flex-1 py-2.5 text-base text-foreground placeholder:text-muted-foreground"
             />
+            </View>
+            <View class="flex-row items-center justify-between">
+              <Button testID="model-button" accessibilityLabel="Model and effort" onPress={() => modelSheet.set(true)} class="h-10 flex-row items-center gap-1 rounded-md px-2 active:bg-soft">
+                <Text class="font-display text-sm font-medium text-muted-foreground">{modelName(chat.choice().model)}</Text>
+                <Icon name="down" size={14} class="tint-muted-foreground" />
+              </Button>
             {/* One button that is Send or Stop: swapping two buttons would leave the hidden one's state stale. */}
             <Button
               testID="chat-send"
@@ -234,13 +193,25 @@ export function ChatCard(props: {
                 <View class="h-3 w-3 rounded-[2px] bg-primary-foreground" />
               </If>
             </Button>
+            </View>
           </View>
         </View>
       </View>
+      <Sheet open={detailsOpen()} onOpenChange={(e) => { if (!e.open) detailsOpen.set(false); }} closeOnSwipe grabber grabberClass={SHEET_GRABBER} accessibilityLabel="Session details" popupClass={SHEET_POPUP} backdropClass={SHEET_BACKDROP}>
+        <View class="gap-4 px-4 pt-4 pb-[env(safe-area-inset-bottom)]">
+          <SectionLabel>SESSION DETAILS</SectionLabel>
+          <Text testID="token-use" class="text-sm text-foreground">{chat.usage() ? tokenUse(chat.usage()!.totalTokens, chat.contextWindow()) : "No token usage yet"}</Text>
+          <QuietButton label="Close" onPress={() => detailsOpen.set(false)} />
+          <If when={!props.embedded}>
+            <QuietButton label="Back to home" onPress={() => { detailsOpen.set(false); props.onClose(); }} />
+          </If>
+        </View>
+      </Sheet>
       <ModelSheet chat={chat} open={modelSheet} onClose={() => modelSheet.set(false)} />
-    </Sheet>
+    </>
   );
 }
+
 
 /** "12.1k / 500k tokens", or just the count when the model's window is unknown. */
 function tokenUse(total: number, window: number | null): string {
@@ -382,45 +353,27 @@ function Reply(props: { row: () => ReplyRow; last: () => boolean; chat: Chat; on
           <BrandBand />
         </View>
       </If>
-      <If when={row().phase() === "reasoning" && row().thinking() === ""}>
-        <View class="flex-row items-center gap-1.5">
-          <Icon name="spark" size={14} class="tint-brand" />
-          <Text class="animate-pulse font-display text-sm font-medium tracking-button text-muted-foreground">Reasoning…</Text>
-        </View>
-      </If>
-      <If when={row().thinking() !== ""}>
-        <Button
-          accessibilityLabel={row().thinkingOpen() ? "Hide thinking" : "Show thinking"}
-          onPress={() => row().thinkingOpen.update((open) => !open)}
-          class="flex-row items-center gap-1.5 self-start rounded-md py-1 pr-1 active:bg-soft"
-        >
-          <Icon name="spark" size={14} class="tint-brand" />
-          <Text class={`font-display text-sm font-medium tracking-button text-muted-foreground ${row().phase() === "reasoning" ? "animate-pulse" : ""}`}>
-            {row().phase() === "reasoning" ? "Reasoning…" : row().phase() === "done" ? "Thought" : "Thinking"}
-          </Text>
-          <Icon name={row().thinkingOpen() ? "down" : "right"} size={14} class="tint-muted-foreground" />
-        </Button>
-      </If>
-      {/* Always there, like the reply's text: it streams the summary while open, and empties when collapsed. */}
-      <TextView
-        markdown={row().thinkingOpen() ? row().thinking() : ""}
-        options={{ streaming: row().phase() !== "done" }}
-        class={row().thinkingOpen() && row().thinking() !== "" ? "border-l-2 border-border pl-3 text-sm text-muted-foreground" : ""}
-      />
-      <If when={row().tools().length > 0}>
-        <View class="overflow-hidden rounded-lg border border-border bg-card">
-          <Each of={row().tools()}>{(tool, i) => <ToolLine tool={tool()} first={i() === 0} />}</Each>
+      <If when={row().thinking() !== "" || row().tools().length > 0 || row().phase() === "reasoning"}>
+        <View>
+          <Button testID="activity-toggle" accessibilityLabel={row().thinkingOpen() ? "Hide activity" : "Show activity"} onPress={() => row().thinkingOpen.update((open) => !open)} class="h-10 flex-row items-center gap-2 self-start rounded-md pr-2 active:bg-soft">
+            <Icon name="spark" size={14} class="tint-brand" />
+            <Text class="font-display text-sm font-medium text-muted-foreground">{row().phase() === "done" ? row().tools().length === 0 ? "Thought" : `${row().tools().length} steps completed` : "Working…"}</Text>
+            <Icon name={row().thinkingOpen() ? "down" : "right"} size={14} class="tint-muted-foreground" />
+          </Button>
+          <If when={row().thinkingOpen()}>
+            <View testID="activity-details" class="gap-2 border-l border-border pl-3">
+              <If when={row().thinking() !== ""}>
+                <Text class="font-display text-xs font-medium text-muted-foreground">THOUGHT</Text>
+                <TextView markdown={row().thinking()} options={{ streaming: row().phase() !== "done" }} class="text-sm text-muted-foreground" />
+              </If>
+              <Each of={row().tools()}>{(tool, i) => <ToolLine tool={tool()} first={i() === 0} />}</Each>
+            </View>
+          </If>
         </View>
       </If>
       <ReplyText row={props.row} />
       <If when={props.last() && row().phase() === "done" && !props.chat.busy() && canRegenerate(row().ending())}>
-        <Button
-          accessibilityLabel="Regenerate"
-          onPress={() => props.chat.regenerate()}
-          class="h-9 w-9 items-center justify-center self-start rounded-md border border-border active:bg-soft"
-        >
-          <Icon name="retry" size={16} class="tint-muted-foreground" />
-        </Button>
+        <ReplyMenu chat={props.chat} />
       </If>
       <If when={props.miniApps && row().phase() === "done"}>
         <Each of={row().apps()}>{(app) => <MiniAppCard app={app()} actions={props.miniApps!} proposed={proposedKeep(row(), app())} />}</Each>
@@ -428,6 +381,20 @@ function Reply(props: { row: () => ReplyRow; last: () => boolean; chat: Chat; on
       <If when={row().ending()}>{(ending) => <Ending ending={ending()} last={props.last()} chat={props.chat} onSignInAgain={props.onSignInAgain} />}</If>
     </View>
   );
+}
+
+function ReplyMenu(props: { chat: Chat }) {
+  const open = signal(false);
+  return <View class="self-start">
+    <Button accessibilityLabel="Message options" onPress={() => open.update((v) => !v)} class="h-10 w-10 items-center justify-center rounded-md active:bg-soft"><Icon name="more" size={18} class="tint-muted-foreground" /></Button>
+    <If when={open()}><QuietButton label="Regenerate" size="md" onPress={() => { open.set(false); props.chat.regenerate(); }} /></If>
+  </View>;
+}
+
+function AppContext(props: { app: string; miniApps?: MiniAppActions }) {
+  const name = signal(props.app);
+  props.miniApps?.get(props.app).then((s) => name.set(s.name), () => {});
+  return <Text class="text-sm text-muted-foreground">{name()}</Text>;
 }
 
 /** Regenerate is offered on a finished or stopped reply; a failed one has Retry, an interrupted one "Continue?". */
@@ -471,14 +438,20 @@ function proposedKeep(row: ReplyRow, app: string): boolean {
 function MiniAppCard(props: { app: string; actions: MiniAppActions; proposed?: boolean }) {
   const summary = signal<AppSummary | null>(null);
   const gone = signal(false);
+  const preview = signal<string | null>(null);
   const busy = signal(false);
   const note = signal("");
+  const menuOpen = signal(false);
   let latest = 0;
   effect(() => {
     props.actions.changed();
     const request = ++latest;
     props.actions.get(props.app).then(
-      (s) => request === latest && summary.set(s),
+      (s) => {
+        if (request !== latest) return;
+        summary.set(s);
+        props.actions.preview?.(props.app, s.hasDraft ? "draft" : "stable").then((image) => { if (request === latest) preview.set(image); }, () => { if (request === latest) preview.set(null); });
+      },
       () => request === latest && gone.set(true),
     );
   });
@@ -501,24 +474,21 @@ function MiniAppCard(props: { app: string; actions: MiniAppActions; proposed?: b
             Ready to keep?
           </Text>
         </If>
-        <View class="flex-row items-center gap-3">
-          <AppIconTile size="sm" emoji={summary()?.icon.emoji ?? ""} color={summary()?.icon.color} />
+        <View class="flex-row items-center gap-2">
           <View class="flex-1 gap-1">
-            <Text class="font-display text-base font-medium tracking-display text-foreground">{summary()?.name ?? props.app}</Text>
-            <If when={summary()?.hasDraft === true} else={<Text class="text-sm text-muted-foreground">{statusOf(summary())}</Text>}>
-              <DraftBadge label={statusOf(summary())} />
-            </If>
+            <Text class="font-display text-lg font-medium tracking-display text-foreground">{summary()?.name ?? props.app}</Text>
+            <Text class="text-sm text-muted-foreground">{statusOf(summary())}</Text>
           </View>
-        </View>
-        <View class="flex-row gap-2">
-          <PrimaryButton testID={`open-${props.app}`} label="Open" size="md" onPress={() => run("open it", () => props.actions.open(props.app))} disabled={summary() === null} class="flex-1" />
           <If when={summary()?.hasDraft === true}>
-            <QuietButton testID={`keep-${props.app}`} label="Keep" size="md" onPress={() => run("keep it", () => props.actions.keep(props.app))} class="flex-1" />
-          </If>
-          <If when={summary()?.hasDraft === true}>
-            <QuietButton testID={`discard-${props.app}`} label="Discard" size="md" destructive onPress={() => run("discard it", () => props.actions.discard(props.app))} class="flex-1" />
+            <Button accessibilityLabel="Draft options" onPress={() => menuOpen.update((v) => !v)} class="h-10 w-10 items-center justify-center rounded-md active:bg-soft"><Icon name="more" /></Button>
           </If>
         </View>
+        <If when={preview()}>{(src) => <Image testID={`preview-${props.app}`} accessibilityLabel={`Preview of ${summary()?.name ?? props.app}`} src={src()} style={{ width: "100%", height: 240, objectFit: "cover" }} class="rounded-md bg-surface" />}</If>
+        <PrimaryButton testID={`open-${props.app}`} label={summary()?.hasDraft ? "Preview draft" : "Open app"} onPress={() => run("open it", () => props.actions.open(props.app))} disabled={summary() === null} />
+        <If when={summary()?.hasDraft === true}>
+          <QuietButton testID={`keep-${props.app}`} label="Keep changes" onPress={() => run("keep it", () => props.actions.keep(props.app))} />
+          <If when={menuOpen()}><QuietButton testID={`discard-${props.app}`} label="Discard draft" destructive onPress={() => { menuOpen.set(false); run("discard it", () => props.actions.discard(props.app)); }} /></If>
+        </If>
         <If when={note() !== ""}>
           <Text class="text-sm text-destructive">{note()}</Text>
         </If>

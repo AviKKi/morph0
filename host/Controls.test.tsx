@@ -28,13 +28,15 @@ function kotlinFiles(backing: Map<string, string>) {
 
 async function harness(replies: ScriptedReply[], files: Map<string, string> = FakeHostFiles.backing()) {
   const app = await open(HARNESS, { host: { params: { replies }, handlers: kotlinFiles(files) } });
-  await app.waitFor("id:composer");
+  await app.waitFor("id:nav-apps");
   return app;
 }
 
 async function ask(app: App, text: string) {
-  await app.type("id:composer", text);
-  await app.press("id:ask-send");
+  await app.press("id:nav-apps");
+  await app.press("id:create-app");
+  await app.type("id:chat-input", text);
+  await app.press("id:chat-send");
 }
 
 async function say(app: App, text: string) {
@@ -67,7 +69,8 @@ describe("Regenerate", () => {
     await ask(app, "Question");
     await app.waitFor("text:First answer.", { timeout: 10_000 });
     await idle(app);
-    await app.press("label:Regenerate");
+    await app.press("label:Message options");
+    await app.press("text:Regenerate");
     await app.waitFor("text:Second answer.", { timeout: 10_000 });
     expect(app.shows("text:First answer.")).toBe(false);
     expect(app.count("text:Question")).toBe(2);
@@ -81,12 +84,12 @@ describe("Regenerate", () => {
     await ask(app, "First");
     await app.waitFor("text:One.", { timeout: 10_000 });
     await idle(app);
-    expect(app.count("label:Regenerate")).toBe(1);
+    expect(app.count("label:Message options")).toBe(1);
     await say(app, "Second");
     await app.waitUntil(() => joined(app).includes("word3"), { timeout: 10_000 });
-    expect(app.count("label:Regenerate")).toBe(0);
+    expect(app.count("label:Message options")).toBe(0);
     await idle(app);
-    expect(app.count("label:Regenerate")).toBe(1);
+    expect(app.count("label:Message options")).toBe(1);
   });
 });
 
@@ -129,19 +132,19 @@ describe("edit-and-resend", () => {
 });
 
 describe("the model sheet", () => {
-  test("the model name at the top opens the sheet; the choice is the Conversation's, sent with its turns, and kept across a restart", async () => {
+  test("the model name in the composer opens the sheet; the choice is the Conversation's, sent with its turns, and kept across a restart", async () => {
     const files = FakeHostFiles.backing();
     const app = await harness([codexReplies.text("One.", { id: "1" }), codexReplies.text("Two.", { id: "2" })], files);
     await ask(app, "Hello");
     await app.waitFor("text:One.", { timeout: 10_000 });
     await idle(app);
-    expect(app.shows(`id:model-button >> text:GPT-6.2 Sol · Medium`)).toBe(true);
+    expect(app.shows(`id:model-button >> text:GPT-6.2 Sol`)).toBe(true);
     await app.press("id:model-button");
     await app.press("id:model-gpt-6-luna");
     await app.press("id:effort-high");
     await app.press("text:Done");
     await app.waitFor("text:Done", { state: "gone" });
-    expect(app.shows(`id:model-button >> text:GPT-6 Luna · High`)).toBe(true);
+    expect(app.shows(`id:model-button >> text:GPT-6 Luna`)).toBe(true);
     await say(app, "Again");
     await app.waitFor("text:Two.", { timeout: 10_000 });
     const { lastBody } = await requests(app);
@@ -149,15 +152,15 @@ describe("the model sheet", () => {
     expect(lastBody).toContain('"effort":"high"');
 
     const restarted = await harness([codexReplies.text("Three.", { id: "3" })], files);
+    await restarted.press("id:nav-chats");
     await restarted.press("id:history");
     await restarted.press("text:Hello");
     await restarted.waitFor("text:Two.");
-    expect(restarted.shows(`id:model-button >> text:GPT-6 Luna · High`)).toBe(true);
+    expect(restarted.shows(`id:model-button >> text:GPT-6 Luna`)).toBe(true);
     // A new Conversation starts with the last choice.
-    await restarted.back();
     await ask(restarted, "Fresh start");
     await restarted.waitFor("text:Three.", { timeout: 10_000 });
-    expect(restarted.shows(`id:model-button >> text:GPT-6 Luna · High`)).toBe(true);
+    expect(restarted.shows(`id:model-button >> text:GPT-6 Luna`)).toBe(true);
     expect((await requests(restarted)).lastBody).toContain('"model":"gpt-6-luna"');
   });
 });
@@ -171,9 +174,9 @@ describe("the thinking summary", () => {
     await app.waitFor("text:Pick B.", { timeout: 10_000 });
     await idle(app);
     expect(joined(app).includes("Weigh the two options")).toBe(false);
-    await app.press("label:Show thinking");
+    await app.press("label:Show activity");
     await app.waitUntil(() => joined(app).includes("Weigh the two options carefully."));
-    await app.press("label:Hide thinking");
+    await app.press("label:Hide activity");
     await app.waitUntil(() => !joined(app).includes("Weigh the two options"));
   });
 });
@@ -188,12 +191,16 @@ describe("token use", () => {
     await ask(app, "First question");
     await app.waitFor("text:Short.", { timeout: 10_000 });
     await idle(app);
-    expect(app.shows(`text:12.1k / 500k tokens`)).toBe(true);
+    await app.press("label:Session details");
+    await app.waitFor("text:12.1k / 500k tokens");
+    await app.press("text:Close");
     expect(app.shows("id:context-banner")).toBe(false);
     await say(app, "Second question");
     await app.waitFor("text:Long.", { timeout: 10_000 });
     await idle(app);
-    expect(app.shows(`text:420k / 500k tokens`)).toBe(true);
+    await app.press("label:Session details");
+    await app.waitFor("text:420k / 500k tokens");
+    await app.press("text:Close");
     await app.waitFor("id:context-banner");
     expect(joined(app)).toContain("84%");
     await app.press("text:New Conversation");
@@ -205,7 +212,8 @@ describe("token use", () => {
     const { lastBody } = await requests(app);
     expect(lastBody.includes("First question")).toBe(false);
     // Both are in the drawer.
-    await app.back();
+    await app.press("id:nav-apps");
+    await app.press("id:nav-chats");
     await app.press("id:history");
     await app.waitFor("text:Fresh question");
     expect(app.shows("text:First question")).toBe(true);
@@ -216,6 +224,7 @@ describe("token use", () => {
     const files = FakeHostFiles.backing();
     const linked = await createConversationStore(new FakeHostFiles(files), { defaultChoice: DEFAULT_CHOICE }).create({ app: "budget" });
     const app = await harness([withUsage(codexReplies.text("Long.", { id: "1" }), 450_000), codexReplies.text("Fresh.", { id: "2" })], files);
+    await app.press("id:nav-chats");
     await app.press("id:history");
     await app.press(`id:conversation-${linked.id}`);
     await app.waitFor("id:chat-input");

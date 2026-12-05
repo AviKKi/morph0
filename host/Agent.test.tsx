@@ -33,7 +33,7 @@ function kotlinFiles(backing = FakeHostFiles.backing()) {
 /** The Host UI on home; opening it again over the same `files` is a restart. */
 async function harness(steps: readonly Step[], files = FakeHostFiles.backing()) {
   const app = await open("./test/chat-harness.tsx", { host: { params: { replies: replies(steps), agentTools: true, stallTimeoutMs: 3000 }, handlers: kotlinFiles(files) } });
-  await app.waitFor("id:composer");
+  await app.waitFor("id:nav-apps");
   return app;
 }
 
@@ -45,9 +45,12 @@ async function stats(app: App): Promise<Stats> {
 describe("the Agent builds a new Mini App from chat", () => {
   test("tool activity shows as one-line cards, and the turn ends with a Mini App card that opens the Draft and keeps it", async () => {
     const app = await harness(fixture.steps as Step[]);
-    await app.type("id:composer", fixture.ask);
-    await app.press("id:ask-send");
+    await app.press("id:create-app");
+    await app.type("id:chat-input", fixture.ask);
+    await app.press("id:chat-send");
 
+    await app.waitFor("id:miniapp-card-budget-tracker", { timeout: 15_000 });
+    await app.press("id:activity-toggle");
     // One card per tool call, in words.
     await app.waitFor("text:/Created.*Budget Tracker/", { timeout: 15_000 });
     await app.waitFor("text:/Built and ran: no errors/", { timeout: 15_000 });
@@ -61,28 +64,31 @@ describe("the Agent builds a new Mini App from chat", () => {
     await app.waitFor("id:miniapp-card-budget-tracker", { timeout: 15_000 });
     expect(app.shows("text:/I built/")).toBe(true);
     await app.waitFor("text:Draft: not kept yet");
-    // The launcher under the chat card follows: the new Mini App's card, labelled Draft.
-    expect(app.shows("id:app-budget-tracker >> text:Draft")).toBe(true);
+    await app.press("id:nav-apps");
+    await app.waitFor("id:draft-budget-tracker");
+    await app.press("id:nav-chats");
     expect((await stats(app)).apps).toEqual([{ id: "budget-tracker", hasStable: false, hasDraft: true }]);
 
     await app.press("id:open-budget-tracker");
     await app.wait(50);
     expect((await stats(app)).opened).toEqual(["budget-tracker:draft"]);
-    // The chat card made way for the Mini App; "Back to chat" brings it back.
+    // Preview shows the Mini App, and Chats returns to the conversation.
     await app.waitFor("id:keep-budget-tracker", { state: "gone" });
-    await app.press("text:Back to chat");
+    await app.press("id:nav-chats");
 
     await app.press("id:keep-budget-tracker");
     await app.waitFor("text:Kept");
     expect(app.shows("id:keep-budget-tracker")).toBe(false);
-    await app.waitFor("id:app-budget-tracker >> text:Draft", { state: "gone" });
+    await app.press("id:nav-apps");
+    await app.waitFor("id:app-budget-tracker");
     expect((await stats(app)).apps).toEqual([{ id: "budget-tracker", hasStable: true, hasDraft: false }]);
   });
 
   test("a plain question gets a plain answer: no tool cards, no Mini App card", async () => {
     const app = await harness([{ text: "Paris is the capital of France." }]);
-    await app.type("id:composer", "What's the capital of France?");
-    await app.press("id:ask-send");
+    await app.press("id:create-app");
+    await app.type("id:chat-input", "What's the capital of France?");
+    await app.press("id:chat-send");
     await app.waitFor("text:/Paris is the capital/", { timeout: 10_000 });
     await app.waitFor("label:Stop", { state: "gone", timeout: 10_000 });
     expect(app.count("id:tool-card")).toBe(0);
@@ -92,16 +98,19 @@ describe("the Agent builds a new Mini App from chat", () => {
   test("a Conversation reopened after a restart shows its tool cards again", async () => {
     const files = FakeHostFiles.backing();
     const first = await harness(fixture.steps as Step[], files);
-    await first.type("id:composer", fixture.ask);
-    await first.press("id:ask-send");
+    await first.press("id:create-app");
+    await first.type("id:chat-input", fixture.ask);
+    await first.press("id:chat-send");
     await first.waitFor("id:miniapp-card-budget-tracker", { timeout: 15_000 });
     await first.waitFor("label:Stop", { state: "gone" });
     await first.wait(200);
 
     const app = await harness([], files);
+    await app.press("id:nav-chats");
     await app.press("id:history");
     await app.press(`text:${fixture.ask}`);
     await app.waitFor("text:/I built/");
+    await app.press("id:activity-toggle");
     expect(app.count("id:tool-card")).toBe(6);
     expect(app.shows("text:/Built and ran: no errors/")).toBe(true);
   });
@@ -116,8 +125,11 @@ describe("the fix loop in chat (#32)", () => {
       { tool: "write_file", args: { app: "quick", path: "App.tsx", content: BROKEN.replace('throw new Error("boom-marker");\n', "") } },
       { text: "Done." },
     ]);
-    await app.type("id:composer", "Build me a quick app");
-    await app.press("id:ask-send");
+    await app.press("id:create-app");
+    await app.type("id:chat-input", "Build me a quick app");
+    await app.press("id:chat-send");
+    await app.waitFor("id:miniapp-card-quick", { timeout: 15_000 });
+    await app.press("id:activity-toggle");
     await app.waitFor("text:/Ran the Draft at the end of the turn: no errors/", { timeout: 15_000 });
     expect(app.count("id:tool-card")).toBe(3);
     await app.waitFor("id:miniapp-card-quick");
@@ -197,26 +209,30 @@ describe("the whole Host with the device check's scripted Agent", () => {
     const d = device();
     await d.files.write(SCRIPT_PATH, JSON.stringify({ steps: fixture.steps }));
     const app = await open("./App.tsx", { host: { handlers: d.handlers as never } });
-    // Signed in (fake): home with the composer, no sign-in screen.
-    await app.waitFor("id:composer");
-    await app.type("id:composer", fixture.ask);
-    await app.press("id:ask-send");
+    // Signed in (fake): the launcher, no sign-in screen.
+    await app.waitFor("id:nav-apps");
+    await app.press("id:create-app");
+    await app.type("id:chat-input", fixture.ask);
+    await app.press("id:chat-send");
     await app.waitFor("id:miniapp-card-budget-tracker", { timeout: 15_000 });
 
     // run_draft ran the Draft in Kotlin's hidden view, on Draft data, with its declared Capabilities.
     expect(d.hidden).toEqual([
       { app: "budget-tracker", version: "draft", bundleDir: "apps/budget-tracker/build/draft", dataDir: "apps/budget-tracker/draft-data", capabilities: ["storage"], durationMs: 3000 },
     ]);
+    await app.press("id:activity-toggle");
     expect(app.shows("text:/Built and ran: no errors, 1 warning/")).toBe(true);
     expect(await d.files.read("apps/budget-tracker/draft/App.tsx")).toContain("Budget Tracker");
     expect(await d.files.exists("apps/budget-tracker/stable")).toBe(false);
-    expect(app.shows("id:app-budget-tracker >> text:Draft")).toBe(true);
+    await app.press("id:nav-apps");
+    await app.waitFor("id:draft-budget-tracker");
+    await app.press("id:nav-chats");
 
     await app.waitFor("text:Draft: not kept yet");
     await app.press("id:open-budget-tracker");
     await app.waitUntil(() => d.opened.length === 1);
     expect(d.opened[0]).toMatchObject({ app: "budget-tracker", version: "draft", dataDir: "apps/budget-tracker/draft-data" });
-    await app.press("text:Back to chat");
+    await app.press("id:nav-chats");
     await app.press("id:keep-budget-tracker");
     await app.waitFor("text:Kept");
     expect(await d.files.read("apps/budget-tracker/stable/App.tsx")).toContain("Budget Tracker");
@@ -228,6 +244,6 @@ describe("the whole Host with the device check's scripted Agent", () => {
     const handlers = { ...d.handlers, "auth.tokens.load": () => null };
     const app = await open("./App.tsx", { host: { handlers: handlers as never } });
     await app.waitFor("text:Not now");
-    expect(app.shows("id:composer")).toBe(false);
+    expect(app.shows("id:chat-input")).toBe(false);
   });
 });

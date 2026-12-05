@@ -28,23 +28,23 @@ describe("the scripted Agent's sign-in (#36)", () => {
     const backing = FakeHostFiles.backing();
     const { app, d } = await start(backing, { signIn: "device-code", steps: [] });
     await app.waitFor("text:Sign in with ChatGPT");
-    expect(app.shows("id:composer")).toBe(false);
+    expect(app.shows("id:chat-input")).toBe(false);
     await app.press("text:Sign in with ChatGPT");
     await app.waitFor("id:user-code");
     expect(app.shows("text:/^FAKE-/")).toBe(true);
     // Approved on its own, as a person would in the browser: home.
-    await app.waitFor("id:composer", { timeout: 10_000 });
+    await app.waitFor("id:nav-apps", { timeout: 10_000 });
     expect(await d.files.read(TOKENS_PATH)).toContain("fake-access");
 
     const again = await start(backing, undefined);
-    await again.app.waitFor("id:composer");
+    await again.app.waitFor("id:nav-apps");
     expect(again.app.shows("text:Sign in with ChatGPT")).toBe(false);
   });
 
   test("without signIn, the scripted session is signed in from the start and keeps nothing (as e2e-agent.sh expects)", async () => {
     const backing = FakeHostFiles.backing();
     const { app, d } = await start(backing, { steps: [] });
-    await app.waitFor("id:composer");
+    await app.waitFor("id:nav-apps");
     expect(await d.files.exists(TOKENS_PATH)).toBe(false);
   });
 });
@@ -91,16 +91,16 @@ async function snapshot(files: FakeHostFiles, dir: string): Promise<Record<strin
 /** Everything on screen as one text, tool cards' Markdown code marks dropped. */
 const screenText = (app: App) => app.texts().join("\n").replace(/`/g, "");
 
-async function ask(app: App, input: "composer" | "chat-input", text: string) {
-  await app.type(`id:${input}`, text);
-  await app.press(input === "composer" ? "id:ask-send" : "id:chat-send");
+async function ask(app: App, text: string) {
+  await app.type("id:chat-input", text);
+  await app.press("id:chat-send");
 }
 
 /** "Edit with chat" over the shown Mini App (Kotlin's floating button): a new Conversation about it. */
 async function editWithChat(app: App, text: string) {
   await app.host.send("runtime.action", { app: APP, action: "edit_with_chat" });
   await app.waitFor("id:chat-editing");
-  await ask(app, "chat-input", text);
+  await ask(app, text);
 }
 
 describe("the acceptance demo (#36), headless", () => {
@@ -113,11 +113,13 @@ describe("the acceptance demo (#36), headless", () => {
     let { app, d } = await start(backing, scriptFrom("build"), hidden);
     await app.press("text:Sign in with ChatGPT");
     await app.waitFor("id:user-code");
-    await app.waitFor("id:composer", { timeout: 10_000 });
+    await app.waitFor("id:nav-apps", { timeout: 10_000 });
 
     // 2. "Build me a budget tracker": a Draft; Keep makes it Stable.
-    await ask(app, "composer", turn("build").ask);
+    await app.press("id:create-app");
+    await ask(app, turn("build").ask);
     await app.waitFor(`id:keep-${APP}`, { timeout: 15_000 });
+    await app.press("id:activity-toggle");
     expect(screenText(app)).toContain("Built and ran: no errors");
     await app.press(`id:keep-${APP}`);
     await app.waitFor("text:Kept");
@@ -138,6 +140,7 @@ describe("the acceptance demo (#36), headless", () => {
     // 4. "Add a monthly chart by category", from Edit with chat: a Draft on a copy of the data; Keep.
     await editWithChat(app, turn("chart").ask);
     await app.waitFor(`id:ready-to-keep-${APP}`, { timeout: 15_000 });
+    await app.press("id:activity-toggle");
     expect(screenText(app)).toContain("Wrote components/Chart.tsx");
     expect(await files.read(`${appPaths(APP).data("draft")}/${ENTRIES}`)).toBe(entries);
     expect(await files.read(`${appPaths(APP).code("stable")}/App.tsx`)).not.toContain("MonthlyChart");
@@ -151,6 +154,7 @@ describe("the acceptance demo (#36), headless", () => {
     const stableBefore = await snapshot(files, appPaths(APP).code("stable"));
     await editWithChat(app, turn("broken").ask);
     await app.waitFor(`id:ready-to-keep-${APP}`, { timeout: 15_000 });
+    await app.press("id:activity-toggle");
     const broken = screenText(app);
     expect(broken).toContain("Edited App.tsx: 1 syntax error");
     expect(broken).toContain("Ran: Error: biggest is not defined");
@@ -164,7 +168,7 @@ describe("the acceptance demo (#36), headless", () => {
     // 6. An edit that runs clean but crashes when used: Undo last throws in the Draft.
     const keptBefore = await snapshot(files, appPaths(APP).code("stable"));
     await editWithChat(app, turn("undo").ask);
-    await app.waitFor(`id:discard-${APP}`, { timeout: 15_000 });
+    await app.waitFor(`id:keep-${APP}`, { timeout: 15_000 });
     await app.host.send("runtime.crashed", {
       app: APP,
       version: "draft",
@@ -175,9 +179,10 @@ describe("the acceptance demo (#36), headless", () => {
     expect(app.texts()).toContain("Draft");
     await app.press("text:Ask Agent to fix");
     await app.waitFor("id:crash-attachment");
-    await ask(app, "chat-input", turn("fix").ask);
+    await ask(app, turn("fix").ask);
     await app.waitFor(`id:ready-to-keep-${APP}`, { timeout: 15_000 });
     expect(app.shows("id:crash-card")).toBe(true);
+    await app.press("id:activity-toggle");
     expect(screenText(app)).toContain("Built and ran: no errors");
     expect(await snapshot(files, appPaths(APP).code("stable"))).toEqual(keptBefore);
     await app.press(`id:keep-${APP}`);
