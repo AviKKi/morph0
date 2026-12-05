@@ -55,15 +55,15 @@ export function CrashScreen(props: {
         </View>
         <Scroll class="flex-1">
           <View selectable class="gap-4 px-5 pb-4">
-            <View class="flex-row overflow-hidden rounded-lg border border-border bg-card">
+            <View class="flex-row overflow-hidden rounded-card border border-border bg-card">
               <View class="w-1 bg-code-error" />
-              <Text testID="crash-message" class="flex-1 px-3 py-3 font-mono text-[13px] leading-5 text-code-error">
+              <Text testID="crash-message" class="flex-1 px-3 py-3 font-mono text-technical text-code-error">
                 {report.error.message}
               </Text>
             </View>
             <If when={built}>
-              <View class="rounded-lg border border-border bg-surface p-3">
-                <Text testID="crash-stack" class="font-mono text-xs leading-5 text-foreground">
+              <View class="rounded-card border border-border bg-surface p-3">
+                <Text testID="crash-stack" class="font-mono text-technical text-foreground">
                   {stackFrames(report.error)}
                 </Text>
               </View>
@@ -71,8 +71,8 @@ export function CrashScreen(props: {
             <If when={console.length > 0}>
               <View class="gap-2">
                 <SectionLabel>{`Console (last ${console.length} of ${report.console.length} lines)`}</SectionLabel>
-                <View class="rounded-lg border border-border bg-surface p-3">
-                  <Text testID="crash-console" class="font-mono text-xs leading-5 text-muted-foreground">
+                <View class="rounded-card border border-border bg-surface p-3">
+                  <Text testID="crash-console" class="font-mono text-technical text-muted-foreground">
                     {console.map((l) => `[${l.level}] ${l.text}`).join("\n")}
                   </Text>
                 </View>

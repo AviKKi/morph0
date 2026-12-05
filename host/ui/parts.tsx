@@ -4,65 +4,68 @@
 import { keyboardFrame, Text, View } from "nsh";
 import type { JSX } from "nsh";
 import { Button } from "nsh/base";
+import { Icon } from "./icons";
+import type { IconName } from "./icons";
 
 // ---------------------------------------------------------------------------------------------------------
-// Buttons: 6pt corners (no pills), display face 14/20 at +0.02em.
+// The button surface is compact. The outer button supplies the 48dp tap target.
 
-/** The button label's type: Hanken Grotesk 500, 14 on 20, +0.28 tracking. */
-export const BUTTON_TEXT = "text-center font-display text-button font-medium tracking-button";
+export const BUTTON_TEXT = "text-center font-body text-label font-medium tracking-button";
 
-/**
- * The main action: a near-black fill (light) / ink fill (dark). `size` "lg" is 48 high (default), "md" 40.
- * `brand` fills it with the brand orange-red and near-black text (never white on orange).
- */
-export function PrimaryButton(props: {
+type ActionProps = {
   label: string;
   onPress: () => void;
   disabled?: boolean;
-  size?: "md" | "lg";
-  brand?: boolean;
   testID?: string;
   accessibilityLabel?: string;
   class?: string;
-}) {
+};
+
+export function PrimaryButton(props: ActionProps & { brand?: boolean; icon?: IconName }) {
   return (
     <Button
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       onPress={props.onPress}
       disabled={props.disabled}
-      class={`items-center justify-center rounded-md px-4 active:opacity-85 disabled:opacity-40 ${props.size === "md" ? "h-10" : "h-12"} ${props.brand ? "bg-brand" : "bg-primary"} ${props.class ?? ""}`}
+      class={`min-h-12 justify-center active:opacity-85 disabled:opacity-40 ${props.class ?? ""}`}
     >
-      <Text class={`${BUTTON_TEXT} ${props.brand ? "text-brand-foreground" : "text-primary-foreground"}`}>{props.label}</Text>
+      <View class={`min-h-10 flex-row items-center justify-center gap-2 rounded-control px-3 py-2 ${props.brand ? "bg-brand" : "bg-primary"}`}>
+        <If when={props.icon}>
+          {(icon) => <Icon name={icon()} size={16} class={props.brand ? "tint-brand-foreground" : "tint-primary-foreground"} />}
+        </If>
+        <Text class={`${BUTTON_TEXT} shrink ${props.brand ? "text-brand-foreground" : "text-primary-foreground"}`}>{props.label}</Text>
+      </View>
     </Button>
   );
 }
 
-/**
- * The secondary action: a soft 5% ink tint, same size and corners as PrimaryButton. `destructive` turns the
- * label and tint brand-red. `plain` drops the tint (a text button).
- */
-export function QuietButton(props: {
-  label: string;
-  onPress: () => void;
-  destructive?: boolean;
-  disabled?: boolean;
-  plain?: boolean;
-  size?: "md" | "lg";
-  testID?: string;
-  accessibilityLabel?: string;
-  class?: string;
-}) {
-  const fill = props.plain ? (props.destructive ? "active:bg-destructive/10" : "active:bg-soft") : props.destructive ? "bg-destructive/10 active:bg-destructive/20" : "bg-soft active:bg-foreground/10";
+export function QuietButton(props: ActionProps & { plain?: boolean; destructive?: boolean }) {
+  const fill = () => {
+    if (props.destructive) return props.plain ? "group-active:bg-destructive/10" : "bg-destructive/10 group-active:bg-destructive/20";
+    return props.plain ? "group-active:bg-soft" : "bg-soft group-active:bg-foreground/10";
+  };
   return (
     <Button
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       onPress={props.onPress}
       disabled={props.disabled}
-      class={`items-center justify-center rounded-md px-4 disabled:opacity-40 ${props.size === "md" ? "h-10" : "h-12"} ${fill} ${props.class ?? ""}`}
+      class={`group min-h-12 justify-center disabled:opacity-40 ${props.class ?? ""}`}
     >
-      <Text class={`${BUTTON_TEXT} ${props.destructive ? "text-destructive" : "text-foreground"}`}>{props.label}</Text>
+      <View class={`min-h-9 items-center justify-center rounded-control px-3 py-2 ${fill()}`}>
+        <Text class={`${BUTTON_TEXT} ${props.destructive ? "text-destructive" : "text-foreground"}`}>{props.label}</Text>
+      </View>
+    </Button>
+  );
+}
+
+export function IconButton(props: { label: string; icon: IconName; onPress: () => void; testID?: string }) {
+  return (
+    <Button testID={props.testID} accessibilityLabel={props.label} onPress={props.onPress} class="group size-12 items-center justify-center">
+      <View class="size-8 items-center justify-center rounded-control group-active:bg-soft">
+        <Icon name={props.icon} />
+      </View>
     </Button>
   );
 }
@@ -93,7 +96,7 @@ export function Hairline(props: { vertical?: boolean; class?: string }) {
   return <View class={`${props.vertical ? "w-px self-stretch" : "h-px w-full"} bg-border ${props.class ?? ""}`} />;
 }
 
-/** A warm card: surface fill, hairline border, 8pt corners, 16pt padding. `onPress` makes it pressable. */
+/** A warm card: surface fill, hairline border, 8pt corners, 12pt padding. `onPress` makes it pressable. */
 export function Card(props: { children?: JSX.Element; class?: string; testID?: string; accessibilityLabel?: string; onPress?: () => void; onLongPress?: () => void }) {
   return (
     <View
@@ -101,7 +104,7 @@ export function Card(props: { children?: JSX.Element; class?: string; testID?: s
       accessibilityLabel={props.accessibilityLabel}
       onPress={props.onPress}
       onLongPress={props.onLongPress}
-      class={`rounded-lg border border-border bg-card p-4 ${props.onPress || props.onLongPress ? "active:opacity-80" : ""} ${props.class ?? ""}`}
+      class={`rounded-card border border-border bg-card p-3 ${props.onPress || props.onLongPress ? "active:opacity-80" : ""} ${props.class ?? ""}`}
     >
       {props.children}
     </View>
@@ -118,15 +121,9 @@ export function Surface(props: { children?: JSX.Element; class?: string; testID?
 }
 
 /** Decorative: the four brand colours as adjoining stripes (#ff5229, #ff8204, #e51300, #c4001d). */
-export function BrandBand(props: { height?: number; vertical?: boolean; class?: string }) {
-  const h = props.height ?? 4;
+export function BrandBand() {
   return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      class={`${props.vertical ? "flex-col" : "flex-row"} ${props.class ?? ""}`}
-      style={props.vertical ? { width: h } : { height: h }}
-    >
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" class="h-[3px] flex-row">
       <View class="flex-1 bg-brand" />
       <View class="flex-1 bg-brand-orange" />
       <View class="flex-1 bg-brand-red" />
@@ -138,28 +135,28 @@ export function BrandBand(props: { height?: number; vertical?: boolean; class?: 
 // ---------------------------------------------------------------------------------------------------------
 // Type
 
-/** Display face for a screen's headline: Hanken Grotesk 500, 28 on 40, tight. */
+/** An editorial page heading: Inter 500, 24 on 30. */
 export function Headline(props: { children?: JSX.Element; class?: string; testID?: string }) {
   return (
-    <Text testID={props.testID} class={`font-display text-headline font-medium tracking-display text-foreground ${props.class ?? ""}`}>
+    <Text testID={props.testID} class={`font-body text-headline font-medium tracking-display text-foreground ${props.class ?? ""}`}>
       {props.children}
     </Text>
   );
 }
 
-/** Display face for a title: Hanken Grotesk 500, 24 on 28, tight. `small` is 18 (sheet and card titles). */
+/** An 18pt title or a 16pt card heading. */
 export function Title(props: { children?: JSX.Element; class?: string; testID?: string; small?: boolean }) {
   return (
-    <Text testID={props.testID} class={`font-display font-medium tracking-display text-foreground ${props.small ? "text-lg" : "text-title"} ${props.class ?? ""}`}>
+    <Text testID={props.testID} class={`font-body font-medium tracking-display text-foreground ${props.small ? "text-card-title" : "text-title"} ${props.class ?? ""}`}>
       {props.children}
     </Text>
   );
 }
 
-/** A small label over a group: display face 12, medium, muted. Write the text in the case you want shown. */
+/** A small label over a group: Inter 12, medium, muted. Write the text in the case you want shown. */
 export function SectionLabel(props: { children?: JSX.Element; class?: string; testID?: string }) {
   return (
-    <Text testID={props.testID} class={`font-display text-xs font-medium tracking-wide text-muted-foreground ${props.class ?? ""}`}>
+    <Text testID={props.testID} class={`font-body text-caption font-medium tracking-wide text-muted-foreground ${props.class ?? ""}`}>
       {props.children}
     </Text>
   );
@@ -169,13 +166,13 @@ export function SectionLabel(props: { children?: JSX.Element; class?: string; te
 // App icon and version badges
 
 const TILE = {
-  xs: { box: "size-8 rounded-md", emoji: "text-[17px]" },
-  sm: { box: "size-11 rounded-md", emoji: "text-[22px]" },
-  md: { box: "size-16 rounded-lg", emoji: "text-[32px]" },
-  lg: { box: "size-22 rounded-lg", emoji: "text-[44px]" },
+  xs: { box: "size-8 rounded-control", emoji: "text-[17px]" },
+  sm: { box: "size-9 rounded-control", emoji: "text-[22px]" },
+  md: { box: "size-14 rounded-app", emoji: "text-[28px]" },
+  lg: { box: "size-22 rounded-app", emoji: "text-[44px]" },
 } as const;
 
-/** A Mini App's icon: its emoji on its colour. xs 32, sm 44, md 64 (launcher), lg 88. Falls back to the muted fill. */
+/** A Mini App's icon: its emoji on its colour. xs 32, sm 36, md 56 (launcher), lg 88. Falls back to the muted fill. */
 export function AppIconTile(props: { emoji: string; color?: string | null; size?: "xs" | "sm" | "md" | "lg"; class?: string; testID?: string }) {
   const t = () => TILE[props.size ?? "md"];
   return (
@@ -192,8 +189,8 @@ export function AppIconTile(props: { emoji: string; color?: string | null; size?
 /** The Draft label: "Draft", or "Draft pending" when a Stable exists. Brand-orange family, legible. */
 export function DraftBadge(props: { pending?: boolean; label?: string; testID?: string; class?: string }) {
   return (
-    <View class={`self-start rounded-sm border border-draft-border bg-draft-surface px-1.5 py-0.5 ${props.class ?? ""}`}>
-      <Text testID={props.testID} class="font-display text-[11px] font-semibold text-draft-foreground">
+    <View class={`self-start rounded-badge border border-draft-border bg-draft-surface px-1.5 py-0.5 ${props.class ?? ""}`}>
+      <Text testID={props.testID} class="font-body text-badge font-medium text-draft-foreground">
         {props.label ?? (props.pending ? "Draft pending" : "Draft")}
       </Text>
     </View>
@@ -206,8 +203,8 @@ export function VersionBadge(props: { version: "draft" | "stable"; testID?: stri
     <If
       when={props.version === "draft"}
       else={
-        <View class={`self-start rounded-sm border border-border bg-muted px-1.5 py-0.5 ${props.class ?? ""}`}>
-          <Text testID={props.testID} class="font-display text-[11px] font-semibold text-stable">Stable</Text>
+        <View class={`self-start rounded-badge border border-border bg-muted px-1.5 py-0.5 ${props.class ?? ""}`}>
+          <Text testID={props.testID} class="font-body text-badge font-medium text-stable">Stable</Text>
         </View>
       }
     >
@@ -220,7 +217,7 @@ export function VersionBadge(props: { version: "draft" | "stable"; testID?: stri
 // Sheet chrome: pass these to nsh/base `Sheet` (popupClass, backdropClass, grabberClass).
 
 /** A bottom sheet's popup: small top corners, canvas fill. Add `max-h-[85%]` etc. after it. */
-export const SHEET_POPUP = "rounded-t-xl bg-background";
+export const SHEET_POPUP = "rounded-t-sheet bg-background";
 /** A side drawer's popup (`side="left"`): square, canvas fill, hairline edge. */
 export const DRAWER_POPUP = "h-full w-[85%] border-r border-border bg-background";
 /** Every sheet's and drawer's backdrop. */

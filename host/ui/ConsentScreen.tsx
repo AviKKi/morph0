@@ -45,8 +45,8 @@ export function ConsentScreen(props: { services: Services; request: ConsentReque
           <Headline testID="consent-title">{`Allow ${name()} to use ${text.title}?`}</Headline>
         </View>
         <View class="gap-3">
-          <View class="overflow-hidden rounded-lg border border-border bg-card">
-            <BrandBand height={4} />
+          <View class="overflow-hidden rounded-card border border-border bg-card">
+            <BrandBand />
             <Text class="px-4 py-4 text-body text-foreground">{text.detail}</Text>
           </View>
           <Text class="text-sm text-muted-foreground">You can change this any time in Settings.</Text>

@@ -19,7 +19,7 @@ const STEPS = [
 function StepMarker(props: { n: number }) {
   return (
     <View class="size-6 items-center justify-center rounded-sm bg-brand-orange">
-      <Text class="font-display text-xs font-semibold text-brand-foreground">{`${props.n}.`}</Text>
+      <Text class="font-body text-badge font-medium text-brand-foreground">{`${props.n}.`}</Text>
     </View>
   );
 }
@@ -43,8 +43,8 @@ export function SmsOnboarding(props: { services: Services; app: string; onOpenAp
             {`You allowed ${name()} to read your SMS, but Android blocked it. On Android 15 and later, apps installed from a file or a browser need "Allow restricted settings" before they can read SMS.`}
           </Text>
         </View>
-        <View class="overflow-hidden rounded-lg border border-border bg-card">
-          <BrandBand height={4} />
+        <View class="overflow-hidden rounded-card border border-border bg-card">
+          <BrandBand />
           {STEPS.map((step, i) => (
             <View class={`flex-row items-start gap-3 px-4 py-3 ${i > 0 ? "border-t border-border" : ""}`}>
               <StepMarker n={i + 1} />

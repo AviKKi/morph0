@@ -147,21 +147,21 @@ export function Launcher(props: { services: Services; discover: boolean; onCreat
   });
 
   return (
-    <View class="gap-5 self-stretch">
+    <View class="gap-6 self-stretch">
       <If when={!props.discover}>
-        <View class="flex-row flex-wrap gap-y-2">
+        <View class="flex-row flex-wrap gap-y-1">
           {list().filter((app) => app.hasStable).map((app) => (
             <AppCard app={app} onOpen={() => open(app)} onLongPress={() => longPress(app)} />
           ))}
-          <View testID="create-app" accessibilityLabel="Create an app" onPress={props.onCreate} class="w-1/4 items-center gap-2 rounded-md px-1 py-2 active:bg-soft">
-            <View class="size-16 items-center justify-center rounded-md bg-primary">
-              <Icon name="plus" size={25} class="tint-primary-foreground" />
+          <View testID="create-app" accessibilityLabel="Create an app" onPress={props.onCreate} class="w-1/4 items-center gap-1.5 rounded-control px-1 py-2 active:bg-soft">
+            <View class="size-14 items-center justify-center rounded-app bg-primary">
+              <Icon name="plus" size={20} class="tint-primary-foreground" />
             </View>
-            <Text class="w-full text-center text-sm text-foreground">Create</Text>
+            <Text class="w-full text-center font-body text-label text-foreground">Create</Text>
           </View>
         </View>
         <If when={drafts().length > 0}>
-          <View class="gap-3 pt-3">
+          <View class="gap-2">
             <Title small>Pending drafts</Title>
             <View class="border-y border-border bg-surface">
               {drafts().map((app, i) => (
@@ -170,14 +170,14 @@ export function Launcher(props: { services: Services; discover: boolean; onCreat
                   accessibilityLabel={`Preview draft of ${app.name}`}
                   onPress={() => open(app, true)}
                   onLongPress={() => longPress(app)}
-                  class={`min-h-16 flex-row items-center gap-3 px-3 py-2 active:bg-soft ${i > 0 ? "border-t border-border" : ""}`}
+                  class={`min-h-12 flex-row items-center gap-2 px-3 py-1.5 active:bg-soft ${i > 0 ? "border-t border-border" : ""}`}
                 >
                   <AppIconTile emoji={app.icon.emoji} color={app.icon.color} size="sm" />
-                  <View class="flex-1 gap-0.5">
-                    <Text class="text-base text-foreground">{app.name}</Text>
-                    <Text class="text-sm text-muted-foreground">{app.hasStable ? "Unkept changes" : "New app"}</Text>
+                  <View class="flex-1">
+                    <Text class="font-body text-label text-foreground">{app.name}</Text>
+                    <Text class="font-body text-caption text-muted-foreground">{app.hasStable ? "Unkept changes" : "New app"}</Text>
                   </View>
-                  <Icon name="right" size={18} class="tint-muted-foreground" />
+                  <Icon name="right" size={16} class="tint-muted-foreground" />
                 </View>
               ))}
             </View>
@@ -212,8 +212,8 @@ export function Launcher(props: { services: Services; discover: boolean; onCreat
 function DemoRow(props: { testID: string; label: string; onPress: () => void }) {
   return (
     <View testID={props.testID} onPress={props.onPress} class="h-12 flex-row items-center justify-between px-4 active:bg-soft">
-      <Text class="text-[15px] text-foreground">{props.label}</Text>
-      <Icon name="plus" size={18} class="tint-muted-foreground" />
+      <Text class="font-body text-label text-foreground">{props.label}</Text>
+      <Icon name="plus" size={16} class="tint-muted-foreground" />
     </View>
   );
 }
@@ -226,10 +226,10 @@ function AppCard(props: { app: AppSummary; onOpen: () => void; onLongPress: () =
       accessibilityLabel={app.name}
       onPress={props.onOpen}
       onLongPress={props.onLongPress}
-      class="w-1/4 items-center gap-2 rounded-md px-1 py-2 active:bg-soft"
+      class="w-1/4 items-center gap-1.5 rounded-control px-1 py-2 active:bg-soft"
     >
       <AppIconTile emoji={app.icon.emoji} color={app.icon.color} size="md" />
-      <Text class="w-full truncate text-center text-sm text-foreground">{app.name}</Text>
+      <Text class="w-full truncate text-center font-body text-label text-foreground">{app.name}</Text>
     </View>
   );
 }

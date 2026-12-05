@@ -5,7 +5,7 @@ import type { Services } from "../services";
 import { Launcher } from "./Launcher";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
-import { Hairline, Headline, SafeArea } from "./parts";
+import { BUTTON_TEXT, Hairline, Headline, IconButton, SafeArea } from "./parts";
 
 export type HomePage = "chats" | "apps" | "activity" | "discover";
 type Tab = Exclude<HomePage, "discover">;
@@ -36,35 +36,33 @@ export function Home(props: {
           <View class="h-14 flex-row items-center justify-between px-4">
             <View class="flex-row items-center gap-2">
               <If when={props.page === "discover"}>
-                <Button accessibilityLabel="Back to Apps" onPress={() => props.onSelect("apps")} class="size-12 items-center justify-center rounded-md active:bg-soft">
-                  <Icon name="left" />
-                </Button>
+                <IconButton label="Back to Apps" icon="left" onPress={() => props.onSelect("apps")} />
               </If>
-              <Text class="font-display text-title font-medium tracking-display text-foreground">Morph0</Text>
+              <Text class="font-display text-brand font-medium tracking-display text-foreground">Morph0</Text>
             </View>
-            <Button testID="settings" accessibilityLabel="Settings" onPress={props.onSettings} class="size-12 items-center justify-center rounded-md active:bg-soft">
-              <Icon name="settings" size={21} />
-            </Button>
+            <IconButton testID="settings" label="Settings" icon="settings" onPress={props.onSettings} />
           </View>
           <Hairline />
           <If when={props.page === "activity"} else={
-            <Scroll class="flex-1" contentClass="gap-4 px-4 pt-5 pb-8">
+            <Scroll class="flex-1" contentClass="gap-3 px-4 pt-4 pb-6">
               <View class="min-h-12 flex-row items-center justify-between gap-2">
                 <Headline>{props.page === "discover" ? "Discover" : "Your apps"}</Headline>
                 <If when={props.page === "apps"}>
-                  <Button testID="discover-apps" onPress={() => props.onSelect("discover")} class="min-h-12 flex-row items-center gap-2 rounded-md px-3 active:bg-soft">
-                    <Icon name="spark" size={16} />
-                    <Text class="font-display text-button font-medium tracking-button text-foreground">Examples</Text>
+                  <Button testID="discover-apps" onPress={() => props.onSelect("discover")} class="group min-h-12 justify-center">
+                    <View class="min-h-9 flex-row items-center gap-2 rounded-control px-3 group-active:bg-soft">
+                      <Icon name="spark" size={16} />
+                      <Text class={`${BUTTON_TEXT} text-foreground`}>Examples</Text>
+                    </View>
                   </Button>
                 </If>
               </View>
               <Launcher services={props.services} discover={props.page === "discover"} onCreate={props.onCreate} />
             </Scroll>
           }>
-            <View testID="activity-page" class="flex-1 gap-4 px-4 pt-5">
+            <View testID="activity-page" class="flex-1 gap-3 px-4 pt-4">
               <Headline>Activity</Headline>
-              <View class="gap-3 border-y border-border bg-surface p-4">
-                <Icon name="activity" size={24} class="tint-muted-foreground" />
+              <View class="gap-2 border-y border-border bg-surface p-3">
+                <Icon name="activity" size={20} class="tint-muted-foreground" />
                 <Text class="text-body text-muted-foreground">Builds and updates will appear here.</Text>
               </View>
             </View>
@@ -84,13 +82,13 @@ function BottomBar(props: { tab: Tab; onSelect: (tab: Tab) => void; working?: bo
   const tabWidth = () => width() / TABS.length;
   const selectedIndex = () => TABS.findIndex(({ page }) => page === props.tab);
   return (
-    <View class="border-t border-border bg-surface px-3 py-1.5">
+    <View class="border-t border-border bg-surface px-3 py-1">
       <View class="flex-row" onLayout={(e) => width.set(e.bounds.size.width)}>
         <View
           class="absolute bottom-0 top-0 items-stretch px-1 transition-transform duration-200 ease-out motion-reduce:transition-none"
           style={{ width: tabWidth(), transform: [{ translateX: tabWidth() * selectedIndex() }], pointerEvents: "none" }}
         >
-          <View class="flex-1 items-center rounded-md bg-soft">
+          <View class="flex-1 items-center rounded-control bg-soft">
             <View class="h-0.5 w-8 bg-brand" />
           </View>
         </View>
@@ -100,7 +98,7 @@ function BottomBar(props: { tab: Tab; onSelect: (tab: Tab) => void; working?: bo
             accessibilityLabel={label}
             accessibilityState={{ selected: props.tab === page, busy: page === "chats" && props.working }}
             onPress={() => props.onSelect(page)}
-            class="h-14 flex-1 items-center justify-center gap-1 rounded-md active:opacity-65"
+            class="min-h-12 flex-1 items-center justify-center gap-0.5 rounded-control active:opacity-65"
           >
             <View class="items-center">
               <Icon name={icon} size={20} class={props.tab === page ? "tint-foreground" : "tint-muted-foreground"} />
@@ -112,7 +110,7 @@ function BottomBar(props: { tab: Tab; onSelect: (tab: Tab) => void; working?: bo
                 </View>
               </If>
             </View>
-            <Text class={`font-display text-sm font-medium ${props.tab === page ? "text-foreground" : "text-muted-foreground"}`}>{label}</Text>
+            <Text class={`font-body text-caption font-medium ${props.tab === page ? "text-foreground" : "text-muted-foreground"}`}>{label}</Text>
           </View>
         ))}
       </View>

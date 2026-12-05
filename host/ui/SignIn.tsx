@@ -13,18 +13,6 @@ type Step =
   | { kind: "expired" }
   | { kind: "failed"; message: string };
 
-/** Decorative: the brand colours as full-width bands stacked under each other, stepping in from the left. */
-function BandStack() {
-  return (
-    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" class="w-full">
-      <View class="h-3 w-1/4 bg-brand-orange" />
-      <View class="h-3 w-1/2 bg-brand" />
-      <View class="h-3 w-3/4 bg-brand-red" />
-      <View class="h-3 w-full bg-brand-crimson" />
-    </View>
-  );
-}
-
 /** A quiet status line with a small brand square in front: work is under way. */
 function Status(props: { children?: string }) {
   return (
@@ -69,9 +57,9 @@ export function SignIn(props: { auth: ProviderAuth; shell: Shell; onSignedIn: ()
 
   return (
     <SafeArea>
-      <View class="flex-1 justify-center gap-8 px-6">
+      <View class="flex-1 justify-center gap-6 px-4">
         <View class="gap-4">
-          <Text class="font-display text-[56px] font-medium leading-[60px] tracking-display text-foreground">Morph0</Text>
+          <Text class="font-display text-brand font-medium tracking-display text-foreground">Morph0</Text>
           <Text class="text-body text-muted-foreground">
             Chat uses your ChatGPT account. You approve this phone with a one-time code; your password never touches Morph0.
           </Text>
@@ -96,11 +84,10 @@ export function SignIn(props: { auth: ProviderAuth; shell: Shell; onSignedIn: ()
             case "code":
               return (
                 <View class="gap-3">
-                  <View class="overflow-hidden rounded-lg border border-border bg-card">
-                    <BrandBand height={4} />
+                  <View class="overflow-hidden rounded-card border border-border bg-card">
                     <View class="items-center gap-3 px-4 py-6">
-                      <Text class="font-display text-xs font-medium tracking-wide text-muted-foreground">Your code</Text>
-                      <Text testID="user-code" class="font-mono text-4xl font-semibold tracking-widest text-foreground">
+                      <Text class="font-body text-caption font-medium tracking-wide text-muted-foreground">Your code</Text>
+                      <Text testID="user-code" class="font-mono text-brand font-medium tracking-widest text-foreground">
                         {s.code.userCode}
                       </Text>
                       <Text class="text-center text-sm text-muted-foreground">Enter it on the ChatGPT page, then come back.</Text>
@@ -116,7 +103,7 @@ export function SignIn(props: { auth: ProviderAuth; shell: Shell; onSignedIn: ()
             case "expired":
               return (
                 <View class="gap-3">
-                  <Text class="font-display text-lg font-medium tracking-display text-foreground">Code expired, try again</Text>
+                  <Text class="font-body text-title font-medium tracking-display text-foreground">Code expired, try again</Text>
                   <PrimaryButton label="Try again" onPress={start} />
                   <QuietButton label="Not now" onPress={props.onNotNow} />
                 </View>
@@ -124,11 +111,11 @@ export function SignIn(props: { auth: ProviderAuth; shell: Shell; onSignedIn: ()
             case "failed":
               return (
                 <View class="gap-3">
-                  <Text class="font-display text-lg font-medium tracking-display text-foreground">
+                  <Text class="font-body text-title font-medium tracking-display text-foreground">
                     Couldn't sign in. Check your connection and try again.
                   </Text>
-                  <View class="rounded-md border border-border bg-card px-3 py-2">
-                    <Text class="font-mono text-xs text-code-error">{s.message}</Text>
+                  <View class="rounded-control border border-border bg-card px-3 py-2">
+                    <Text class="font-mono text-technical text-code-error">{s.message}</Text>
                   </View>
                   <PrimaryButton label="Try again" onPress={start} />
                   <QuietButton label="Not now" onPress={props.onNotNow} />
@@ -137,7 +124,7 @@ export function SignIn(props: { auth: ProviderAuth; shell: Shell; onSignedIn: ()
           }
         })()}
       </View>
-      <BandStack />
+      <BrandBand />
     </SafeArea>
   );
 }

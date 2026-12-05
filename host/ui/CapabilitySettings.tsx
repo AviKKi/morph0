@@ -45,13 +45,13 @@ export function CapabilitySettings(props: { services: Services }) {
     <View testID="capability-settings" class="gap-2">
       <SectionLabel>Mini App Capabilities</SectionLabel>
       <If when={rows().length === 0}>
-        <View class="rounded-lg border border-border bg-card px-4 py-4">
+        <View class="rounded-card border border-border bg-card px-4 py-4">
           <Text class="text-sm text-muted-foreground">No Mini App uses the internet, SMS, sensors or location.</Text>
         </View>
       </If>
       <Each of={rows()}>
         {(row) => (
-          <View class="overflow-hidden rounded-lg border border-border bg-background">
+          <View class="overflow-hidden rounded-card border border-border bg-background">
             <AppHeader app={row().app} />
             <Each of={row().capabilities}>
               {(capability) => (
@@ -62,7 +62,7 @@ export function CapabilitySettings(props: { services: Services }) {
                     checked={row().grants[capability()] === "granted"}
                     onChange={({ checked }) => void toggle(row(), capability(), checked)}
                     class="min-h-12 flex-row-reverse items-center justify-between gap-3 px-4 py-2 active:bg-soft"
-                    trackClass="w-11 rounded-md border border-border bg-muted p-0.5 transition-colors checked:border-primary checked:bg-primary"
+                    trackClass="w-11 rounded-control border border-border bg-muted p-0.5 transition-colors checked:border-primary checked:bg-primary"
                     thumbClass="size-5 rounded-sm bg-muted-foreground shadow-sm transition-transform checked:translate-x-[18px] checked:bg-primary-foreground"
                   >
                     <Text class="flex-1 text-[15px] text-foreground">{`Use ${CAPABILITY_TEXT[capability()].title}`}</Text>
@@ -91,7 +91,7 @@ function AppHeader(props: { app: AppSummary }) {
   return (
     <View class="flex-row items-center gap-3 bg-surface px-4 py-3">
       <AppIconTile emoji={props.app.icon.emoji} color={props.app.icon.color} size="sm" />
-      <Text class="flex-1 truncate font-display text-lg font-medium tracking-display text-foreground">
+      <Text class="flex-1 truncate font-body text-card-title font-medium tracking-display text-foreground">
         <Text class="text-[1px] text-transparent">{`${props.app.icon.emoji} `}</Text>
         {props.app.name}
       </Text>

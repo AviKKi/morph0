@@ -3,10 +3,17 @@ import { host, mount, signal, Text, View } from "nsh";
 import { createHostFiles } from "@morph0/host-files";
 import { ChatCard } from "../ui/Chat";
 import { DEFAULT_CHOICE } from "../ui/chat-state";
-import type { Chat, ChatRow, ReplyRow } from "../ui/chat-state";
+import type { Chat, ChatRow, ReplyRow, ToolRow } from "../ui/chat-state";
 import type { AppSummary } from "@morph0/contracts";
 
-const reply: ReplyRow = { kind: "reply", id: "r", phase: signal("done"), thinking: signal("Checked the draft."), thinkingOpen: signal(false), text: signal("Your spending tracker is ready to preview."), ending: signal(null), tools: signal([]), apps: signal(["budget"]) };
+const tools = ["Read `App.tsx`", "Updated `App.tsx`", "Built and ran: no errors"].map((text, i): ToolRow => ({
+  id: `tool-${i}`, card: signal({ app: "budget", text, problem: false }), running: signal(false),
+}));
+const reply: ReplyRow = {
+  kind: "reply", id: "r", phase: signal("done"), thinking: signal("Checked that the draft renders."),
+  thinkingOpen: signal(false), text: signal("Your spending tracker is ready to preview."), ending: signal(null),
+  tools: signal(tools), apps: signal(["budget"]),
+};
 const rows: ChatRow[] = [{ kind: "user", id: "u", text: "Build a spending tracker", at: 0, crash: null }, reply];
 const choice = signal(DEFAULT_CHOICE);
 const chat: Chat = { id: () => "fixture", title: () => "Spending tracker", rows: () => rows, busy: () => false, history: () => ({ app: null, running: false, failed: false, interrupted: false }), send: () => {}, attachment: () => null, attach: () => {}, stop: () => {}, retry: () => {}, regenerate: () => {}, edit: () => false, choice, setChoice: (c) => choice.set(c), app: () => "budget", usage: () => ({ inputTokens: 1200, outputTokens: 300, totalTokens: 1500 }), contextWindow: () => 100000, nearlyFull: () => false, saved: async () => {}, retitle: () => {} };

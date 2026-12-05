@@ -4,7 +4,7 @@ import { AlertDialog, Button, Input, Sheet } from "nsh/base";
 import type { AppSummary, ConversationMeta, ConversationStore } from "@morph0/contracts";
 import type { LiveConversationHistory } from "./chat-state";
 import { Icon } from "./icons";
-import { AppIconTile, bottomInset, BUTTON_TEXT, DRAWER_POPUP, Hairline, Headline, SectionLabel, SHEET_BACKDROP } from "./parts";
+import { AppIconTile, bottomInset, BUTTON_TEXT, DRAWER_POPUP, Hairline, Headline, IconButton, PrimaryButton, SectionLabel, SHEET_BACKDROP } from "./parts";
 
 type DrawerProps = {
   conversations: Pick<ConversationStore, "list" | "rename" | "delete">;
@@ -143,21 +143,16 @@ function DrawerContent(props: DrawerProps) {
 
   return (
     <View class={`flex-1 pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] ${bottomInset(platform.os === "android")}`}>
-      <View class="min-h-14 flex-row items-center justify-between gap-2 px-4">
+      <View class="min-h-14 flex-row items-center justify-between gap-2 px-3">
         <Headline class="flex-1">Conversations</Headline>
-        <Button testID="close-history" accessibilityLabel="Close conversation history" onPress={props.onClose} class="size-12 items-center justify-center rounded-md active:bg-soft">
-          <Icon name="close" />
-        </Button>
+        <IconButton testID="close-history" label="Close conversation history" icon="close" onPress={props.onClose} />
       </View>
       <Hairline />
-      <View class="gap-3 px-4 pt-4 pb-2">
-        <Button testID="history-new-chat" onPress={props.onNew} class="min-h-12 flex-row items-center justify-center gap-2 rounded-md bg-primary px-3 active:opacity-85">
-          <Icon name="compose" size={18} class="tint-primary-foreground" />
-          <Text class={`${BUTTON_TEXT} text-primary-foreground`}>New conversation</Text>
-        </Button>
-        <View class="min-h-12 flex-row items-center gap-2 rounded-md border border-border bg-surface px-3">
-          <Icon name="search" size={18} class="tint-muted-foreground" />
-          <Input testID="conversation-search" accessibilityLabel="Search conversations" value={query()} onChange={({ value }) => query.set(value)} placeholder="Search conversations" returnKeyType="search" class="min-h-12 flex-1 text-sm text-foreground placeholder:text-muted-foreground" />
+      <View class="gap-2 px-3 pt-3 pb-1">
+        <PrimaryButton testID="history-new-chat" label="New conversation" icon="compose" onPress={props.onNew} />
+        <View class="min-h-12 flex-row items-center gap-2 rounded-control border border-border bg-surface px-3">
+          <Icon name="search" size={16} class="tint-muted-foreground" />
+          <Input testID="conversation-search" accessibilityLabel="Search conversations" value={query()} onChange={({ value }) => query.set(value)} placeholder="Search conversations" returnKeyType="search" class="min-h-12 flex-1 font-body text-label text-foreground placeholder:text-muted-foreground" />
         </View>
         <If when={status()}>
           <Text testID="drawer-status" class="text-sm text-destructive">{status()}</Text>
@@ -170,15 +165,15 @@ function DrawerContent(props: DrawerProps) {
         testID="conversation-list"
         each={rows()}
         keyExtractor={(row) => row.key}
-        estimatedItemSize={60}
+        estimatedItemSize={48}
         keyboardDismissMode="on-drag"
         style={{ flex: 1 }}
-        contentClass="px-4 pb-4"
+        contentClass="px-3 pb-3"
       >
         {(row) => {
           const c = () => row().conversation;
           return (
-            <If when={c()} else={<View class="pt-4 pb-2"><SectionLabel>{row().label}</SectionLabel></View>}>
+            <If when={c()} else={<View class="pt-3 pb-1"><SectionLabel>{row().label}</SectionLabel></View>}>
               {(conversation) => (
                 <HistoryRow
                   conversation={conversation()}
@@ -194,9 +189,9 @@ function DrawerContent(props: DrawerProps) {
         }}
       </List>
       <Hairline />
-      <Button testID="history-settings" onPress={props.onSettings} class="mx-4 min-h-12 flex-row items-center gap-3 rounded-md px-2 active:bg-soft">
-        <Icon name="settings" size={19} />
-        <Text class="font-display text-button font-medium tracking-button text-foreground">Settings</Text>
+      <Button testID="history-settings" onPress={props.onSettings} class="mx-3 min-h-12 flex-row items-center gap-2 rounded-control px-2 active:bg-soft">
+        <Icon name="settings" />
+        <Text class={`${BUTTON_TEXT} text-foreground`}>Settings</Text>
       </Button>
     </View>
   );
@@ -226,17 +221,17 @@ function HistoryRow(props: {
       accessibilityState={{ selected: props.selected, busy: status() === "Running" }}
       onPress={props.onOpen}
       onLongPress={props.onActions}
-      class={`min-h-14 flex-row items-center gap-3 border-b border-border px-2 py-2 active:bg-soft ${props.selected ? "bg-surface" : ""}`}
+      class={`min-h-12 flex-row items-center gap-2 border-b border-border px-2 py-1.5 active:bg-soft ${props.selected ? "rounded-badge bg-soft" : ""}`}
     >
       <If when={props.selected}><View class="absolute bottom-0 left-0 top-0 w-0.5 bg-brand" /></If>
       <If when={props.app} else={
-        <View class="size-8 items-center justify-center rounded-md bg-soft"><Icon name="chat" size={17} class="tint-muted-foreground" /></View>
+        <View class="size-8 items-center justify-center rounded-control bg-soft"><Icon name="chat" size={16} class="tint-muted-foreground" /></View>
       }>
         {(app) => <AppIconTile emoji={app().icon.emoji} color={app().icon.color} size="xs" />}
       </If>
-      <View class="flex-1 gap-0.5">
-        <Text class={`truncate text-base text-foreground ${props.selected ? "font-medium" : ""}`}>{props.conversation.title}</Text>
-        <If when={detail()}><Text class="truncate text-xs text-muted-foreground">{detail()}</Text></If>
+      <View class="flex-1">
+        <Text class={`truncate font-body text-label text-foreground ${props.selected ? "font-medium" : ""}`}>{props.conversation.title}</Text>
+        <If when={detail()}><Text class="truncate font-body text-caption text-muted-foreground">{detail()}</Text></If>
       </View>
       <If when={status() === "Running"}>
         <View class="animate-pulse motion-reduce:animate-none"><Icon name="activity" size={15} class="tint-brand" /></View>

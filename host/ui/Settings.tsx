@@ -32,7 +32,7 @@ export function Settings(props: {
         <View class="gap-8 px-4 pt-5 pb-8">
           <View class="gap-2">
             <SectionLabel>Account</SectionLabel>
-            <View class="overflow-hidden rounded-lg border border-border bg-card">
+            <View class="overflow-hidden rounded-card border border-border bg-card">
               <View class="flex-row items-center gap-3 px-4 py-4">
                 <View class={`size-2 ${props.signedIn() ? "bg-brand" : "bg-muted-foreground/40"}`} />
                 <If when={props.signedIn()} else={<Text class="flex-1 text-body text-foreground">Signed out</Text>}>
@@ -43,9 +43,9 @@ export function Settings(props: {
               <View class="p-3">
                 <If
                   when={props.signedIn()}
-                  else={<PrimaryButton label="Sign in with ChatGPT" size="md" onPress={props.onSignIn} />}
+                  else={<PrimaryButton label="Sign in with ChatGPT" onPress={props.onSignIn} />}
                 >
-                  <QuietButton label="Sign out" size="md" destructive onPress={confirmSignOut} />
+                  <QuietButton label="Sign out" destructive onPress={confirmSignOut} />
                 </If>
               </View>
             </View>
@@ -53,10 +53,10 @@ export function Settings(props: {
           {props.children}
           <View class="gap-2">
             <SectionLabel>About</SectionLabel>
-            <View class="overflow-hidden rounded-lg border border-border bg-card">
-              <BrandBand height={3} />
+            <View class="overflow-hidden rounded-card border border-border bg-card">
+              <BrandBand />
               <View class="px-4 py-4">
-                <Text class="font-mono text-sm text-muted-foreground">{`Shell: ${props.shellName() ?? "…"}`}</Text>
+                <Text class="font-mono text-technical text-muted-foreground">{`Shell: ${props.shellName() ?? "…"}`}</Text>
               </View>
             </View>
           </View>
