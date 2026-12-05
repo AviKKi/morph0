@@ -16,7 +16,7 @@ import { autoRunningCard, doneCard, runningCard } from "@morph0/agent-tools";
 import type { AutoRun, ToolCard } from "@morph0/agent-tools";
 import { DEFAULT_EFFORT, UNTITLED } from "@morph0/contracts";
 import type {
-  AgentTool, ConversationEntry, ConversationMeta, ConversationStore, CrashReport, Json, ModelChoice, TurnError, TurnEvent, TurnOutcome, TurnRunner, Usage, UserInput,
+  AgentTool, ConversationEntry, ConversationHistory, ConversationMeta, ConversationStore, CrashReport, Json, ModelChoice, TurnError, TurnEvent, TurnOutcome, TurnRunner, Usage, UserInput,
 } from "@morph0/contracts";
 import { signal } from "nsh";
 import type { Signal } from "nsh";
@@ -81,6 +81,8 @@ export type ReplyRow = {
 
 export type ChatRow = UserRow | ReplyRow;
 
+export type LiveConversationHistory = ConversationHistory & { running: boolean; interrupted: boolean };
+
 export type Chat = {
   /** The Conversation's id; null until the first message creates it. */
   id: () => string | null;
@@ -89,6 +91,7 @@ export type Chat = {
   rows: () => readonly ChatRow[];
   /** A turn is in flight. */
   busy: () => boolean;
+  history(): LiveConversationHistory;
   /**
    * Sends the user's message, with the attached crash card if there is one, and runs a turn. Ignored
    * while busy, or when the text is blank and nothing is attached.
@@ -175,6 +178,9 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
   const interrupted = restored ? wasInterrupted(restored.meta, restored.entries) : null;
   const rows = signal<readonly ChatRow[]>(restored ? [...rowsOf(restored.entries), ...(interrupted ? [interruptedReply()] : [])] : []);
   const busy = signal(false);
+  const failed = signal(restored?.meta.history?.failed ?? false);
+  const historyApp = signal(restored?.meta.history?.app ?? null);
+  const wasCutOff = signal(interrupted !== null);
   const id = signal<string | null>(restored?.meta.id ?? null);
   const title = signal(restored?.meta.title ?? UNTITLED);
   const app = restored?.meta.app ?? options.app ?? null;
@@ -256,8 +262,8 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
   }
 
   /** Marks the Conversation's turn in flight, after the writes before it, so a restart can tell it was cut off. */
-  function mark(inFlight: boolean) {
-    write("the turn state", (conversation) => conversations.setTurnInFlight(conversation, inFlight));
+  function mark(inFlight: boolean, history?: ConversationHistory) {
+    write("the turn state", (conversation) => conversations.setTurnInFlight(conversation, inFlight, history));
   }
 
   /** Runs a turn for the user's message at `entries[at]`, sending back everything before it. */
@@ -266,10 +272,12 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     const reply = newReply();
     rows.update((r) => [...r, reply]);
     busy.set(true);
+    wasCutOff.set(false);
     const working = deps.working?.begin();
     mark(true);
     const controller = (inFlight = new AbortController());
     const calls = new Map<string, { row: ToolRow; args: Json }>();
+    let draftRunFailed = false;
     /** Text after a tool call starts a new paragraph: it comes from the model's next message. */
     let afterTool = false;
     const onEvent = (event: TurnEvent) => {
@@ -287,7 +295,9 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
         case "tool_end": {
           const call = calls.get(event.toolCallId);
           if (!call) break;
-          call.row.card.set(doneCard(event.name, call.args, event));
+          const card = doneCard(event.name, call.args, event);
+          if (event.name === "run_draft") draftRunFailed = card.problem;
+          call.row.card.set(card);
           call.row.running.set(false);
           break;
         }
@@ -339,7 +349,10 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
       ]);
     }
     else unanswered = { input, retryable: outcome.error !== null && retryableError(outcome.error) };
-    mark(false);
+    const autoRunResult = autoRuns[autoRuns.length - 1];
+    historyApp.set(app ?? relatedApp(rows()));
+    failed.set(outcome.status === "failed" || (autoRunResult ? autoRunResult.isError : draftRunFailed));
+    mark(false, { app: historyApp(), failed: failed() });
     // A failed turn's messages aren't kept, so neither is its token use.
     usage.set(outcome.status === "failed" ? usageOf(entries) : (outcome.usage ?? usage()));
     reply.ending.set(endingOf(outcome));
@@ -355,6 +368,7 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     title,
     rows,
     busy,
+    history: () => ({ app: app ?? relatedApp(rows()) ?? historyApp(), failed: failed(), running: busy(), interrupted: wasCutOff() }),
     send(text) {
       const trimmed = text.trim();
       const crash = attachment();
@@ -531,6 +545,17 @@ function appsOf(cards: readonly ToolCard[]): string[] {
   return apps;
 }
 
+/** The last Mini App mentioned by a reply's tools, for conversations without an explicit app. */
+function relatedApp(rows: readonly ChatRow[]): string | null {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    if (row.kind !== "reply") continue;
+    const apps = row.apps();
+    if (apps.length > 0) return apps[apps.length - 1];
+  }
+  return null;
+}
+
 type StoredMessage = {
   role?: string;
   content?: { type?: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: Json }[];
@@ -623,6 +648,7 @@ export function formatReset(resetsAt: number | null, now: number = Date.now()): 
  */
 export type Chats = {
   current: () => Chat | null;
+  history(id: string): LiveConversationHistory | undefined;
   start(text: string): Chat;
   /**
    * An empty new Conversation, linked to `app` (the nearly-full banner's "New Conversation"), with `crash`
@@ -653,6 +679,7 @@ export function createChats(deps: ChatDeps): Chats {
   };
   return {
     current,
+    history: (id) => of(id)?.history(),
     start(text) {
       const chat = startNew();
       chat.send(text);

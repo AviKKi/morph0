@@ -6,7 +6,8 @@ import type { App, OpenOptions } from "nsh/test";
 import { codexReplies, createFakeHost, FakeHostFiles } from "@morph0/contracts/fakes";
 import type { ScriptedReply } from "@morph0/contracts/fakes";
 import type { Json } from "@morph0/contracts";
-import { formatReset } from "./ui/chat-state";
+import { createConversationStore } from "@morph0/conversations";
+import { DEFAULT_CHOICE, formatReset } from "./ui/chat-state";
 
 const HARNESS = "./test/chat-harness.tsx";
 
@@ -195,6 +196,36 @@ describe("when a turn fails", () => {
 });
 
 describe("Conversations", () => {
+  test("groups by local day, searches across groups, and starts a new conversation from history", async () => {
+    const files = FakeHostFiles.backing();
+    const day = new Date();
+    day.setDate(day.getDate() - 1);
+    day.setHours(12, 0, 0, 0);
+    let now = day.getTime();
+    const store = createConversationStore(new FakeHostFiles(files), { defaultChoice: DEFAULT_CHOICE, now: () => now });
+    const past = await store.create();
+    await store.rename(past.id, "Plan a trip");
+    now = Date.now();
+    const one = await store.create();
+    const two = await store.create();
+    await store.rename(one.id, "Plan a garden");
+    await store.rename(two.id, "Focus timer");
+    await store.setTurnInFlight(two.id, false, { app: null, failed: true });
+
+    const app = await harness({}, files);
+    await app.press("id:nav-chats");
+    await app.press("id:history");
+    await app.waitFor("id:conversation-list >> text:Yesterday");
+    expect(app.count("id:conversation-list >> text:Today")).toBe(1);
+    expect(app.shows(`id:conversation-${two.id} >> text:Error`)).toBe(true);
+    await app.type("id:conversation-search", "trip");
+    await app.waitFor("id:conversation-list >> text:Today", { state: "gone" });
+    expect(app.shows(`id:conversation-${past.id}`)).toBe(true);
+    await app.press("id:history-new-chat");
+    await app.waitFor("id:conversation-search", { state: "gone" });
+    await app.waitFor("id:chat-input");
+  });
+
   test("survive a restart: the drawer lists them, one opens with every message, and continuing it sends the reasoning back", async () => {
     const files = FakeHostFiles.backing();
     const first = await harness({ replies: [codexReplies.reasoning("Think it over.", "Answer one.")] }, files);

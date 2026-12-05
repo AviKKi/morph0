@@ -106,8 +106,11 @@ describe("the Agent builds a new Mini App from chat", () => {
     await first.wait(200);
 
     const app = await harness([], files);
+    // The harness keeps the conversation files across opens. Re-seed its in-memory Mini App store.
+    await app.host.send("test.seed", { name: "Budget Tracker", files: {}, draft: { "App.tsx": "// Draft" } });
     await app.press("id:nav-chats");
     await app.press("id:history");
+    await app.waitFor("id:conversation-list >> text:Budget Tracker · Draft pending");
     await app.press(`text:${fixture.ask}`);
     await app.waitFor("text:/I built/");
     await app.press("id:activity-toggle");

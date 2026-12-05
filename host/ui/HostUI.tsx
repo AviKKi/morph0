@@ -212,6 +212,9 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
                 <DraftStrip services={services} />
                 <ConversationDrawer
                   conversations={services.conversations}
+                  listApps={() => services.apps.list()}
+                  appsChanged={services.appsChanged}
+                  history={chats.history}
                   open={drawerOpen}
                   onClose={() => drawerOpen.set(false)}
                   current={() => chats.current()?.id() ?? null}
@@ -223,6 +226,14 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
                     } catch (e) {
                       console.warn(`Couldn't open Conversation ${id}: ${e instanceof Error ? e.message : String(e)}`);
                     }
+                  }}
+                  onNew={() => {
+                    drawerOpen.set(false);
+                    newChat();
+                  }}
+                  onSettings={() => {
+                    drawerOpen.set(false);
+                    nav.push({ name: "settings" });
                   }}
                   onRenamed={(id, title) => chats.renamed(id, title)}
                   onDelete={(id) => chats.forget(id)}

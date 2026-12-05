@@ -162,13 +162,14 @@ export function SectionLabel(props: { children?: JSX.Element; class?: string; te
 // App icon and version badges
 
 const TILE = {
+  xs: { box: "size-8 rounded-md", emoji: "text-[17px]" },
   sm: { box: "size-11 rounded-md", emoji: "text-[22px]" },
   md: { box: "size-16 rounded-lg", emoji: "text-[32px]" },
   lg: { box: "size-22 rounded-lg", emoji: "text-[44px]" },
 } as const;
 
-/** A Mini App's icon: its emoji on its colour. sm 44, md 64 (launcher), lg 88. Falls back to the muted fill. */
-export function AppIconTile(props: { emoji: string; color?: string | null; size?: "sm" | "md" | "lg"; class?: string; testID?: string }) {
+/** A Mini App's icon: its emoji on its colour. xs 32, sm 44, md 64 (launcher), lg 88. Falls back to the muted fill. */
+export function AppIconTile(props: { emoji: string; color?: string | null; size?: "xs" | "sm" | "md" | "lg"; class?: string; testID?: string }) {
   const t = () => TILE[props.size ?? "md"];
   return (
     <View
