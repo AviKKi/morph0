@@ -15,6 +15,7 @@ import { DEFAULT_CHOICE } from "./ui/chat-state";
 
 export type Services = {
   apps: AppStore;
+  preview?: (app: string, version: "draft" | "stable") => Promise<string | null>;
   runtime: Runtime;
   conversations: ConversationStore;
   /** The Builder the runtime uses; the Agent's write_file/edit_file compile with it too (#30). */
@@ -122,5 +123,5 @@ export function createServices(): Services {
   const consent = createConsent(call, (event, listener) => host.on(event, listener));
   // Every open goes through the view (#31), so the Draft strip knows what is shown.
   const view = createMiniAppView({ apps, runtime: runtimeCore, on: (event, listener) => host.on(event, listener), forget: (app) => consent.forget(app) });
-  return { apps, runtime: view.runtime, conversations, consent, builder, appsChanged: changed, view };
+  return { apps, preview: (app, version) => files.read(`${appPaths(app).bundle(version)}/preview.txt`), runtime: view.runtime, conversations, consent, builder, appsChanged: changed, view };
 }

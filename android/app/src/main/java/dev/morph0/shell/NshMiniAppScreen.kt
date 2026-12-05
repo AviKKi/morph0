@@ -1,5 +1,10 @@
 package dev.morph0.shell
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -206,6 +211,28 @@ class NshMiniAppScreen(
         nsh.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         nsh.isFocusable = false
         container.addView(nsh, 0, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    }
+
+    override fun captureHidden(view: MiniAppView, spec: ViewSpec) {
+        val nsh = (view as View).nsh
+        if (nsh.width <= 0 || nsh.height <= 0) return
+        try {
+            val width = minOf(nsh.width, 480)
+            // Show the top of the app at card width, rather than centering a portrait screen in a landscape crop.
+            val height = minOf(nsh.height * width / nsh.width, width * 3 / 4)
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(Color.WHITE)
+            val scale = width.toFloat() / nsh.width
+            canvas.scale(scale, scale)
+            nsh.draw(canvas)
+            val bytes = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes)
+            bitmap.recycle()
+            File(spec.bundle.parentFile, "preview.txt").writeText("data:image/png;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP))
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not capture Mini App preview", e)
+        }
     }
 
     override fun hideHidden(view: MiniAppView) {

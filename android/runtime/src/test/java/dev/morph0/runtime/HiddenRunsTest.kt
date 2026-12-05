@@ -31,12 +31,14 @@ class HiddenRunsTest {
         val created = mutableListOf<FakeView>()
         val hidden = mutableListOf<MiniAppView>()
         val shown = mutableListOf<MiniAppView>()
+        val captured = mutableListOf<MiniAppView>()
         var onLoad: (FakeView) -> Boolean = { true }
         override fun create(spec: ViewSpec, onError: (String) -> Unit) = FakeView(spec, onError).also { it.onLoad = onLoad; created += it }
         override fun show(view: MiniAppView) { shown += view }
         override fun hide(view: MiniAppView) { shown -= view }
         override fun showHidden(view: MiniAppView) { hidden += view }
         override fun hideHidden(view: MiniAppView) { hidden -= view }
+        override fun captureHidden(view: MiniAppView, spec: ViewSpec) { assertTrue(view in hidden); captured += view }
     }
 
     /** A clock the test moves: tasks due at a time, run by [advance]. */
@@ -105,6 +107,7 @@ class HiddenRunsTest {
         assertEquals(listOf("started", "total is NaN"), (reply["console"] as List<*>).map { (it as Map<*, *>)["text"] })
         assertEquals(listOf("log", "warn"), (reply["console"] as List<*>).map { (it as Map<*, *>)["level"] })
         assertTrue(view.destroyed)
+        assertEquals(listOf(view), screen.captured)
         assertEquals(emptyList<MiniAppView>(), screen.hidden)
         assertEquals(0, runs.active)
     }
@@ -116,6 +119,7 @@ class HiddenRunsTest {
         view.log("about to fail", "error")
         view.onError("TypeError: cannot read property 'map' of undefined\n    at List (bundle.js:12:5)\n")
         val reply = replies.single()
+        assertTrue(screen.captured.isEmpty())
         assertEquals(
             mapOf("message" to "TypeError: cannot read property 'map' of undefined", "stack" to "TypeError: cannot read property 'map' of undefined\n    at List (bundle.js:12:5)\n"),
             reply["runtimeError"],

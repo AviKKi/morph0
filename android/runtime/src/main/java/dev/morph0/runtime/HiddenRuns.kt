@@ -38,6 +38,7 @@ class HiddenRuns(
             if (finished) return
             finished = true
             cancelTimer()
+            if (shown && error == null) screen.captureHidden(view, spec)
             if (shown) screen.hideHidden(view)
             view.destroy()
             running.remove(this)
@@ -67,6 +68,8 @@ class HiddenRuns(
         val durationMs = (request["durationMs"] as? Number)?.toLong() ?: throw IllegalArgumentException("missing durationMs")
         require(durationMs in MIN_MS..MAX_MS) { "durationMs out of range" }
         val spec = specOf(request)
+        // A failed or interrupted run must not leave an earlier image presented as its result.
+        java.io.File(spec.bundle.parentFile, "preview.txt").delete()
         val run = Run(spec, done)
         run.view = screen.create(spec) { message -> errored(run, message) }
         run.view.onPost(CONSOLE) { posted -> logged(run, posted) }

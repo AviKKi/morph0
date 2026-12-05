@@ -138,6 +138,8 @@ export function createRuntime(deps: RuntimeDeps): MiniAppRuntime {
       if (sourceMap !== null && (await files.exists(`${dir}/bundle.js`))) return { ok: true, sourceMap, warnings: cached.warnings };
     }
 
+    // A preview is only valid for the build that produced it.
+    await files.remove(`${dir}/preview.txt`);
     const linked = await builder.link(sources);
     if (!linked.ok) {
       if (lastGood) {

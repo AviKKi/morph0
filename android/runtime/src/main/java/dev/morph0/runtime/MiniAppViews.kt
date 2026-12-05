@@ -41,6 +41,8 @@ interface MiniAppScreen {
     /** run_draft (#30, [HiddenRuns]): lays a view out screen-sized where the user never sees it. */
     fun showHidden(view: MiniAppView) {}
     fun hideHidden(view: MiniAppView) {}
+    /** Save a preview of a successful hidden run, if supported by the screen. */
+    fun captureHidden(view: MiniAppView, spec: ViewSpec) {}
 }
 
 /**
