@@ -1,0 +1,2 @@
+import { mount, Text, View } from "nsh";
+mount(() => <View class="flex-1 bg-[#f5f4ef] px-6 pt-16"><Text class="text-2xl text-black">YOUR SPENDING</Text><Text class="mt-6 text-4xl text-black">$245.00</Text><View class="mt-8 bg-white p-5"><Text class="text-lg text-black">Coffee                    $12</Text></View><View class="mt-4 bg-white p-5"><Text class="text-lg text-black">Groceries               $89</Text></View><View class="mt-8 bg-black p-4"><Text class="text-center text-white">Add expense</Text></View></View>);

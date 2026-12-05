@@ -62,7 +62,16 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        val bundleDir = copyHostBundle()
+        // A debug-only, explicitly requested fixture bundle injected with run-as. Release builds always use assets.
+        val fixture = if (BuildConfig.DEBUG) {
+            when (intent?.data?.toString()) {
+                "morph0-debug://chat-fixture" -> File(filesDir, "chat-fixture")
+                "morph0-debug://home-fixture" -> File(filesDir, "home-fixture")
+                "morph0-debug://history-fixture" -> File(filesDir, "history-fixture")
+                else -> null
+            }
+        } else null
+        val bundleDir = if (fixture?.resolve("bundle.js")?.isFile == true) fixture else copyHostBundle()
         view = NshView(this)
         view.setErrorListener { Log.e(TAG, "Host NSH error: $it") }
         registerFonts(view)
