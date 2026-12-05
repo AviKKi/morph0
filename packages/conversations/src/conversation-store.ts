@@ -177,7 +177,10 @@ export function createConversationStore(files: HostFiles, options: ConversationS
 
     lastChoice: () => serial(async () => ({ ...((await load()).lastChoice ?? options.defaultChoice) })),
 
-    setTurnInFlight: (id, inFlight) => serial(() => update(id, () => ({ turnInFlight: inFlight }))),
+    setTurnInFlight: (id, inFlight, history) => serial(() => update(id, () => ({
+      turnInFlight: inFlight,
+      ...(history && { history: { ...history } }),
+    }))),
   };
 }
 
@@ -190,5 +193,5 @@ function titleFrom(text: string): string {
 }
 
 function publicMeta({ renamed: _, ...meta }: Indexed): ConversationMeta {
-  return { ...meta, choice: { ...meta.choice } };
+  return { ...meta, choice: { ...meta.choice }, ...(meta.history && { history: { ...meta.history } }) };
 }

@@ -1,5 +1,5 @@
 import { MAX_TITLE_LENGTH, UNTITLED } from "../conversations";
-import type { ConversationEntry, ConversationMeta, ConversationStore } from "../conversations";
+import type { ConversationEntry, ConversationHistory, ConversationMeta, ConversationStore } from "../conversations";
 import type { ConversationStoreWorld } from "../contract/conversation-store";
 import type { ModelChoice } from "../turn";
 
@@ -81,8 +81,10 @@ export class FakeConversationStore implements ConversationStore {
     return { ...(this.storage.lastChoice ?? this.defaultChoice) };
   }
 
-  async setTurnInFlight(id: string, inFlight: boolean) {
-    this.meta(id).turnInFlight = inFlight;
+  async setTurnInFlight(id: string, inFlight: boolean, history?: ConversationHistory) {
+    const meta = this.meta(id);
+    meta.turnInFlight = inFlight;
+    if (history) meta.history = { ...history };
   }
 
   private meta(id: string) {

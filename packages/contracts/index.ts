@@ -25,7 +25,7 @@ export { CRASH_CONSOLE_LINES, RUN_DRAFT_MS } from "./src/runtime";
 export type { ConsoleLevel, ConsoleLine, CrashReport, RunResult, Runtime, RuntimeError } from "./src/runtime";
 
 export { MAX_TITLE_LENGTH, UNTITLED } from "./src/conversations";
-export type { ConversationEntry, ConversationMeta, ConversationStore } from "./src/conversations";
+export type { ConversationEntry, ConversationHistory, ConversationMeta, ConversationStore } from "./src/conversations";
 
 export { HOST_PATH, HostFilesError } from "./src/files";
 export type { HostFiles } from "./src/files";

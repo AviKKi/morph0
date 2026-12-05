@@ -9,6 +9,9 @@ export type ConversationEntry =
   /** A message a turn produced (`TurnOutcome.messages`), stored verbatim. */
   | { type: "message"; message: Json; at: number };
 
+/** App and outcome from the log, indexed for the history drawer. */
+export type ConversationHistory = { app: string | null; failed: boolean };
+
 export type ConversationMeta = {
   id: string;
   /** From the first user message unless renamed; "New conversation" before one. */
@@ -23,6 +26,8 @@ export type ConversationMeta = {
    * it: the chat offers "Continue?".
    */
   turnInFlight: boolean;
+  /** Absent for conversations saved before the history summary was recorded. */
+  history?: ConversationHistory;
 };
 
 /** Longest title taken from a first message, in characters (the rest is cut with "…"). */
@@ -50,5 +55,5 @@ export interface ConversationStore {
   delete(id: string): Promise<void>;
   setChoice(id: string, choice: ModelChoice): Promise<void>;
   lastChoice(): Promise<ModelChoice>;
-  setTurnInFlight(id: string, inFlight: boolean): Promise<void>;
+  setTurnInFlight(id: string, inFlight: boolean, history?: ConversationHistory): Promise<void>;
 }

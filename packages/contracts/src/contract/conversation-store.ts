@@ -127,10 +127,13 @@ export function conversationStoreContract(name: string, makeWorld: () => Convers
       const b = await store.create();
       await store.setTurnInFlight(a.id, true);
       await store.setTurnInFlight(b.id, true);
-      await store.setTurnInFlight(b.id, false);
+      await store.setTurnInFlight(b.id, false, { app: "budget-tracker", failed: true });
       const restarted = await world.open();
       expect((await restarted.get(a.id)).turnInFlight).toBe(true);
-      expect((await restarted.get(b.id)).turnInFlight).toBe(false);
+      const completed = await restarted.get(b.id);
+      expect(completed.turnInFlight).toBe(false);
+      expect(completed.history).toEqual({ app: "budget-tracker", failed: true });
+      expect(completed.app).toBe(null);
     });
 
     test("everything survives a restart", async () => {
