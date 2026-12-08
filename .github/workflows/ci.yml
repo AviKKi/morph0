@@ -44,13 +44,22 @@ jobs:
             .cache/compiler
           key: nsh-${{ runner.os }}-${{ hashFiles('third_party/nsh/**', 'native/compiler/**', '!native/compiler/target/**') }}
           restore-keys: nsh-${{ runner.os }}-
+      # The CPython WASI release, and the execution .so plus guest assets, keyed by the pin and the crate.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .cache/python-wasi
+            .cache/execution
+          key: python-${{ runner.os }}-${{ hashFiles('third_party/python-wasi/**', 'native/execution/**', '!native/execution/target/**', 'scripts/build-execution.sh') }}
+          restore-keys: python-${{ runner.os }}-
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             native/compiler/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('native/compiler/Cargo.lock', 'third_party/nsh/**') }}
+            native/execution/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('native/compiler/Cargo.lock', 'native/execution/Cargo.lock', 'third_party/nsh/**') }}
           restore-keys: cargo-${{ runner.os }}-
 
       - run: pnpm install --frozen-lockfile
@@ -61,6 +70,8 @@ jobs:
 
       - name: On-device compiler (tests on the runner, then the arm64 .so)
         run: scripts/build-compiler.sh --test
+      - name: Python execution runtime (tests on the runner, then the arm64 .so and guest assets)
+        run: scripts/build-execution.sh --test
       - name: NSH Android runtime
         run: scripts/fetch-nsh-aar.sh
 

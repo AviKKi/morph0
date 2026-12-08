@@ -1,0 +1,57 @@
+[package]
+name = "morph0-execution"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+# libmorph0_execution.so: CPython 3.14.9 (WASI Preview 1) on Wasmtime 48.0.11, for the
+# `execute_python` tool (Morph0_Harness_Expansion_Spec.md §4, Milestone A).
+# Built by scripts/build-execution.sh. The device .so is runtime-only (no Cranelift): it loads
+# python.cwasm, precompiled on the build host by the `morph0-execution-tool` bin with the same
+# `engine_config()`. Guest pin: third_party/python-wasi/VERSION.
+[lib]
+name = "morph0_execution"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+# Cranelift, for the build-host tool that strips the guest, builds the stdlib zip and precompiles
+# python.cwasm. `all-arch` lets an x86_64 CI host emit aarch64 code. Never on for Android.
+compile = ["wasmtime/cranelift", "wasmtime/parallel-compilation", "wasmtime/all-arch"]
+
+[[bin]]
+name = "morph0-execution-tool"
+required-features = ["compile"]
+
+[dependencies]
+# 48 is a Wasmtime LTS line (patched 2026-12-04). Pinned exactly: guard.rs calls
+# wasmtime_wasi::p1::wasi_snapshot_preview1::*, which is public but documented as internal.
+wasmtime = { version = "=48.0.11", default-features = false, features = ["runtime", "std", "async"] }
+# p1 pulls in component-model and tokio through wasmtime-wasi's p2 layer; unavoidable in 48.
+wasmtime-wasi = { version = "=48.0.11", default-features = false, features = ["p1"] }
+wiggle = { version = "=48.0.11", default-features = false }
+bytes = "1"
+tokio = { version = "1", default-features = false, features = ["rt", "time", "macros"] }
+jni = "0.21"
+serde_json = "1"
+
+# Tests precompile the guest for this machine, so `cargo test` gets Cranelift without `--features
+# compile`. Dev-dependency features only reach test builds; the Android .so stays runtime-only.
+[dev-dependencies]
+wasmtime = { version = "=48.0.11", default-features = false, features = ["cranelift", "parallel-compilation", "all-arch"] }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
+# Unwind, so a panic in the engine glue becomes an error reply, not a dead Host (jni.rs).
+panic = "unwind"
+
+# The build-host tool (scripts/build-execution.sh): optimised Cranelift without fat LTO's build time.
+[profile.tool]
+inherits = "release"
+opt-level = 3
+lto = false
+codegen-units = 16
