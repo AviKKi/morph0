@@ -44,12 +44,38 @@ export function runningCard(name: string, args: Json): ToolCard {
         return "Running Python…";
       case "run_command":
         return `Running ${code(String(a.command ?? "a command"))} on ${code(commandTarget(a))}…`;
+      case "list_attachments":
+        return "Listing attachments…";
+      case "inspect_attachment":
+        return `Inspecting ${code(String(a.id ?? "an attachment"))}${inspectRange(a)}…`;
       default:
         return `${humanize(name)}…`;
     }
   })();
   // execute_python shows the Mini App card only once it committed to the Draft; run_command never changes one.
   return { text, problem: false, app: typeof a.app === "string" && name !== "execute_python" && name !== "run_command" ? a.app : null };
+}
+
+/** " p. 3–4", " lines 10–49", " rows 1–20": what an inspect_attachment call asked for. */
+function inspectRange(a: Args): string {
+  const pages = Array.isArray(a.pages) ? a.pages.map(Number) : [];
+  switch (a.kind) {
+    case "pdf_pages":
+    case "pdf_text":
+      return pages.length > 0 ? ` p. ${pages.join("–")}` : "";
+    case "text": {
+      const start = typeof a.startLine === "number" ? a.startLine : 1;
+      return ` lines ${start}–${start - 1 + (typeof a.lineCount === "number" ? a.lineCount : 200)}`;
+    }
+    case "csv": {
+      const start = typeof a.startRow === "number" ? a.startRow : 0;
+      return ` rows ${start + 1}–${start + (typeof a.rowCount === "number" ? a.rowCount : 20)}`;
+    }
+    case "image_crop":
+      return " (crop)";
+    default:
+      return "";
+  }
 }
 
 /** The card of the Host's own run of a Draft at the end of a turn (#32), while it runs. */
@@ -122,6 +148,22 @@ export function doneCard(name: string, args: Json, result: { isError: boolean; t
       return pythonCard(d, errors);
     case "run_command":
       return commandCard(a, d);
+    case "list_attachments": {
+      const total = typeof d.total === "number" ? d.total : 0;
+      return { text: total === 0 ? "No attachments" : `Listed ${plural(total, "attachment")}`, problem: false, app: null };
+    }
+    case "inspect_attachment": {
+      const what = code(typeof d.name === "string" ? d.name : String(a.id ?? "attachment"));
+      if (d.status === "unsupported") return { text: `Didn't view ${what}: the model can't view images`, problem: false, app: null };
+      const verb = a.kind === "image" || a.kind === "image_crop" || a.kind === "pdf_pages" ? "Viewed" : "Read";
+      const range = (() => {
+        if (a.kind === "pdf_pages") return Array.isArray(d.pages) ? ` p. ${(d.pages as number[]).join("–")}` : "";
+        if (a.kind === "text" && typeof d.startLine === "number" && typeof d.endLine === "number") return ` lines ${d.startLine}–${d.endLine}`;
+        if (a.kind === "csv" && typeof d.startRow === "number" && typeof d.rows === "number") return ` rows ${d.startRow + 1}–${d.startRow + d.rows}`;
+        return a.kind === "image_crop" ? " (crop)" : "";
+      })();
+      return { text: `${verb} ${what}${range}`, problem: false, app: null };
+    }
     default:
       return { text: humanize(name), problem: false, app: null };
   }
@@ -233,6 +275,8 @@ function failedLabel(name: string, a: Args): string {
       return "Couldn't run Python";
     case "run_command":
       return `Couldn't run ${code(String(a.command ?? "the command"))}`;
+    case "inspect_attachment":
+      return `Couldn't inspect ${code(String(a.id ?? "the attachment"))}`;
     default:
       return `${humanize(name)} failed`;
   }

@@ -127,7 +127,12 @@ export function createServices(): Services {
   });
   // The composer's attachments (C1), kept by Kotlin outside the Host's files.
   // A pick waits for the user to close the system picker: no host.call timeout.
-  const attachments = createAttachments(call, (event, listener) => host.on(event, listener), (name, data) => host.call(name, data ?? null, { timeout: 0 }));
+  const attachments = createAttachments(
+    call,
+    (event, listener) => host.on(event, listener),
+    (name, data) => host.call(name, data ?? null, { timeout: 0 }),
+    (name, data) => host.call(name, data ?? null, { timeout: 60_000 }),
+  );
   // execute_python (A2): a run answers when it ends, up to 120 s: no host.call timeout.
   const execution = createExecution(call, (name, data) => host.call(name, data ?? null, { timeout: 0 }));
   // Conversations (#24): a JSONL log each, plus an index, beside the Mini Apps. Deleting one deletes its

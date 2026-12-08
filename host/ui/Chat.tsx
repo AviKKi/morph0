@@ -166,6 +166,9 @@ export function Conversation(props: ConversationProps & { embedded?: boolean }) 
           </If>
           <If when={chat.files().length > 0}>
             <AttachmentManager files={chat.files} onRemove={chat.removeFile} onRetry={(id) => void chat.retryFile(id)} />
+            <Text testID="attachment-hint" class="mb-2 pl-1 text-sm text-muted-foreground">
+              Files are processed on your phone. Previews and parts the Agent asks to see may be sent to ChatGPT.
+            </Text>
           </If>
           <If when={chat.composerError()}>
             {(message) => <Text testID="composer-error" class="mb-2 pl-1 text-sm text-destructive">{message()}</Text>}

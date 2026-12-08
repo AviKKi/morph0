@@ -1,13 +1,14 @@
 // The composer's attachments over Kotlin's attachments.* host.calls and its attachments.state event.
-import type { Attachments, CommitResult, HostCall, PendingAttachment } from "@morph0/contracts";
+import type { AttachmentRef, Attachments, CommitResult, HostCall, InspectResult, Json, PendingAttachment } from "@morph0/contracts";
 
 /**
  * [Attachments] over the host channel. An import can end before the pick that started it has answered in
  * JS (the event can overtake the reply), so the last state of each file is kept and a pick or retry answers
  * with it. `pickCall` makes `attachments.pick`, which answers only once the user closes the picker: give it
- * no timeout (NSH's default of 30 s would drop a slow pick's files).
+ * no timeout (NSH's default of 30 s would drop a slow pick's files). `renderCall` makes `attachments.inspect`, which
+ * renders images and PDF pages on one Kotlin thread: give it 60 s.
  */
-export function createAttachments(call: HostCall, on: (event: string, listener: (data: unknown) => void) => () => void, pickCall: HostCall = call): Attachments {
+export function createAttachments(call: HostCall, on: (event: string, listener: (data: unknown) => void) => () => void, pickCall: HostCall = call, renderCall: HostCall = call): Attachments {
   const seen = new Map<string, PendingAttachment>();
   const listeners = new Set<(file: PendingAttachment) => void>();
   on("attachments.state", (data) => {
@@ -39,5 +40,8 @@ export function createAttachments(call: HostCall, on: (event: string, listener: 
     },
     deleteConversation: async (conversationId) => void (await call("attachments.deleteConversation", { conversationId })),
     prune: async (keep) => ((await call("attachments.prune", { keep: [...keep] })) as { removed: number }).removed,
+    list: async (conversationId) => ((await call("attachments.list", { conversationId })) as { refs: AttachmentRef[] }).refs,
+    inspect: async (conversationId, id, representation) =>
+      (await renderCall("attachments.inspect", { conversationId, id, representation } as unknown as Json)) as unknown as InspectResult,
   };
 }

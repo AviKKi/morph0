@@ -5,7 +5,6 @@
 // host.params.attachments false the chat has no attachment store.
 import { host, mount, View } from "nsh";
 import { FakeAttachments, FakeConversationStore } from "@morph0/contracts/fakes";
-import { userMessage } from "@morph0/turn-runner";
 import type { PendingAttachment, TurnOutcome, TurnRunner } from "@morph0/contracts";
 import { Conversation } from "../ui/Chat";
 import { createChat, DEFAULT_CHOICE } from "../ui/chat-state";
@@ -37,7 +36,7 @@ attachments.pick = async (options) => {
 };
 host.on("test.finish", () => attachments.ready("att-a-1", { metadata: { pageCount: 12 } }));
 
-const chat = createChat({ runner, userMessage, conversations: new FakeConversationStore(DEFAULT_CHOICE), ...(params.attachments === false ? {} : { attachments }) });
+const chat = createChat({ runner, conversations: new FakeConversationStore(DEFAULT_CHOICE), ...(params.attachments === false ? {} : { attachments }) });
 mount(() => (
   <View class="flex-1 bg-background">
     <Conversation chat={chat} embedded onClose={() => {}} onHistory={() => {}} onSignInAgain={() => {}} />

@@ -19,7 +19,7 @@ export type AgentToolsWorld = {
   execution: FakeExecution;
 };
 
-const text = (result: ToolResult) => result.content.map((c) => c.text).join("\n");
+const text = (result: ToolResult) => result.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n");
 const newApp: AgentToolParams["create_app"] = { name: "Budget Tracker", description: "Track spending.", icon: { emoji: "💰", color: "#22aa55" }, capabilities: ["storage"] };
 
 export function agentToolsContract(name: string, makeWorld: () => AgentToolsWorld | Promise<AgentToolsWorld>) {

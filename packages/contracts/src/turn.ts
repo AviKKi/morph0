@@ -16,6 +16,17 @@ export const DEFAULT_EFFORT: ReasoningEffort = "medium";
  */
 export type UserInput = { text: string; crash?: CrashReport; attachmentIds?: readonly string[] };
 
+/**
+ * What a model can take, as Morph0 has verified it on the endpoint it uses (spec §6.3): whether images
+ * may be sent at all, how a tool result's images reach it, and its context window in tokens.
+ */
+export type ModelCapabilities = {
+  vision: boolean;
+  /** `native`: inside the tool result; `user_message`: a synthetic user message after the batch; `none`: never. */
+  toolResultImages: "native" | "user_message" | "none";
+  contextWindow: number | null;
+};
+
 export type Usage = { inputTokens: number; outputTokens: number; totalTokens: number };
 
 /** Why a turn failed, and what the UI does about it. */
@@ -27,7 +38,9 @@ export type TurnError =
   /** No SSE event (not even a keep-alive) for the watchdog's time. Retryable. */
   | { kind: "stalled"; message: string }
   /** Anything else from the provider or the network. */
-  | { kind: "provider"; message: string; retryable: boolean };
+  | { kind: "provider"; message: string; retryable: boolean }
+  /** The Conversation's history alone no longer fits the model's context: nothing was sent. Never retried. */
+  | { kind: "context_limit"; message: string };
 
 export type TurnStatus = "completed" | "aborted" | "failed";
 
@@ -70,6 +83,11 @@ export type TurnRequest = {
   input: UserInput;
   /** The committed files of `input` (its `attachmentIds`), references and metadata only. */
   attachments?: readonly AttachmentRef[];
+  /**
+   * The current user message as the context projection built it (manifest, bounded previews, image blocks).
+   * Without it, the runner builds the plain text message from `input` and `attachments`.
+   */
+  prompt?: Json;
   choice: ModelChoice;
   systemPrompt: string;
   tools: readonly AgentTool[];

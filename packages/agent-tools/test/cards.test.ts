@@ -13,7 +13,7 @@ async function card(args: Record<string, unknown>, result: Partial<CommandResult
   const { tools } = createAgentTools({ apps, builder, runtime: new FakeRuntime(apps, builder), writeData: async () => {}, conversationId: "c1", confirmDiscard: async () => true, execution });
   execution.commandScript.push(result);
   const reply = await tools.run_command.execute("t", args as never);
-  const text = reply.content.map((c) => c.text).join("\n");
+  const text = reply.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n");
   const live = doneCard("run_command", args as Json, { isError: false, text, details: reply.details });
   // Rebuilt from what the Conversation stores (args and details, JSON round-tripped).
   const stored = JSON.parse(JSON.stringify({ args, details: reply.details }));
@@ -51,5 +51,19 @@ describe("run_command cards", () => {
 
   test("a refused request (the tool threw) is a problem card naming the command", () => {
     expect(doneCard("run_command", { command: "grep" }, { isError: true, text: "grep needs path.", details: null })).toEqual({ text: "Couldn't run `grep`: grep needs path.", problem: true, app: null });
+  });
+});
+
+describe("attachment cards", () => {
+  test("running and done, from args and the stored details alone", () => {
+    expect(runningCard("list_attachments", {}).text).toBe("Listing attachments…");
+    expect(runningCard("inspect_attachment", { id: "att-m1-a", kind: "pdf_pages", pages: [3, 4] }).text).toBe("Inspecting `att-m1-a` p. 3–4…");
+    const done = (args: Json, details: Json, isError = false) => doneCard("inspect_attachment", args, { isError, text: isError ? "The PDF is password-protected." : "", details });
+    expect(done({ id: "att-m1-a", kind: "pdf_pages", pages: [3, 4] }, { attachmentId: "att-m1-a", name: "report.pdf", pages: [3, 4] })).toEqual({ text: "Viewed `report.pdf` p. 3–4", problem: false, app: null });
+    expect(done({ id: "att-m1-a", kind: "text" }, { name: "notes.md", startLine: 1, endLine: 40 }).text).toBe("Read `notes.md` lines 1–40");
+    expect(done({ id: "att-m1-a", kind: "csv" }, { name: "a.csv", startRow: 0, rows: 20 }).text).toBe("Read `a.csv` rows 1–20");
+    expect(done({ id: "att-m1-a", kind: "image" }, { name: "p.jpg", status: "unsupported" }).text).toBe("Didn't view `p.jpg`: the model can't view images");
+    expect(done({ id: "att-m1-a", kind: "pdf_pages", pages: [1] }, null, true)).toEqual({ text: "Couldn't inspect `att-m1-a`: The PDF is password-protected.", problem: true, app: null });
+    expect(doneCard("list_attachments", {}, { isError: false, text: "", details: { total: 2, offset: 0, count: 2 } }).text).toBe("Listed 2 attachments");
   });
 });

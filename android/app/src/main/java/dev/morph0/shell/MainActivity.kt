@@ -49,6 +49,8 @@ class MainActivity : Activity() {
     private val io: ExecutorService = Executors.newSingleThreadExecutor()
     /** attachments.*: picked files' copies, commits and deletes, in order, off the UI thread. */
     private val attachmentIo: ExecutorService = Executors.newSingleThreadExecutor()
+    /** attachments.inspect: previews (image decodes, PDF pages) one at a time, apart from copies, never on the UI thread. */
+    private val attachmentRender: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "morph0-attachment-render") }
     private lateinit var documents: ActivityDocumentPicker
     /** execute_python's runs (plan A2): one at a time, blocking, never on the UI or JS thread. */
     private val python: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "morph0-python") }
@@ -143,6 +145,8 @@ class MainActivity : Activity() {
         documents = ActivityDocumentPicker(this)
         val imports = AttachmentImports(attachments, attachmentIo) { name, data -> ui.post { view.send(name, data) } }
         registerAttachmentCalls(router, documents, imports, attachmentIo)
+        // C2: list_attachments and inspect_attachment, and the current message's previews.
+        registerAttachmentInspectCalls(router, AttachmentInspector(attachments, AndroidAttachmentRenderer()), attachmentRender) { Log.i(TAG, it) }
         // execute_python (plan A2): staging and commits on io, with files.*, so a Draft commit is atomic.
         val workspace = ExecutionWorkspace(store.root, attachments, File(filesDir, "workspaces"), File(cacheDir, "execution"))
         io.execute { workspace.recover() }
@@ -292,6 +296,7 @@ class MainActivity : Activity() {
         pumps.shutdown()
         // Copies in flight stop; their .part files go at the next start (AttachmentStore.recover).
         attachmentIo.shutdownNow()
+        attachmentRender.shutdownNow()
         compile.shutdownNow()
         network.shutdownNow()
         devices.quitSafely()

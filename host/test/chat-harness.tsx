@@ -6,7 +6,7 @@ import { FakeAppStore, FakeBuilder, FakeProviderAuth, FakeRuntime, scriptedCodex
 import type { ScriptedReply } from "@morph0/contracts/fakes";
 import { createConversationStore } from "@morph0/conversations";
 import { createHostFiles } from "@morph0/host-files";
-import { createTurnRunner, userMessage } from "@morph0/turn-runner";
+import { createTurnRunner } from "@morph0/turn-runner";
 import type { CrashReport } from "@morph0/contracts";
 import { effect, host, mount, Storage } from "nsh";
 import { agentTurn } from "../agent";
@@ -75,5 +75,5 @@ effect(() => {
 (async () => {
   if (params.signedIn !== false) await auth.signIn(() => auth.approve());
   if (params.failNextRefresh) auth.failNextRefresh(params.failNextRefresh);
-  mount(() => <HostUI auth={auth} services={services} shell={{ ping: async () => "harness", openCustomTab: async () => {}, turnService: (running) => host.call("shell.turnService", { running }).then(() => {}) }} agent={{ runner, userMessage, tools: params.agentTools ? (id, app) => agentTurn(services, id, app) : undefined }} />);
+  mount(() => <HostUI auth={auth} services={services} shell={{ ping: async () => "harness", openCustomTab: async () => {}, turnService: (running) => host.call("shell.turnService", { running }).then(() => {}) }} agent={{ runner, tools: params.agentTools ? (id, app, model) => agentTurn(services, id, app, model) : undefined }} />);
 })();

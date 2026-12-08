@@ -3,9 +3,9 @@
 // compile-on-write, run_draft's report, nsh_docs).
 import { describe, expect, test } from "nsh/test";
 import { AGENT_TOOL_NAMES, STARTER_APP_TSX } from "@morph0/contracts";
-import type { Builder, CommandResult, Json, RunResult, Runtime, ToolResult } from "@morph0/contracts";
+import type { AttachmentMetadata, AttachmentMime, Builder, CommandResult, Json, ModelCapabilities, RunResult, Runtime, ToolResult } from "@morph0/contracts";
 import { agentToolsContract } from "@morph0/contracts/contract";
-import { FakeAppStore, FakeBuilder, FakeExecution, FakeRuntime } from "@morph0/contracts/fakes";
+import { FAKE_JPEG_BASE64, FakeAppStore, FakeAttachments, FakeBuilder, FakeExecution, FakeRuntime } from "@morph0/contracts/fakes";
 import { createAgentTools, NSH_DOCS } from "../index";
 import type { AgentToolsDeps } from "../index";
 
@@ -24,7 +24,7 @@ agentToolsContract("createAgentTools over fakes", () => {
   };
 });
 
-const text = (result: ToolResult) => result.content.map((c) => c.text).join("\n");
+const text = (result: ToolResult) => result.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n");
 const budget = { name: "Budget Tracker", description: "Track spending.", icon: { emoji: "💰", color: "#22aa55" }, capabilities: ["storage" as const] };
 
 function world(overrides: Partial<AgentToolsDeps> = {}) {
@@ -620,3 +620,91 @@ describe("editing an existing Mini App (#31)", () => {
   });
 });
 
+
+describe("list_attachments and inspect_attachment", () => {
+  const VISION: ModelCapabilities = { vision: true, toolResultImages: "native", contextWindow: 272_000 };
+
+  async function attached(files: { id: string; name: string; mime: AttachmentMime; metadata?: AttachmentMetadata }[]) {
+    const attachments = new FakeAttachments();
+    attachments.nextPick.push(files.map((f) => ({ id: f.id, displayName: f.name, mimeType: f.mime, sizeBytes: 100, copiedBytes: 0, state: "importing" as const })));
+    await attachments.pick({ conversationId: "c1", pendingBytes: 0, pendingCount: 0 });
+    for (const f of files) attachments.ready(f.id, f.metadata ? { metadata: f.metadata } : {});
+    await attachments.commit("c1", files.map((f) => f.id));
+    return attachments;
+  }
+  const FILES = [
+    { id: "att-m1-aaa", name: "notes.md", mime: "text/markdown" as const },
+    { id: "att-m2-bbb", name: "leave.csv", mime: "text/csv" as const, metadata: { columns: ["name", "days"] } },
+    { id: "att-m3-ccc", name: "photo.jpg", mime: "image/jpeg" as const, metadata: { width: 3024, height: 4032 } },
+    { id: "att-m4-ddd", name: "report.pdf", mime: "application/pdf" as const, metadata: { pageCount: 3 } },
+  ];
+
+  test("list_attachments: metadata, /inputs paths and representations, paginated; never contents", async () => {
+    const attachments = await attached(FILES);
+    attachments.contents.set("att-m1-aaa", "secret body");
+    const w = world({ attachments, capabilities: VISION });
+    const all = text(await w.tools.list_attachments.execute("t1", {}));
+    expect(all).toContain('att-m2-bbb "leave.csv" (text/csv, 100 bytes, columns: name, days) at /inputs/leave.csv. Representations: csv, text');
+    expect(all).toContain('att-m3-ccc "photo.jpg" (image/jpeg, 100 bytes, 3024×4032)');
+    expect(all).toContain("Representations: pdf_pages");
+    expect(all.includes("secret body")).toBe(false);
+    const page = await w.tools.list_attachments.execute("t2", { offset: 1, limit: 2 });
+    expect(page.details).toEqual({ total: 4, offset: 1, count: 2 });
+    expect(text(page)).toContain("Use offset=3 for more.");
+  });
+
+  test("without vision, image kinds aren't offered and inspect says so instead of sending one", async () => {
+    const attachments = await attached(FILES);
+    const w = world({ attachments });
+    expect(text(await w.tools.list_attachments.execute("t1", {}))).toContain("images can't be shown");
+    const result = await w.tools.inspect_attachment.execute("t2", { id: "att-m3-ccc", kind: "image" });
+    expect(result.content.some((c) => c.type === "image")).toBe(false);
+    expect(text(result)).toContain("can't view images");
+    expect(attachments.inspected.length).toBe(0);
+  });
+
+  test("text and CSV come back fenced as untrusted data, with how to continue", async () => {
+    const attachments = await attached(FILES);
+    attachments.contents.set("att-m1-aaa", "a\nb\nc\n");
+    attachments.contents.set("att-m2-bbb", "name,days\nAnn,3\nBo,2\n");
+    const w = world({ attachments });
+    const t = text(await w.tools.inspect_attachment.execute("t1", { id: "att-m1-aaa", kind: "text", startLine: 2, lineCount: 1 }));
+    expect(t).toContain('att-m1-aaa: lines 2-2');
+    expect(t).toContain("startLine=3 continues");
+    expect(t).toContain('<attachment_content id="att-m1-aaa" untrusted="true">\nb\n</attachment_content>');
+    expect(attachments.inspected[0].representation).toEqual({ kind: "text", startLine: 2, lineCount: 1, maxBytes: 24 * 1024 });
+    const c = await w.tools.inspect_attachment.execute("t2", { id: "att-m2-bbb", kind: "csv", rowCount: 1 });
+    expect(text(c)).toContain("name,days\nAnn,3\n</attachment_content>");
+    expect(text(c)).toContain("startRow=1 continues");
+  });
+
+  test("an image or PDF pages: image blocks with captions; details carry no base64", async () => {
+    const attachments = await attached(FILES);
+    const w = world({ attachments, capabilities: VISION });
+    const img = await w.tools.inspect_attachment.execute("t1", { id: "att-m3-ccc", kind: "image_crop", crop: { x: 1, y: 2, width: 30, height: 40 } });
+    expect(img.content.map((c) => c.type)).toEqual(["text", "image"]);
+    expect(img.content[1]).toEqual({ type: "image", data: FAKE_JPEG_BASE64, mimeType: "image/jpeg" });
+    expect(text(img)).toContain("crop 30×40 at (1, 2) of the 3024×4032 image");
+    const pdf = await w.tools.inspect_attachment.execute("t2", { id: "att-m4-ddd", kind: "pdf_pages", pages: [2, 3] });
+    expect(pdf.content.map((c) => c.type)).toEqual(["text", "image", "text", "image"]);
+    expect(pdf.details).toMatchObject({ attachmentId: "att-m4-ddd", name: "report.pdf", pages: [2, 3], pageCount: 3 });
+    expect(JSON.stringify([img.details, pdf.details]).includes(FAKE_JPEG_BASE64)).toBe(false);
+  });
+
+  test("failures are errors the Agent can act on; wrong kinds and missing fields are refused", async () => {
+    const attachments = await attached(FILES);
+    const w = world({ attachments, capabilities: VISION });
+    await expect(w.tools.inspect_attachment.execute("t1", { id: "att-m4-ddd", kind: "pdf_pages", pages: [9] })).rejects.toThrow("3 pages");
+    await expect(w.tools.inspect_attachment.execute("t2", { id: "att-m1-aaa", kind: "image" })).rejects.toThrow("list_attachments");
+    await expect(w.tools.inspect_attachment.execute("t3", { id: "att-m3-ccc", kind: "image_crop" })).rejects.toThrow("needs crop");
+    await expect(w.tools.inspect_attachment.execute("t4", { id: "att-z9-zzz", kind: "text" })).rejects.toThrow("No attachment att-z9-zzz");
+    attachments.nextInspect = { ok: false, code: "encrypted", message: "locked" };
+    await expect(w.tools.inspect_attachment.execute("t5", { id: "att-m4-ddd", kind: "pdf_pages", pages: [1] })).rejects.toThrow("password-protected");
+  });
+
+  test("without the attachments seam they say so", async () => {
+    const w = world();
+    expect(text(await w.tools.list_attachments.execute("t1", {}))).toContain("aren't available");
+    await expect(w.tools.inspect_attachment.execute("t2", { id: "att-m1-aaa", kind: "text" })).rejects.toThrow("aren't available");
+  });
+});

@@ -368,19 +368,29 @@ class AttachmentStore(val root: File, private val probe: AttachmentProbe, privat
     /** A Conversation's committed attachments: the id → logical path map C2's `/inputs` reads. */
     fun committedRefs(conversationId: String): List<AttachmentRefData> {
         requireConversation(conversationId)
-        return File(root, conversationId).listFiles().orEmpty().sortedBy { it.name }.mapNotNull { dir ->
-            val ref = File(dir, REF)
-            if (!ref.isFile) return@mapNotNull null
-            try {
-                val json = JSONObject(ref.readText())
-                AttachmentRefData(
-                    json.getString("id"), json.getString("conversationId"), json.getString("displayName"), json.getString("mimeType"),
-                    json.getLong("sizeBytes"), json.getString("sha256"), json.getString("workspacePath"),
-                    AttachmentMetadata.fromJson(json.optJSONObject("metadata")),
-                )
-            } catch (e: Exception) {
-                null
-            }
+        return File(root, conversationId).listFiles().orEmpty().sortedBy { it.name }.mapNotNull { readRef(File(it, REF)) }
+    }
+
+    /** One committed attachment's reference, or null when the Conversation has no such (whole) attachment. */
+    fun refOf(conversationId: String, attachmentId: String): AttachmentRefData? {
+        requireConversation(conversationId)
+        requireAttachment(attachmentId)
+        val dir = File(File(root, conversationId), attachmentId)
+        if (!File(dir, "original").isFile) return null
+        return readRef(File(dir, REF))?.takeIf { it.id == attachmentId && it.conversationId == conversationId }
+    }
+
+    private fun readRef(ref: File): AttachmentRefData? {
+        if (!ref.isFile) return null
+        return try {
+            val json = JSONObject(ref.readText())
+            AttachmentRefData(
+                json.getString("id"), json.getString("conversationId"), json.getString("displayName"), json.getString("mimeType"),
+                json.getLong("sizeBytes"), json.getString("sha256"), json.getString("workspacePath"),
+                AttachmentMetadata.fromJson(json.optJSONObject("metadata")),
+            )
+        } catch (e: Exception) {
+            null
         }
     }
 

@@ -15,14 +15,17 @@
 // Attachments (C1): files picked into the composer import in Kotlin (`ChatDeps.attachments`) and show their
 // progress; a send waits for none, commits the ready ones to the Conversation, and logs their references
 // with the user's message. Edit-and-resend and regenerate reuse those references.
+// Context projection (C2): each turn's model messages are built from the log (`projectTurn`): the current
+// message's attachments get a manifest and bounded previews, older ones references. The log never changes.
 import { autoRunningCard, doneCard, runningCard } from "@morph0/agent-tools";
 import type { AutoRun, ToolCard } from "@morph0/agent-tools";
 import { DEFAULT_EFFORT, UNTITLED } from "@morph0/contracts";
 import type {
-  AgentTool, AttachmentMime, AttachmentRef, Attachments, ConversationEntry, ConversationHistory, ConversationMeta, ConversationStore, CrashReport, Json, ModelChoice, TurnError, TurnEvent, TurnOutcome, TurnRunner, Usage, UserInput, PendingAttachment,
+  AgentTool, AttachmentMime, AttachmentRef, Attachments, ConversationEntry, ConversationHistory, ConversationMeta, ConversationStore, CrashReport, Json, ModelCapabilities, ModelChoice, TurnError, TurnEvent, TurnOutcome, TurnRunner, Usage, UserInput, PendingAttachment,
 } from "@morph0/contracts";
 import { signal } from "nsh";
 import type { Signal } from "nsh";
+import { projectTurn } from "../context";
 import { contextWindowOf, isNearlyFull, MODELS } from "./models";
 import type { Working } from "./working";
 
@@ -166,14 +169,15 @@ export type TurnTools = {
 export const HOST_NOTE = "morph0HostNote";
 
 /**
- * The Agent's side of a chat: the turn runner, what a user's message is in a Conversation's history, and
- * the tools a turn of a Conversation gets (none, and the short prompt, without it).
+ * The Agent's side of a chat: the turn runner and the tools a turn of a Conversation gets (none, and the
+ * short prompt, without it). The model messages come from the context projection (host/context.ts).
  */
 export type AgentDeps = {
   runner: TurnRunner;
-  userMessage: (input: UserInput, at?: number, attachments?: readonly AttachmentRef[]) => Json;
-  /** `app`: the Mini App the Conversation was opened for ("Edit with chat", #31), whose context the turn starts with. */
-  tools?: (conversationId: string, app: string | null) => TurnTools | Promise<TurnTools>;
+  /** `app`: the Mini App the Conversation was opened for ("Edit with chat", #31), whose context the turn starts with; `model`: the turn's model. */
+  tools?: (conversationId: string, app: string | null, model: string) => TurnTools | Promise<TurnTools>;
+  /** What each model may be sent; the verified flag (turn-runner's `modelCapabilities`) by default. */
+  capabilities?: (model: string) => ModelCapabilities;
 };
 
 /**
@@ -353,10 +357,19 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
       // A new Conversation takes its choice from the store (the last one made) before its first turn.
       // The edit locks' owner: the Conversation, or (it couldn't be saved) a name for this turn alone.
       const conversation = (await ensureCreated()) ?? `unsaved-${rowId("c")}`;
-      turn = (await deps.tools?.(conversation, app)) ?? null;
-      const messages = entries.slice(0, at).map((e) => historyOf(e, deps));
+      const model = choice().model;
+      turn = (await deps.tools?.(conversation, app, model)) ?? null;
       const systemPrompt = turn?.systemPrompt ?? SYSTEM_PROMPT;
-      outcome = await deps.runner.run({ messages, input, ...(attachments?.length ? { attachments } : {}), choice: choice(), systemPrompt, tools: turn?.tools ?? [], signal: controller.signal }, onEvent);
+      const tools = turn?.tools ?? [];
+      const projection = await projectTurn({
+        entries: entries.slice(0, at + 1), at, model, conversationId: conversation.startsWith("unsaved-") ? null : conversation,
+        attachments: deps.attachments, systemPrompt, tools, ...(deps.capabilities ? { capabilities: deps.capabilities(model) } : {}),
+      });
+      // Over the context window: nothing is sent; the reply says to start a new Conversation.
+      if (!projection.ok) outcome = { status: "failed", messages: [], error: projection.error, usage: null };
+      else {
+        outcome = await deps.runner.run({ messages: projection.history, prompt: projection.prompt, input, ...(attachments?.length ? { attachments } : {}), choice: choice(), systemPrompt, tools, signal: controller.signal }, onEvent);
+      }
       // Files changed and never run: the Host runs them now, before the turn lets go of its Mini Apps.
       const unrun = turn?.unrun?.() ?? [];
       if (outcome.status === "completed" && turn?.autoRun && unrun.length > 0) {
@@ -606,12 +619,6 @@ function userEntry(text: string, crash: CrashReport | null, refs: readonly Attac
   return { type: "user", input: { ...input, attachmentIds: refs.map((r) => r.id) }, attachments: refs, at: Date.now() };
 }
 
-/** A log entry as the model is sent it: the user's message as the runner makes it, turn messages verbatim. */
-function historyOf(entry: ConversationEntry, agent: AgentDeps): Json {
-  if (entry.type !== "user") return entry.message;
-  return entry.attachments?.length ? agent.userMessage(entry.input, entry.at, entry.attachments) : agent.userMessage(entry.input, entry.at);
-}
-
 function newReply(): ReplyRow {
   return replyRow("waiting", "", null);
 }
@@ -760,6 +767,8 @@ function endingOf(outcome: TurnOutcome): ReplyEnding | null {
       return { kind: "failed", message: error.message, retryable: true };
     case "provider":
       return { kind: "failed", message: error.message, retryable: error.retryable };
+    case "context_limit":
+      return { kind: "failed", message: error.message, retryable: false };
   }
 }
 

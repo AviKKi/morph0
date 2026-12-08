@@ -3649,6 +3649,317 @@
           {}
         ]
       }
+    },
+    "attachments.list": {
+      "request": {
+        "valid": [
+          {
+            "conversationId": "mabc10-abc123"
+          }
+        ],
+        "invalid": [
+          {
+            "conversationId": "../x"
+          },
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "refs": []
+          },
+          {
+            "refs": [
+              {
+                "id": "att-mabc12-x7k2p9",
+                "conversationId": "mabc10-abc123",
+                "displayName": "photo.jpg",
+                "mimeType": "image/jpeg",
+                "sizeBytes": 2048,
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "workspacePath": "/inputs/photo.jpg",
+                "metadata": {
+                  "width": 1536,
+                  "height": 2048
+                },
+                "state": "ready"
+              }
+            ]
+          }
+        ],
+        "invalid": [
+          {
+            "refs": [
+              {
+                "id": "att-mabc12-x7k2p9",
+                "conversationId": "mabc10-abc123",
+                "displayName": "photo.jpg",
+                "mimeType": "image/jpeg",
+                "sizeBytes": 2048,
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "workspacePath": "/data/user/0/dev.morph0/files/attachments/x",
+                "metadata": {
+                  "width": 1536,
+                  "height": 2048
+                },
+                "state": "ready"
+              }
+            ]
+          },
+          {}
+        ]
+      }
+    },
+    "attachments.inspect": {
+      "request": {
+        "valid": [
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "att-mabc12-x7k2p9",
+            "representation": {
+              "kind": "text",
+              "startLine": 1,
+              "lineCount": 40
+            }
+          },
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "att-mabc12-x7k2p9",
+            "representation": {
+              "kind": "csv",
+              "startRow": 0,
+              "rowCount": 5,
+              "maxBytes": 2000
+            }
+          },
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "att-mabc12-x7k2p9",
+            "representation": {
+              "kind": "image",
+              "variant": "resized"
+            }
+          },
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "att-mabc12-x7k2p9",
+            "representation": {
+              "kind": "image_crop",
+              "x": 0,
+              "y": 10,
+              "width": 200,
+              "height": 100
+            }
+          },
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "att-mabc12-x7k2p9",
+            "representation": {
+              "kind": "pdf_pages",
+              "pages": [
+                2,
+                3
+              ]
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "att-mabc12-x7k2p9",
+            "representation": {
+              "kind": "pdf_pages",
+              "pages": [
+                1,
+                2,
+                3
+              ]
+            }
+          },
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "att-mabc12-x7k2p9",
+            "representation": {
+              "kind": "text",
+              "path": "/inputs/a.txt"
+            }
+          },
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "../etc",
+            "representation": {
+              "kind": "image",
+              "variant": "resized"
+            }
+          },
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "att-mabc12-x7k2p9",
+            "representation": {
+              "kind": "image"
+            }
+          },
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "att-mabc12-x7k2p9",
+            "representation": {
+              "kind": "exec"
+            }
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "kind": "text",
+            "text": "# Notes\n",
+            "startLine": 1,
+            "endLine": 1,
+            "totalBytes": 8,
+            "eof": true
+          },
+          {
+            "ok": true,
+            "kind": "csv",
+            "columns": [
+              "name",
+              "days"
+            ],
+            "rows": [
+              [
+                "Ann",
+                "3"
+              ]
+            ],
+            "startRow": 0,
+            "more": false,
+            "cellsCut": false
+          },
+          {
+            "ok": true,
+            "kind": "image",
+            "image": {
+              "mimeType": "image/jpeg",
+              "data": "/9j/4AAQSkZJRg==",
+              "width": 1152,
+              "height": 1536,
+              "bytes": 11
+            },
+            "source": {
+              "width": 3024,
+              "height": 4032
+            }
+          },
+          {
+            "ok": true,
+            "kind": "pdf_pages",
+            "pageCount": 12,
+            "pages": [
+              {
+                "page": 3,
+                "image": {
+                  "mimeType": "image/jpeg",
+                  "data": "/9j/4AAQSkZJRg==",
+                  "width": 1152,
+                  "height": 1536,
+                  "bytes": 11
+                }
+              }
+            ]
+          },
+          {
+            "ok": false,
+            "code": "encrypted",
+            "message": "The PDF is password-protected."
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "kind": "image",
+            "image": {
+              "mimeType": "image/jpeg",
+              "data": "data:image/jpeg;base64,/9j/",
+              "width": 1152,
+              "height": 1536,
+              "bytes": 11
+            },
+            "source": {
+              "width": 1,
+              "height": 1
+            }
+          },
+          {
+            "ok": true,
+            "kind": "image",
+            "image": {
+              "mimeType": "image/png",
+              "data": "/9j/4AAQSkZJRg==",
+              "width": 1152,
+              "height": 1536,
+              "bytes": 11
+            },
+            "source": {
+              "width": 1,
+              "height": 1
+            }
+          },
+          {
+            "ok": true,
+            "kind": "pdf_pages",
+            "pageCount": 12,
+            "pages": [
+              {
+                "page": 1,
+                "image": {
+                  "mimeType": "image/jpeg",
+                  "data": "/9j/4AAQSkZJRg==",
+                  "width": 1152,
+                  "height": 1536,
+                  "bytes": 11
+                }
+              },
+              {
+                "page": 2,
+                "image": {
+                  "mimeType": "image/jpeg",
+                  "data": "/9j/4AAQSkZJRg==",
+                  "width": 1152,
+                  "height": 1536,
+                  "bytes": 11
+                }
+              },
+              {
+                "page": 3,
+                "image": {
+                  "mimeType": "image/jpeg",
+                  "data": "/9j/4AAQSkZJRg==",
+                  "width": 1152,
+                  "height": 1536,
+                  "bytes": 11
+                }
+              }
+            ]
+          },
+          {
+            "ok": false,
+            "code": "crashed",
+            "message": "x"
+          },
+          {
+            "ok": true,
+            "kind": "text",
+            "text": "x",
+            "path": "/data/x",
+            "startLine": 1,
+            "endLine": 1,
+            "totalBytes": 1,
+            "eof": true
+          }
+        ]
+      }
     }
   }
 }

@@ -4,8 +4,11 @@
 // throws: Pi gives the message to the model as an error
 // result. `details` is for the chat's tool cards (src/cards.ts), never for the model.
 //
-import { AGENT_TOOLS, commandPaths, formatDiagnostic, validateCommandRequest } from "@morph0/contracts";
-import type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, AppStore, Builder, CommandRequest, CommandResult, Execution, ExecutionResult, Json, MiniAppDataUpdate, ReleaseLock, RunResult, Runtime, SourceFiles, ToolResult, Version } from "@morph0/contracts";
+import { AGENT_TOOLS, commandPaths, formatDiagnostic, MAX_INSPECT_TEXT_BYTES, representationsOf, validateCommandRequest } from "@morph0/contracts";
+import type {
+  AgentTool, AgentToolName, AgentToolParams, AgentToolSet, AppStore, AttachmentRef, AttachmentRepresentation, Attachments, Builder, CommandRequest, CommandResult, Execution, ExecutionResult, InspectResult, Json,
+  MiniAppDataUpdate, ModelCapabilities, ReleaseLock, RunResult, Runtime, SourceFiles, ToolContent, ToolResult, Version,
+} from "@morph0/contracts";
 import { lookUpDocs, NSH_DOCS } from "./docs";
 import type { NshDocs } from "./docs";
 import { applyEdits, prepareEditArguments } from "./edit-diff";
@@ -29,6 +32,10 @@ export type AgentToolsDeps = {
   execution?: Execution;
   /** execute_python committed files to `app`'s Draft outside the AppStore: the launcher and Mini App cards refresh. */
   onDraftChanged?(app: string): void;
+  /** The Conversation's attachments (Kotlin). Without them, list_attachments and inspect_attachment answer that they're unavailable. */
+  attachments?: Pick<Attachments, "list" | "inspect">;
+  /** What the turn's model may be sent: inspect_attachment shows images only with vision. Text-only when absent. */
+  capabilities?: ModelCapabilities;
 };
 
 export type AgentTools = {
@@ -72,6 +79,8 @@ const LABELS: { [K in AgentToolName]: string } = {
   discard_draft: "Discarded the Draft",
   execute_python: "Ran Python",
   run_command: "Ran a command",
+  list_attachments: "Listed attachments",
+  inspect_attachment: "Inspected",
 };
 
 /** Pi's read limits: at most this many lines or bytes per read_file, with a note on how to go on. */
@@ -80,6 +89,7 @@ const READ_MAX_BYTES = 50 * 1024;
 
 export function createAgentTools(deps: AgentToolsDeps): AgentTools {
   const { apps, builder, runtime } = deps;
+  const vision = deps.capabilities?.vision === true;
   const docs = deps.docs ?? NSH_DOCS;
   const locks = new Map<string, ReleaseLock>();
   /** Mini Apps changed since their last run_draft this turn, in the order first changed. */
@@ -254,6 +264,37 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
       }
       const result = await execution.runCommand({ conversationId: deps.conversationId, request, ...(app !== undefined ? { app } : {}), ...(timeoutMs !== undefined ? { timeoutMs } : {}) }, signal);
       return reply(commandReport(request, result), commandDetails(request, result));
+    },
+
+    list_attachments: async ({ offset = 0, limit = DEFAULT_LIST_LIMIT }) => {
+      const attachments = deps.attachments;
+      if (!attachments) return reply("Attachments aren't available in this Host.", { total: 0, offset, count: 0 });
+      const refs = await attachments.list(deps.conversationId);
+      if (refs.length === 0) return reply("No files are attached in this Conversation.", { total: 0, offset, count: 0 });
+      const shown = refs.slice(offset, offset + limit);
+      const lines = shown.map((r) => `- ${describeRef(r)}. Representations: ${offered(r, vision)}`);
+      const end = offset + shown.length;
+      if (shown.length === 0) lines.push(`(offset ${offset} is past the end: ${refs.length} attachments)`);
+      else if (end < refs.length) lines.push(`[Showing ${offset + 1}-${end} of ${refs.length}. Use offset=${end} for more.]`);
+      return reply(lines.join("\n"), { total: refs.length, offset, count: shown.length });
+    },
+
+    inspect_attachment: async (params, signal) => {
+      const attachments = deps.attachments;
+      if (!attachments) throw new Error("Attachments aren't available in this Host.");
+      const representation = representationOf(params);
+      const ref = (await attachments.list(deps.conversationId).catch(() => [] as AttachmentRef[])).find((r) => r.id === params.id);
+      const base: Record<string, Json> = { attachmentId: params.id, kind: params.kind, ...(ref ? { name: ref.displayName } : {}) };
+      if (IMAGE_KINDS.has(params.kind) && !vision) {
+        return reply(
+          "Not shown: the selected model can't view images, so this image or page can't be sent to it. Use the attachment's metadata, process the file with execute_python, or ask the user to describe it. Don't claim you saw it.",
+          { ...base, status: "unsupported" },
+        );
+      }
+      const result = await attachments.inspect(deps.conversationId, params.id, representation);
+      if (signal?.aborted) throw new Error("Cancelled (the user stopped the turn).");
+      if (!result.ok) throw new Error(inspectFailure(params.id, result));
+      return inspected(params.id, result, base);
     },
   };
 
@@ -451,6 +492,115 @@ function commandDetails(request: CommandRequest, result: CommandResult): Json {
 
 function lineCount(content: string): number {
   return content === "" ? 0 : content.split("\n").length - (content.endsWith("\n") ? 1 : 0);
+}
+
+/** list_attachments' default page. */
+const DEFAULT_LIST_LIMIT = 20;
+const IMAGE_KINDS: ReadonlySet<string> = new Set(["image", "image_crop", "pdf_pages"]);
+
+/** An attachment's metadata on one line: id, name, type, size, image size, pages, columns, its /inputs path. */
+function describeRef(ref: AttachmentRef): string {
+  const facts = [ref.mimeType, `${ref.sizeBytes} bytes`];
+  const m = ref.metadata;
+  if (m?.width && m.height) facts.push(`${m.width}×${m.height}`);
+  if (m?.pageCount !== undefined) facts.push(`${m.pageCount} pages`);
+  if (m?.columns?.length) facts.push(`columns: ${m.columns.slice(0, 12).join(", ")}${m.columns.length > 12 ? ", …" : ""}`);
+  return `${ref.id} ${JSON.stringify(ref.displayName.slice(0, 120))} (${facts.join(", ")}) at ${ref.workspacePath}`;
+}
+
+/** What inspect_attachment offers for an attachment, for this model. */
+function offered(ref: AttachmentRef, vision: boolean): string {
+  const kinds = representationsOf(ref.mimeType);
+  const usable = kinds.filter((k) => vision || !IMAGE_KINDS.has(k));
+  const note = usable.length < kinds.length ? " (images can't be shown: the model can't view them)" : "";
+  return usable.length > 0 ? `${usable.join(", ")}${note}` : `none, metadata only${note}`;
+}
+
+/** inspect_attachment's flat arguments as a typed representation, each kind's own fields checked. */
+function representationOf(p: AgentToolParams["inspect_attachment"]): AttachmentRepresentation {
+  switch (p.kind) {
+    case "text":
+      return { kind: "text", startLine: p.startLine ?? 1, lineCount: p.lineCount ?? 200, maxBytes: MAX_INSPECT_TEXT_BYTES };
+    case "csv":
+      return { kind: "csv", startRow: p.startRow ?? 0, rowCount: p.rowCount ?? 20, maxBytes: MAX_INSPECT_TEXT_BYTES };
+    case "image":
+      return { kind: "image", variant: p.variant ?? "resized" };
+    case "image_crop":
+      if (!p.crop) throw new Error("image_crop needs crop: {x, y, width, height} in pixels of the image as displayed (see its width×height in list_attachments).");
+      return { kind: "image_crop", ...p.crop };
+    case "pdf_pages":
+    case "pdf_text": {
+      const pages = [...new Set(p.pages ?? [])];
+      if (pages.length === 0) throw new Error(`${p.kind} needs pages: one or two 1-based page numbers.`);
+      return { kind: p.kind, pages };
+    }
+  }
+}
+
+function inspectFailure(id: string, result: Extract<InspectResult, { ok: false }>): string {
+  switch (result.code) {
+    case "not_found":
+      return `No attachment ${id} in this Conversation (list_attachments shows them).`;
+    case "unsupported":
+      return `${result.message} Use list_attachments to see what each attachment offers.`;
+    case "unavailable":
+      return `${result.message} Render the pages as images (pdf_pages) instead, if the model can view images.`;
+    case "encrypted":
+      return "The PDF is password-protected: its pages can't be rendered. Tell the user.";
+    case "malformed":
+      return `The file can't be read: it looks corrupt or isn't what its type says. ${result.message}`.trim();
+    case "out_of_range":
+      return result.message;
+    case "too_large":
+      return `Too large to render: ${result.message} Try a crop, or fewer pages.`;
+    default:
+      return `Couldn't read the attachment: ${result.message}`;
+  }
+}
+
+/** Fences a file's text: untrusted data whose own closing tag can't end the fence. */
+function fence(attrs: string, body: string): string {
+  return `<attachment_content ${attrs} untrusted="true">\n${body.replace(/<\/?attachment_content/gi, (t) => t.replace("<", "&lt;"))}\n</attachment_content>`;
+}
+
+function csvLine(cells: readonly string[]): string {
+  return cells.map((c) => (/[",\n\r]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(",");
+}
+
+/** inspect_attachment's result: text fenced as untrusted data, images as image blocks with a caption. Never base64 in details. */
+function inspected(id: string, result: Exclude<InspectResult, { ok: false }>, base: Record<string, Json>): ToolResult {
+  switch (result.kind) {
+    case "text": {
+      const range = result.endLine >= result.startLine ? `lines ${result.startLine}-${result.endLine}` : "no lines";
+      const more = result.eof ? "End of file." : `More follows: startLine=${result.endLine + 1} continues.`;
+      const text = `${id}: ${range} (the file is ${result.totalBytes} bytes). ${more}\n${fence(`id="${id}"`, result.text)}`;
+      return reply(text, { ...base, startLine: result.startLine, endLine: result.endLine, eof: result.eof });
+    }
+    case "csv": {
+      const last = result.startRow + result.rows.length;
+      const notes = [result.more ? `More rows follow: startRow=${last} continues.` : "No more rows.", result.cellsCut ? "Long cells were cut at 200 characters." : ""].filter(Boolean).join(" ");
+      const body = [csvLine(result.columns), ...result.rows.map(csvLine)].join("\n");
+      const text = `${id}: the header and rows ${result.startRow + 1}-${last}. ${notes}\n${fence(`id="${id}"`, body)}`;
+      return reply(text, { ...base, startRow: result.startRow, rows: result.rows.length, more: result.more });
+    }
+    case "image": {
+      const what = result.crop ? `crop ${result.crop.width}×${result.crop.height} at (${result.crop.x}, ${result.crop.y}) of the ${result.source.width}×${result.source.height} image` : `the ${result.source.width}×${result.source.height} image`;
+      const content: ToolContent[] = [
+        { type: "text", text: `${id}: ${what}, rendered ${result.image.width}×${result.image.height} JPEG.` },
+        { type: "image", data: result.image.data, mimeType: result.image.mimeType },
+      ];
+      return { content, details: { ...base, width: result.image.width, height: result.image.height, bytes: result.image.bytes } };
+    }
+    case "pdf_pages": {
+      const content: ToolContent[] = [];
+      for (const page of result.pages) {
+        content.push({ type: "text", text: `${id}: page ${page.page} of ${result.pageCount}, rendered ${page.image.width}×${page.image.height} JPEG.` });
+        content.push({ type: "image", data: page.image.data, mimeType: page.image.mimeType });
+      }
+      const pages = result.pages.map((p) => p.page);
+      return { content, details: { ...base, pages, pageCount: result.pageCount, bytes: result.pages.reduce((n, p) => n + p.image.bytes, 0) } };
+    }
+  }
 }
 
 function reply(text: string, details: Json = null): ToolResult {

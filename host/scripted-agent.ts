@@ -13,8 +13,13 @@
 // its real sign-in screen, the scripted device code approves itself APPROVE_AFTER_MS after it is shown (as
 // a person would in the browser), and the fake session is kept in `test/fake-tokens.json`, so it outlives
 // a restart as a real one does.
-import type { DeviceCode, HostFiles, JsonObject, ProviderAuth, TokenStore } from "@morph0/contracts";
+//
+// With `"vision": true` the turns treat the model as able to view images (vision ships off until the live
+// smoke verifies it), so a device check can render image and PDF previews; with `"record": true` each request
+// body is written to `test/codex-requests/<n>.json` (scripts/e2e-attachments.sh).
+import type { DeviceCode, HostFiles, JsonObject, ModelCapabilities, ProviderAuth, TokenStore } from "@morph0/contracts";
 import { codexReplies, FakeProviderAuth, FakeTokenStore, scriptedCodex } from "@morph0/contracts/fakes";
+import { modelCapabilities } from "@morph0/turn-runner";
 
 export const SCRIPT_PATH = "test/codex-script.json";
 export const TOKENS_PATH = "test/fake-tokens.json";
@@ -22,10 +27,14 @@ export const TOKENS_PATH = "test/fake-tokens.json";
 export const APPROVE_AFTER_MS = 3000;
 
 type Step = { tool: string; args: JsonObject } | { text: string };
-type Script = { steps: Step[]; signIn?: "device-code" };
+type Script = { steps: Step[]; signIn?: "device-code"; vision?: boolean; record?: boolean };
+
+export const REQUESTS_PATH = "test/codex-requests";
 
 /** The scripted session and backend, or null when there is no script (always, outside a device check). */
-export async function scriptedAgent(files: HostFiles): Promise<{ auth: ProviderAuth; fetch: typeof globalThis.fetch } | null> {
+export async function scriptedAgent(
+  files: HostFiles,
+): Promise<{ auth: ProviderAuth; fetch: typeof globalThis.fetch; capabilities?: (model: string) => ModelCapabilities } | null> {
   const text = await files.read(SCRIPT_PATH).catch(() => null);
   if (text === null) return null;
   let script: Script;
@@ -48,8 +57,17 @@ export async function scriptedAgent(files: HostFiles): Promise<{ auth: ProviderA
     auth = new FakeProviderAuth(new FakeTokenStore());
     await auth.signIn(() => auth.approve());
   }
-  console.warn(`scripted Agent: ${steps.length} scripted Codex replies from ${SCRIPT_PATH}${script.signIn ? `, sign-in by ${script.signIn}` : ""}`);
-  return { auth, fetch: scriptedCodex(replies).fetch };
+  console.warn(`scripted Agent: ${steps.length} scripted Codex replies from ${SCRIPT_PATH}${script.signIn ? `, sign-in by ${script.signIn}` : ""}${script.vision ? ", vision" : ""}${script.record ? ", recording requests" : ""}`);
+  const backend = scriptedCodex(replies).fetch;
+  let sent = 0;
+  const fetch: typeof globalThis.fetch = script.record
+    ? async (input, init) => {
+        if (typeof init?.body === "string") await files.write(`${REQUESTS_PATH}/${++sent}.json`, init.body);
+        return backend(input, init);
+      }
+    : backend;
+  const capabilities = script.vision ? (model: string): ModelCapabilities => ({ ...modelCapabilities(model), vision: true, toolResultImages: "native" }) : undefined;
+  return { auth, fetch, ...(capabilities ? { capabilities } : {}) };
 }
 
 /** A FakeProviderAuth whose device code is approved a moment after it is shown. */

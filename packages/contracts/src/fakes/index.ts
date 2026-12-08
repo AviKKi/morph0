@@ -13,6 +13,6 @@ export type { CodexEvent, RecordedRequest, ScriptedCodex, ScriptedReply } from "
 export { FakeTurnRunner, fakeTurnRunnerWorld } from "./turn-runner";
 export { createFakeAgentTools, fakeAgentToolsWorld } from "./agent-tools";
 export type { FakeAgentToolsDeps } from "./agent-tools";
-export { FakeAttachments } from "./attachments";
+export { FAKE_JPEG_BASE64, FakeAttachments } from "./attachments";
 export { FakeExecution } from "./execution";
 export type { FakePythonRun } from "./execution";

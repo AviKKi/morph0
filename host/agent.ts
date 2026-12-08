@@ -2,7 +2,8 @@
 // tools hold the edit locks they take until the turn ends (`done`). A Conversation opened from a Mini App
 // ("Edit with chat", #31) has the app's id, app.json and file list after the prompt, as they are now.
 import { createAgentTools, editingContext, systemPrompt } from "@morph0/agent-tools";
-import type { AgentTool } from "@morph0/contracts";
+import type { AgentTool, ModelCapabilities } from "@morph0/contracts";
+import { modelCapabilities } from "@morph0/turn-runner";
 import { host } from "nsh";
 import { AlertDialog } from "nsh/base";
 import type { Services } from "./services";
@@ -10,7 +11,7 @@ import type { TurnTools } from "./ui/chat-state";
 
 const PROMPT = systemPrompt();
 
-export async function agentTurn(services: Services, conversationId: string, app: string | null = null): Promise<TurnTools> {
+export async function agentTurn(services: Services, conversationId: string, app: string | null = null, model?: string, capabilities?: ModelCapabilities): Promise<TurnTools> {
   const prompt = app === null ? PROMPT : `${PROMPT}\n\n${await editingContext(services.apps, app)}`;
   const agent = createAgentTools({
     // Discarding goes through the view: a shown Draft closes, a deleted app's consent goes (#31).
@@ -25,6 +26,9 @@ export async function agentTurn(services: Services, conversationId: string, app:
     // execute_python commits Drafts in Kotlin: the launcher and Mini App cards hear of it here.
     execution: services.execution,
     onDraftChanged: () => services.touchApps?.(),
+    // list_attachments and inspect_attachment: the Conversation's files, images only for a model verified for them.
+    attachments: services.attachments,
+    ...(capabilities ? { capabilities } : model !== undefined ? { capabilities: modelCapabilities(model) } : {}),
     confirmDiscard: async (id) => {
       const name = (await services.apps.get(id)).name;
       const { action } = await AlertDialog.show({

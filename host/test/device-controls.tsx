@@ -7,7 +7,7 @@
 import { codexReplies, FakeProviderAuth, scriptedCodex } from "@morph0/contracts/fakes";
 import type { CodexEvent, ScriptedReply } from "@morph0/contracts/fakes";
 import type { Json } from "@morph0/contracts";
-import { createTurnRunner, userMessage } from "@morph0/turn-runner";
+import { createTurnRunner } from "@morph0/turn-runner";
 import { host, mount } from "nsh";
 import { createServices } from "../services";
 import { HostUI } from "../ui/HostUI";
@@ -62,7 +62,7 @@ const runner = createTurnRunner({ auth, fetch });
         openCustomTab: (url) => call("shell.openCustomTab", { url }).then(() => {}),
         turnService: (running) => call("shell.turnService", { running }).then(() => {}),
       }}
-      agent={{ runner, userMessage }}
+      agent={{ runner }}
     />
   ));
 })();

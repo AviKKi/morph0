@@ -5,7 +5,7 @@
 // Never in the APK the user installs: the script swaps this bundle into a copy of it.
 import { codexReplies, FakeProviderAuth, scriptedCodex } from "@morph0/contracts/fakes";
 import type { ScriptedReply } from "@morph0/contracts/fakes";
-import { createTurnRunner, userMessage } from "@morph0/turn-runner";
+import { createTurnRunner } from "@morph0/turn-runner";
 import { host, mount } from "nsh";
 import { createServices } from "../services";
 import { HostUI } from "../ui/HostUI";
@@ -45,7 +45,7 @@ const runner = createTurnRunner({ auth, fetch });
         openCustomTab: (url) => call("shell.openCustomTab", { url }).then(() => {}),
         turnService: (running) => call("shell.turnService", { running }).then(() => {}),
       }}
-      agent={{ runner, userMessage }}
+      agent={{ runner }}
     />
   ));
 })();

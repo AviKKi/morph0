@@ -200,7 +200,7 @@ export class FakeTurnRunner implements TurnRunner {
     try {
       if (!tool) throw new Error(`Tool ${name} not found`);
       const result = await tool.execute(toolCallId, args, request.signal);
-      text = result.content.map((c) => c.text).join("\n");
+      text = result.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n");
       details = result.details;
     } catch (e) {
       text = errorMessage(e);

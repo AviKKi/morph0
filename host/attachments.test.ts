@@ -41,6 +41,21 @@ describe("createAttachments", () => {
     ]);
   });
 
+  test("list and inspect: inspect goes through the render call (its own timeout)", async () => {
+    const image = { mimeType: "image/jpeg", data: "/9j/4AAQ", width: 10, height: 20, bytes: 6 };
+    const host = createFakeHost({
+      "attachments.list": () => ({ refs: [ref] }),
+      "attachments.inspect": () => ({ ok: true, kind: "pdf_pages", pageCount: 3, pages: [{ page: 2, image }] }),
+    });
+    const rendered: string[] = [];
+    const attachments = createAttachments(host.call, events().on, host.call, (name, data) => (rendered.push(name), host.call(name, data)));
+    expect(await attachments.list("mabc10-abc123")).toEqual([ref] as never);
+    const result = await attachments.inspect("mabc10-abc123", importing.id, { kind: "pdf_pages", pages: [2] });
+    expect(result).toMatchObject({ ok: true, kind: "pdf_pages", pages: [{ page: 2 }] });
+    expect(rendered).toEqual(["attachments.inspect"]);
+    expect(host.calls()[1]).toEqual({ name: "attachments.inspect", data: { conversationId: "mabc10-abc123", id: importing.id, representation: { kind: "pdf_pages", pages: [2] } } });
+  });
+
   test("attachments.state reaches the listeners; an import that ended before its pick answered is answered as it ended", async () => {
     const bus = events();
     let answer: (value: unknown) => void = () => {};

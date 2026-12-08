@@ -122,6 +122,8 @@ test("chat populates persistent mini-app records without creating a Draft", asyn
   await app.waitFor("id:nav-apps");
   await editWithChat(app, "Add Lunch for $12 and set my monthly limit to $250.");
   await app.waitFor("text:/Added Lunch/");
+  // The reply's activity collapses once the turn ends: toggling before that races it.
+  await app.waitFor("label:Show activity");
   await app.press("id:activity-toggle");
   await app.waitFor("text:Updated persistent data");
   expect(await apps.readData(id, "stable")).toEqual({ entries: populated, monthlyLimit: "250" });

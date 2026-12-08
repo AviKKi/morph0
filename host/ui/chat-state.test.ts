@@ -5,7 +5,7 @@ import { codexReplies, FakeAppStore, FakeAttachments, FakeBuilder, FakeConversat
 import type { CodexEvent, ScriptedReply } from "@morph0/contracts/fakes";
 import type { AgentTool, ConversationStore, CrashReport, Json, PendingAttachment } from "@morph0/contracts";
 import { createAgentTools } from "@morph0/agent-tools";
-import { createTurnRunner, userMessage } from "@morph0/turn-runner";
+import { createTurnRunner } from "@morph0/turn-runner";
 import { createChat, createChats, DEFAULT_CHOICE, FIX_CRASH_TEXT, openChat } from "./chat-state";
 import type { Chat, ChatRow, ReplyRow, TurnTools } from "./chat-state";
 
@@ -13,7 +13,7 @@ async function world(replies: ScriptedReply[], conversations: ConversationStore 
   const auth = new FakeProviderAuth();
   await auth.signIn(() => auth.approve());
   const codex = scriptedCodex(replies);
-  const deps = { runner: createTurnRunner({ auth, fetch: codex.fetch, stallTimeoutMs: 300 }), userMessage, conversations };
+  const deps = { runner: createTurnRunner({ auth, fetch: codex.fetch, stallTimeoutMs: 300 }), conversations };
   return { deps, codex, conversations, lastBody: () => JSON.stringify(codex.requests()[codex.requests().length - 1].body) };
 }
 
@@ -512,8 +512,8 @@ describe("attachments", () => {
     expect(refs.map((r) => r.workspacePath)).toEqual(["/inputs/att-a-1.csv", "/inputs/att-b-1.csv"]);
     expect(chat.rows()[0]).toMatchObject({ kind: "user", text: "Compare these", attachments: refs });
     expect(chat.files()).toEqual([]);
-    // The model is told what came, not given the bytes.
-    expect(w.lastBody()).toContain("att-a-1.csv (text/csv, 100 B)");
+    // The model is told what came, with a bounded preview (the fake's contents are empty here).
+    expect(w.lastBody()).toContain('att-a-1 \\"att-a-1.csv\\" (text/csv, 100 B) at /inputs/att-a-1.csv');
   });
 
   test("files alone can be sent; the Conversation takes its title from the first one", async () => {
@@ -590,6 +590,49 @@ describe("attachments", () => {
     const [entry] = await w.conversations.read(chat.id()!);
     expect(entry).toMatchObject({ type: "user", input: { text: "", attachmentIds: ["att-a-1"] } });
     expect(w.lastBody()).toContain("att-a-1.csv");
+  });
+
+  test("the current message gets its previews; the log keeps references only; the next turn sends references", async () => {
+    const w = await withFiles([codexReplies.text("27 rows.", { id: "0" }), codexReplies.text("Yes.", { id: "1" })], [[file("att-a-1")]]);
+    w.attachments.contents.set("att-a-1", "name,days\nAnn,3\nBo,2\n");
+    const chat = createChat(w.deps);
+    await chat.pickFiles();
+    chat.send("Summarise");
+    await settled(chat);
+    expect(w.attachments.inspected).toEqual([{ conversationId: chat.id()!, id: "att-a-1", representation: { kind: "csv", startRow: 0, rowCount: 5, maxBytes: 100 } }]);
+    expect(w.lastBody()).toContain("name,days\\nAnn,3\\nBo,2");
+    const log = JSON.stringify(await w.conversations.read(chat.id()!));
+    expect(log.includes("Ann,3")).toBe(false);
+    chat.send("Sure?");
+    await settled(chat);
+    expect(w.attachments.inspected.length).toBe(1);
+    expect(w.lastBody()).toContain("Attached to this message earlier");
+    expect(w.lastBody().split("Ann,3").length).toBe(1);
+  });
+
+  test("retry and regenerate project the message again", async () => {
+    const w = await withFiles([codexReplies.httpError(500), codexReplies.text("A.", { id: "1" }), codexReplies.text("B.", { id: "2" })], [[file("att-a-1")]]);
+    const chat = createChat(w.deps);
+    await chat.pickFiles();
+    chat.send("Q");
+    await settled(chat);
+    chat.retry();
+    await settled(chat);
+    chat.regenerate();
+    await settled(chat);
+    expect(w.attachments.inspected.length).toBe(3);
+    expect(w.codex.requests().every((r) => JSON.stringify(r.body).includes("<attachments>"))).toBe(true);
+  });
+
+  test("a history over the model's context: nothing is sent, and the reply says to start a new Conversation", async () => {
+    const w = await world([]);
+    const chat = createChat({ ...w.deps, capabilities: () => ({ vision: false, toolResultImages: "none", contextWindow: 1000 }) });
+    chat.send("x".repeat(80_000));
+    await settled(chat);
+    expect(w.codex.requests().length).toBe(0);
+    const reply = chat.rows()[1] as ReplyRow;
+    expect(reply.ending()).toMatchObject({ kind: "failed", retryable: false });
+    expect(JSON.stringify(reply.ending())).toContain("Start a new Conversation");
   });
 
   test("removing a chip drops its staged copy; a pick passes what the composer already holds", async () => {

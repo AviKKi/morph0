@@ -28,7 +28,10 @@ export type PiAgentEvent =
 /** A model from Pi's catalog (opaque here). */
 export type PiModel = { id: string; provider: string; api: string; [key: string]: unknown };
 
-/** pi-ai's stream options; the turn runner adds `fetch`, `maxRetries` and `transport`. */
+/**
+ * pi-ai's stream options; the turn runner adds `fetch`, `maxRetries`, `transport` and `onPayload` (called with
+ * the request body before it is sent; openai-codex-responses.js `onPayload`; a throw fails the request unsent).
+ */
 export type PiStreamOptions = Record<string, unknown>;
 export type PiStreamFn = (model: PiModel, context: unknown, options?: PiStreamOptions) => unknown;
 
@@ -40,6 +43,8 @@ export declare class Agent {
     transport?: "sse" | "websocket" | "auto";
     toolExecution?: "sequential" | "parallel";
     sessionId?: string;
+    /** Runs before each LLM call on the Agent's messages (pi-agent-core agent-loop.js `streamAssistantResponse`). */
+    transformContext?: (messages: unknown[], signal?: AbortSignal) => unknown[] | Promise<unknown[]>;
   });
   subscribe(listener: (event: PiAgentEvent, signal: AbortSignal) => Promise<void> | void): () => void;
   prompt(message: unknown): Promise<void>;

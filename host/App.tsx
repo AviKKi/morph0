@@ -2,7 +2,7 @@
 // into its own NshView. Wires the real components to Kotlin (host.call) and the network, then mounts.
 import { createCodexAuth, createHostTokenStore } from "@morph0/auth";
 import { createHostFiles } from "@morph0/host-files";
-import { createTurnRunner, userMessage } from "@morph0/turn-runner";
+import { createTurnRunner } from "@morph0/turn-runner";
 import { host, mount } from "nsh";
 import { agentTurn } from "./agent";
 import { scriptedAgent } from "./scripted-agent";
@@ -25,7 +25,8 @@ const services = createServices();
   const scripted = await scriptedAgent(createHostFiles(call));
   const auth = scripted?.auth ?? createCodexAuth({ store: createHostTokenStore(call) });
   // The Agent's turns (#23), with its tools and instructions (#30).
-  const runner = createTurnRunner({ auth, fetch: scripted?.fetch });
+  const capabilities = scripted?.capabilities;
+  const runner = createTurnRunner({ auth, fetch: scripted?.fetch, ...(capabilities ? { capabilities } : {}) });
 
   mount(() => (
     <HostUI
@@ -39,7 +40,7 @@ const services = createServices();
         // The SMS onboarding's deep link (#35).
         openAppInfo: () => call("shell.openAppInfo").then(() => {}),
       }}
-      agent={{ runner, userMessage, tools: (id, app) => agentTurn(services, id, app) }}
+      agent={{ runner, ...(capabilities ? { capabilities } : {}), tools: (id, app, model) => agentTurn(services, id, app, model, capabilities?.(model)) }}
     />
   ));
 })();
