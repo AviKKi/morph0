@@ -1,11 +1,11 @@
 // execute_python's sandbox over Kotlin's execution.* calls (a schema-checking fake host): the run id, no
 // host.call timeout on the run, cancel on abort, and a deleted Conversation's files going with it.
 import { describe, expect, test } from "nsh/test";
-import { PYTHON_RUN_ID } from "@morph0/contracts";
-import type { ExecutionResult, HostCall } from "@morph0/contracts";
+import { COMMAND_RUN_ID, PYTHON_RUN_ID } from "@morph0/contracts";
+import type { CommandResult, ExecutionResult, HostCall } from "@morph0/contracts";
 import { createFakeHost, FakeHostFiles } from "@morph0/contracts/fakes";
 import { createConversationStore } from "@morph0/conversations";
-import { createExecution, newRunId } from "./execution";
+import { createExecution, newCommandRunId, newRunId } from "./execution";
 import { DEFAULT_CHOICE } from "./ui/chat-state";
 
 const ok: ExecutionResult = { status: "ok", exitCode: 0, stdout: "1\n", stderr: "", truncated: false, durationMs: 4, outputs: [] };
@@ -69,5 +69,46 @@ describe("createExecution", () => {
     const { id } = await conversations.create();
     await conversations.delete(id);
     expect(host.calls()).toEqual([{ name: "execution.deleteConversation", data: { conversationId: id } }]);
+  });
+});
+
+describe("createExecution.runCommand", () => {
+  const grep: CommandResult = { status: "ok", command: "grep", backend: "toybox", exitCode: 0, stdout: "1:alpha\n", stderr: "", truncated: false, durationMs: 9, matched: true };
+  const request = { conversationId: "mabc10-abc123", app: "budget", request: { command: "grep" as const, path: "/workspace/App.tsx", patterns: ["alpha"] }, timeoutMs: 5000 };
+
+  test("runs with a fresh cmd- id through the long call", async () => {
+    const host = createFakeHost({ "execution.runCommand": () => grep });
+    const long: string[] = [];
+    const execution = createExecution(host.call, (name, data) => (long.push(name), host.call(name, data)));
+    expect(await execution.runCommand(request)).toEqual(grep);
+    expect(long).toEqual(["execution.runCommand"]);
+    const sent = host.calls()[0].data as Record<string, unknown>;
+    expect(COMMAND_RUN_ID.test(sent.runId as string)).toBe(true);
+    expect(sent).toEqual({ runId: sent.runId, ...request });
+    expect(newCommandRunId() === newCommandRunId()).toBe(false);
+  });
+
+  test("an abort mid-command sends execution.cancel with its id and resolves with Kotlin's answer", async () => {
+    const cancelled: CommandResult = { status: "cancelled", command: "grep", stdout: "", stderr: "", truncated: false, durationMs: 3 };
+    let finish: (result: CommandResult) => void = () => {};
+    const host = createFakeHost({
+      "execution.runCommand": () => new Promise<CommandResult>((resolve) => (finish = resolve)),
+      "execution.cancel": () => (finish(cancelled), true),
+    });
+    const controller = new AbortController();
+    const running = createExecution(host.call).runCommand(request, controller.signal);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    controller.abort();
+    expect(await running).toEqual(cancelled);
+    const [run, cancel] = host.calls();
+    expect(cancel).toEqual({ name: "execution.cancel", data: { runId: (run.data as { runId: string }).runId } });
+  });
+
+  test("an already-aborted turn makes no host call", async () => {
+    const host = createFakeHost({ "execution.runCommand": () => grep });
+    const controller = new AbortController();
+    controller.abort();
+    expect(await createExecution(host.call).runCommand(request, controller.signal)).toMatchObject({ status: "cancelled", command: "grep" });
+    expect(host.calls()).toEqual([]);
   });
 });

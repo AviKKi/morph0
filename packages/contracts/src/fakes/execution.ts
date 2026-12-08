@@ -1,4 +1,5 @@
 import type { AppStore } from "../apps";
+import type { CommandResult, RunCommandRequest } from "../command";
 import type { DraftFileChange, ExecutePythonRequest, Execution, ExecutionResult } from "../execution";
 
 /** What a fake run does: the result, and (with `files`) the Draft files it writes and deletes when it commits. */
@@ -19,6 +20,12 @@ export class FakeExecution implements Execution {
   readonly signals: (AbortSignal | undefined)[] = [];
   readonly deletedConversations: string[] = [];
   readonly script: FakePythonRun[] = [];
+  /** run_command: each command takes the next scripted result (an `ok` with no output when none is left). */
+  readonly commandScript: Partial<CommandResult>[] = [];
+  readonly commandRequests: RunCommandRequest[] = [];
+  readonly commandSignals: (AbortSignal | undefined)[] = [];
+  /** Called while a command runs, before it ends: a test can abort here. */
+  onCommand: ((request: RunCommandRequest, signal?: AbortSignal) => void | Promise<void>) | null = null;
   /** Called while the run is "in Python", before it ends: a test can abort or change the Draft here. */
   onRun: ((request: ExecutePythonRequest, signal?: AbortSignal) => void | Promise<void>) | null = null;
 
@@ -41,6 +48,17 @@ export class FakeExecution implements Execution {
     if (draft) return { ...result, draft: { app: request.app, changes: [], ...draft } };
     const changes = await this.commit(request.app, files ?? {});
     return { ...result, draft: { app: request.app, status: changes.length > 0 ? "committed" : "unchanged", changes } };
+  }
+
+  async runCommand(request: RunCommandRequest, signal?: AbortSignal): Promise<CommandResult> {
+    this.commandRequests.push(JSON.parse(JSON.stringify(request)) as RunCommandRequest);
+    this.commandSignals.push(signal);
+    const base = { command: request.request.command, stdout: "", stderr: "", truncated: false, durationMs: 0 };
+    if (signal?.aborted) return { status: "cancelled", ...base };
+    const next = this.commandScript.shift() ?? {};
+    await this.onCommand?.(request, signal);
+    if (signal?.aborted) return { status: "cancelled", ...base };
+    return { status: "ok", backend: "toybox", exitCode: 0, ...base, ...next };
   }
 
   async deleteConversation(conversationId: string): Promise<void> {

@@ -1,7 +1,9 @@
 // The execution seam (Morph0_Harness_Expansion_Spec.md §3, §4): `execute_python` runs Python in Kotlin's
 // sandbox (native/execution) over a per-Conversation workspace. The Host picks the scope; the model picks
 // only the code, its args, a timeout, and optionally which Mini App's Draft is `/workspace`. Mount paths,
-// limits and quotas are Kotlin's: no native path ever crosses into JS.
+// limits and quotas are Kotlin's: no native path ever crosses into JS. `run_command` (src/command.ts) reads the
+// same scope through the same seam.
+import type { CommandResult, RunCommandRequest } from "./command";
 
 /** `denied`: Kotlin refused to start (busy scope, quota, unknown app). `unsupported`: no Python on this Host. */
 export type ExecutionStatus = "ok" | "error" | "timeout" | "cancelled" | "denied" | "unsupported";
@@ -42,6 +44,8 @@ export type ExecutePythonRequest = { conversationId: string; app?: string; code:
 export interface Execution {
   /** Runs to the end. An aborted `signal` cancels the run; it then resolves `cancelled`, nothing committed. */
   runPython(request: ExecutePythonRequest, signal?: AbortSignal): Promise<ExecutionResult>;
+  /** Runs one read-only command (run_command). An aborted `signal` cancels it; it then resolves `cancelled`. */
+  runCommand(request: RunCommandRequest, signal?: AbortSignal): Promise<CommandResult>;
   /** Removes a deleted Conversation's working files and outputs. Idempotent. */
   deleteConversation(conversationId: string): Promise<void>;
 }

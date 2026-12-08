@@ -33,6 +33,12 @@ export type { AttachmentErrorCode, AttachmentMetadata, AttachmentMime, Attachmen
 export { DEFAULT_PYTHON_TIMEOUT_MS, MAX_PYTHON_ARGS, MAX_PYTHON_CODE, MAX_PYTHON_TIMEOUT_MS, PYTHON_RUN_ID } from "./src/execution";
 export type { DraftCommit, DraftCommitStatus, DraftFileChange, ExecutePythonRequest, Execution, ExecutionResult, ExecutionStatus, OutputFile } from "./src/execution";
 
+export {
+  COMMAND_FIELDS, COMMAND_NAMES, COMMAND_RUN_ID, commandBranchSchema, commandPaths, DEFAULT_COMMAND_TIMEOUT_MS, MAX_COMMAND_TIMEOUT_MS, MAX_GREP_PATTERNS, MAX_PATTERN_LENGTH,
+  MIN_COMMAND_TIMEOUT_MS, validateCommandRequest,
+} from "./src/command";
+export type { CommandBackend, CommandName, CommandRequest, CommandResult, FieldRange, RunCommandRequest } from "./src/command";
+
 export { HOST_PATH, HostFilesError } from "./src/files";
 export type { HostFiles } from "./src/files";
 

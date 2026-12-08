@@ -1,7 +1,9 @@
 // The Agent's tools (#10): names, parameter schemas and the Pi-compatible AgentTool shape. agent-tools
 // implements them; the turn runner hands them to Pi. Every tool that acts on a Mini App takes its id.
 import { CAPABILITIES, ICON_COLOR } from "./apps";
+import { COMMAND_FIELDS, COMMAND_NAMES, MAX_COMMAND_TIMEOUT_MS, MIN_COMMAND_TIMEOUT_MS } from "./command";
 import { MAX_PYTHON_ARGS, MAX_PYTHON_CODE, MAX_PYTHON_TIMEOUT_MS } from "./execution";
+import type { CommandRequest } from "./command";
 import type { AppIcon, Capability, Version } from "./apps";
 import type { Json } from "./json";
 import type { Schema } from "./schema";
@@ -44,6 +46,7 @@ export interface AgentToolParams {
   propose_keep: { app: string };
   discard_draft: { app: string };
   execute_python: { code: string; args?: string[]; timeoutMs?: number; app?: string };
+  run_command: { app?: string; timeoutMs?: number } & CommandRequest;
 }
 
 export type AgentToolName = keyof AgentToolParams;
@@ -69,6 +72,74 @@ const appOnly = (description: string) => ({
   description,
   parameters: { type: "object", required: ["app"], additionalProperties: false, properties: { app } },
 });
+
+/** What each run_command field means, for the model (one flat schema: a top-level oneOf is refused by some providers). */
+const COMMAND_FIELD_DOCS: Record<string, string> = {
+  path: "File or directory: /workspace/… (or relative to /workspace), /inputs/<name>, /outputs/….",
+  left: "diff: the first file.",
+  right: "diff: the second file.",
+  recursive: "ls: list subdirectories too. grep on a directory: search subdirectories too.",
+  maxDepth: "ls/find: how deep to go (1–8).",
+  glob: "ls/grep on a directory: only names matching this glob (*, ?, **, [abc]).",
+  maxResults: "ls/find: at most this many entries (default 200).",
+  name: "find: a glob the entry's name must match.",
+  type: "find: file or dir.",
+  maxBytes: "cat: at most this many bytes (default and max 65536).",
+  lines: "head/tail: this many lines (default 10).",
+  bytes: "head/tail: this many bytes instead of lines.",
+  fromLine: "tail: from this 1-based line to the end.",
+  patterns: "grep: the patterns (any may match). Fixed text unless mode is regex. One line each.",
+  mode: "grep: fixed (default) or regex (extended). wc: lines, words, bytes or chars. uniq: all (default), duplicates or unique.",
+  ignoreCase: "grep/sort/uniq: ASCII case-insensitive.",
+  invert: "grep: lines that don't match.",
+  wholeWord: "grep: match whole words only.",
+  wholeLine: "grep: match whole lines only.",
+  count: "grep: count matching lines. uniq: prefix each line with its count.",
+  onlyMatching: "grep: print only the matched parts.",
+  lineNumbers: "grep: prefix lines with their numbers (default true).",
+  maxMatches: "grep: stop after this many matching lines per file.",
+  context: "grep: lines of context around matches (0–5). diff: context lines (default 3).",
+  reverse: "sort: descending.",
+  numeric: "sort: by number.",
+  version: "sort: by version (1.2 < 1.10).",
+  unique: "sort: drop duplicate lines.",
+  stable: "sort: keep the input order of equal lines.",
+  separator: "sort: the field separator (one character).",
+  keyField: "sort: sort by this 1-based field.",
+  delimiter: "cut: the field delimiter (one character; tab by default).",
+  fields: "cut: field ranges, e.g. [{from:1},{from:3,to:4}] (to omitted: to the end).",
+  chars: "cut: character ranges.",
+  onlyDelimited: "cut: skip lines without the delimiter.",
+  from: "tr: the characters to translate or delete (printable ASCII, ranges like a-z).",
+  to: "tr: the replacement characters.",
+  delete: "tr: delete the from characters.",
+  squeeze: "tr: squeeze repeats into one.",
+  complement: "tr: use the characters not in from.",
+};
+
+/** run_command's flat parameter schema: every command's fields merged (Kotlin and agent-tools check per command). */
+function commandToolSchema(): Schema {
+  const merged: Record<string, Record<string, unknown>> = {};
+  for (const name of COMMAND_NAMES) {
+    for (const [field, schema] of Object.entries(COMMAND_FIELDS[name].properties)) {
+      const s = schema as Record<string, unknown>;
+      const seen = merged[field];
+      if (!seen) merged[field] = { ...s };
+      else if (Array.isArray(seen.enum) && Array.isArray(s.enum)) seen.enum = [...new Set([...seen.enum, ...s.enum])];
+      else if (seen.type === "integer") {
+        seen.minimum = Math.min(seen.minimum as number, s.minimum as number);
+        seen.maximum = Math.max(seen.maximum as number, s.maximum as number);
+      }
+    }
+  }
+  const properties: Record<string, Schema> = {
+    command: { enum: [...COMMAND_NAMES], description: "Which command." },
+  };
+  for (const [field, schema] of Object.entries(merged)) properties[field] = { ...schema, description: COMMAND_FIELD_DOCS[field] ?? field };
+  properties.app = { type: "string", description: "A Mini App's id: /workspace is then its Draft (Stable's files if no Draft), read-only." };
+  properties.timeoutMs = { type: "integer", minimum: MIN_COMMAND_TIMEOUT_MS, maximum: MAX_COMMAND_TIMEOUT_MS };
+  return { type: "object", required: ["command"], additionalProperties: false, properties };
+}
 
 /** Each tool's description and parameter schema: what the model sees. agent-tools must use these. */
 export const AGENT_TOOLS: { readonly [K in AgentToolName]: { readonly description: string; readonly parameters: Schema } } = {
@@ -200,6 +271,11 @@ export const AGENT_TOOLS: { readonly [K in AgentToolName]: { readonly descriptio
         app,
       },
     },
+  },
+  run_command: {
+    description:
+      'Fast read-only text commands on this Conversation\'s files, without Python: ls/stat/find (list), cat/head/tail (read part of a file), grep (search; fixed text by default, regex with mode:"regex"; no match is not an error), wc, sort, uniq, cut, tr, sha256sum, base64 (encode), diff (two files). Paths: /workspace (with app: that Mini App\'s Draft), /inputs/<name>, /outputs. One command on one file or directory: no pipes, no shell, no writes; for multi-step work use execute_python. Output ≤ 16 KB. Default timeout 10 s.',
+    parameters: commandToolSchema(),
   },
 };
 

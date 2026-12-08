@@ -568,6 +568,640 @@
           "maxLength": 300
         }
       }
+    },
+    "commandRequest": {
+      "description": "run_command's request: one command and its own typed fields. Paths are logical (/workspace/…, /inputs/<name>, /outputs/…, or relative to /workspace). Mirrored by packages/contracts src/command.ts (COMMAND_FIELDS) and Kotlin's CommandAdapters.parseCommand.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "command"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "ls"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            },
+            "recursive": {
+              "type": "boolean"
+            },
+            "maxDepth": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "glob": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            },
+            "maxResults": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "command",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "stat"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "command"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "find"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            },
+            "type": {
+              "enum": [
+                "file",
+                "dir"
+              ]
+            },
+            "maxDepth": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "maxResults": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "command",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "cat"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            },
+            "maxBytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65536
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "command",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "head"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            },
+            "lines": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1048576
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "command",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "tail"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            },
+            "lines": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1048576
+            },
+            "fromLine": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000000
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "command",
+            "path",
+            "patterns"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "grep"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            },
+            "patterns": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000,
+                "pattern": "^[^\\n\\r\\u0000]+$"
+              }
+            },
+            "mode": {
+              "enum": [
+                "fixed",
+                "regex"
+              ]
+            },
+            "ignoreCase": {
+              "type": "boolean"
+            },
+            "invert": {
+              "type": "boolean"
+            },
+            "wholeWord": {
+              "type": "boolean"
+            },
+            "wholeLine": {
+              "type": "boolean"
+            },
+            "count": {
+              "type": "boolean"
+            },
+            "onlyMatching": {
+              "type": "boolean"
+            },
+            "lineNumbers": {
+              "type": "boolean"
+            },
+            "maxMatches": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "context": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5
+            },
+            "glob": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            },
+            "recursive": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "command",
+            "path",
+            "mode"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "wc"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            },
+            "mode": {
+              "enum": [
+                "lines",
+                "words",
+                "bytes",
+                "chars"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "command",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "sort"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            },
+            "reverse": {
+              "type": "boolean"
+            },
+            "numeric": {
+              "type": "boolean"
+            },
+            "version": {
+              "type": "boolean"
+            },
+            "ignoreCase": {
+              "type": "boolean"
+            },
+            "unique": {
+              "type": "boolean"
+            },
+            "stable": {
+              "type": "boolean"
+            },
+            "separator": {
+              "type": "string",
+              "pattern": "^[ -~]$"
+            },
+            "keyField": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "command",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "uniq"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            },
+            "mode": {
+              "enum": [
+                "all",
+                "duplicates",
+                "unique"
+              ]
+            },
+            "count": {
+              "type": "boolean"
+            },
+            "ignoreCase": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "command",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "cut"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            },
+            "delimiter": {
+              "type": "string",
+              "pattern": "^[ -~]$"
+            },
+            "fields": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "required": [
+                  "from"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "from": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "to": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  }
+                }
+              }
+            },
+            "chars": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "required": [
+                  "from"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "from": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "to": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  }
+                }
+              }
+            },
+            "onlyDelimited": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "command",
+            "path",
+            "from"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "tr"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^[ -~]{1,256}$"
+            },
+            "to": {
+              "type": "string",
+              "pattern": "^[ -~]{1,256}$"
+            },
+            "delete": {
+              "type": "boolean"
+            },
+            "squeeze": {
+              "type": "boolean"
+            },
+            "complement": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "command",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "sha256sum"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "command",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "base64"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "command",
+            "left",
+            "right"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "diff"
+            },
+            "left": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            },
+            "right": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001f\\u007f\\\\]+$"
+            },
+            "context": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10
+            }
+          }
+        }
+      ]
+    },
+    "commandResult": {
+      "description": "run_command's result. Output is text from the command, never a native path.",
+      "type": "object",
+      "required": [
+        "status",
+        "command",
+        "stdout",
+        "stderr",
+        "truncated",
+        "durationMs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "error",
+            "timeout",
+            "cancelled",
+            "denied",
+            "unsupported"
+          ]
+        },
+        "command": {
+          "enum": [
+            "ls",
+            "stat",
+            "find",
+            "cat",
+            "head",
+            "tail",
+            "grep",
+            "wc",
+            "sort",
+            "uniq",
+            "cut",
+            "tr",
+            "sha256sum",
+            "base64",
+            "diff"
+          ]
+        },
+        "backend": {
+          "enum": [
+            "toybox",
+            "broker"
+          ]
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "stdout": {
+          "type": "string",
+          "maxLength": 16384
+        },
+        "stderr": {
+          "type": "string",
+          "maxLength": 16384
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "matched": {
+          "type": "boolean"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 300
+        }
+      }
     }
   },
   "messages": {
@@ -634,7 +1268,7 @@
       "kind": "call",
       "from": "host",
       "owner": "android-shell",
-      "description": "Starts (running) or stops the foreground service with the 'Morph0 is working\u2026' notification while a turn is in flight.",
+      "description": "Starts (running) or stops the foreground service with the 'Morph0 is working…' notification while a turn is in flight.",
       "request": {
         "type": "object",
         "required": [
@@ -1358,18 +1992,24 @@
       "description": "A Mini App's console lines, sent by the console shim the runtime puts before every bundle. Kotlin stamps the view's app and version, keeps the last 200 per version for crash reports and forwards them as runtime.console. Always granted.",
       "request": {
         "type": "object",
-        "required": ["lines"],
+        "required": [
+          "lines"
+        ],
         "additionalProperties": false,
         "properties": {
           "lines": {
             "type": "array",
             "minItems": 1,
             "maxItems": 200,
-            "items": { "$ref": "#/$defs/consoleLine" }
+            "items": {
+              "$ref": "#/$defs/consoleLine"
+            }
           }
         }
       },
-      "reply": { "type": "null" }
+      "reply": {
+        "type": "null"
+      }
     },
     "runtime.action": {
       "kind": "event",
@@ -2517,11 +3157,50 @@
         "$ref": "#/$defs/executionResult"
       }
     },
+    "execution.runCommand": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "run_command: one read-only command (a Toybox applet over stdin, or Kotlin's broker) over the Conversation's files in place. Answers when it ends (at most 30 s); give it no host.call timeout.",
+      "request": {
+        "type": "object",
+        "required": [
+          "runId",
+          "conversationId",
+          "request"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^cmd-[a-z0-9]+-[a-z0-9]+$",
+            "maxLength": 40
+          },
+          "conversationId": {
+            "$ref": "#/$defs/conversationId"
+          },
+          "app": {
+            "$ref": "#/$defs/appId"
+          },
+          "request": {
+            "$ref": "#/$defs/commandRequest"
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 30000
+          }
+        }
+      },
+      "reply": {
+        "$ref": "#/$defs/commandResult"
+      }
+    },
     "execution.cancel": {
       "kind": "call",
       "from": "host",
       "owner": "android-shell",
-      "description": "The turn was stopped: cancels the run with this id (nothing is committed). True when it was in flight.",
+      "description": "The turn was stopped: cancels the Python run or command with this id (nothing is committed). True when it was in flight.",
       "request": {
         "type": "object",
         "required": [
@@ -2531,7 +3210,7 @@
         "properties": {
           "runId": {
             "type": "string",
-            "pattern": "^py-[a-z0-9]+-[a-z0-9]+$",
+            "pattern": "^(?:py|cmd)-[a-z0-9]+-[a-z0-9]+$",
             "maxLength": 40
           }
         }

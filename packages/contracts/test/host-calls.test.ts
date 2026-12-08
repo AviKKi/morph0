@@ -106,3 +106,26 @@ describe("execution results", () => {
     }
   });
 });
+
+describe("command results", () => {
+  test("execution.cancel takes a Python run's id or a command's, nothing else", () => {
+    for (const runId of ["py-a-b", "cmd-a-b"]) expect(validateHostMessage("execution.cancel", "request", { runId })).toEqual([]);
+    for (const runId of ["sh-a-b", "cmd-", "cmd-A-b", "cmd-a-b; rm"]) expect(validateHostMessage("execution.cancel", "request", { runId }).length > 0).toBe(true);
+  });
+
+  test("execution.runCommand takes only a cmd- id, a typed request and a bounded timeout", () => {
+    const request = { runId: "cmd-a-b", conversationId: "mabc10-abc123", request: { command: "ls" } };
+    expect(validateHostMessage("execution.runCommand", "request", request)).toEqual([]);
+    for (const extra of [{ runId: "py-a-b" }, { timeoutMs: 999 }, { timeoutMs: 30_001 }, { argv: ["ls"] }, { request: { command: "ls", path: "/x", argv: [] } }]) {
+      expect(validateHostMessage("execution.runCommand", "request", { ...request, ...extra }).length > 0).toBe(true);
+    }
+  });
+
+  test("a result's output is capped and its fields typed", () => {
+    const ok = { status: "ok", command: "wc", stdout: "2\n", stderr: "", truncated: false, durationMs: 1, count: 2 };
+    expect(validateHostMessage("execution.runCommand", "reply", ok)).toEqual([]);
+    for (const bad of [{ count: -1 }, { stdout: "x".repeat(16_385) }, { message: "x".repeat(301) }, { command: "sh" }]) {
+      expect(validateHostMessage("execution.runCommand", "reply", { ...ok, ...bad }).length > 0).toBe(true);
+    }
+  });
+});

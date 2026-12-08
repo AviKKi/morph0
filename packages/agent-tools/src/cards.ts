@@ -42,12 +42,14 @@ export function runningCard(name: string, args: Json): ToolCard {
         return `Reading NSH docs: ${topics(a.topics)}…`;
       case "execute_python":
         return "Running Python…";
+      case "run_command":
+        return `Running ${code(String(a.command ?? "a command"))} on ${code(commandTarget(a))}…`;
       default:
         return `${humanize(name)}…`;
     }
   })();
-  // execute_python shows the Mini App card only once it committed to the Draft.
-  return { text, problem: false, app: typeof a.app === "string" && name !== "execute_python" ? a.app : null };
+  // execute_python shows the Mini App card only once it committed to the Draft; run_command never changes one.
+  return { text, problem: false, app: typeof a.app === "string" && name !== "execute_python" && name !== "run_command" ? a.app : null };
 }
 
 /** The card of the Host's own run of a Draft at the end of a turn (#32), while it runs. */
@@ -118,9 +120,63 @@ export function doneCard(name: string, args: Json, result: { isError: boolean; t
       return { text: "Discarded the Draft", problem: false, app: null };
     case "execute_python":
       return pythonCard(d, errors);
+    case "run_command":
+      return commandCard(a, d);
     default:
       return { text: humanize(name), problem: false, app: null };
   }
+}
+
+/** What a run_command reads, for its card: `diff`'s two files, else its path (`/workspace` by default). */
+function commandTarget(a: Args): string {
+  if (a.command === "diff") return `${String(a.left ?? "")} and ${String(a.right ?? "")}`;
+  return typeof a.path === "string" ? a.path : "/workspace";
+}
+
+/** "Searched `a.csv`: 12 matches", "Counted lines in `a.csv`: 42", "Listed `/workspace`". Built from args and details only. */
+function commandCard(a: Args, d: Details): ToolCard {
+  const command = String(d.command ?? a.command ?? "command");
+  const target = commandTarget(a);
+  const short = code(a.command === "diff" ? target : target.split("/").filter(Boolean).pop() ?? target);
+  const count = typeof d.count === "number" ? d.count : null;
+  const failed = (() => {
+    switch (d.status) {
+      case "error":
+        return typeof d.exitCode === "number" ? `exit ${d.exitCode}` : "failed";
+      case "timeout":
+        return "timed out";
+      case "denied":
+        return "refused";
+      case "unsupported":
+        return "not available on this device";
+      default:
+        return null;
+    }
+  })();
+  if (failed) return { text: `Ran ${code(command)}: ${failed}`, problem: true, app: null };
+  if (d.status === "cancelled") return { text: `Ran ${code(command)}: cancelled`, problem: false, app: null };
+  const truncated = d.truncated === true ? " (output cut)" : "";
+  const text = (() => {
+    switch (command) {
+      case "grep":
+        if (d.matched === false) return `Searched ${short}: no matches`;
+        return `Searched ${short}${count !== null ? `: ${plural(count, "match", "matches")}` : ""}`;
+      case "wc":
+        return `Counted ${String(d.mode ?? a.mode ?? "lines")} in ${short}${count !== null ? `: ${count}` : ""}`;
+      case "ls":
+      case "find":
+        return `Listed ${code(target)}`;
+      case "cat":
+      case "head":
+      case "tail":
+        return `Read ${short}`;
+      case "diff":
+        return `Compared ${short}`;
+      default:
+        return `Ran ${code(command)} on ${short}`;
+    }
+  })();
+  return { text: text + truncated, problem: false, app: null };
 }
 
 /** "Ran Python: exit 0, 2 Draft files changed, 1 output (`report.csv`)". */
@@ -175,6 +231,8 @@ function failedLabel(name: string, a: Args): string {
       return "Couldn't run the Draft";
     case "execute_python":
       return "Couldn't run Python";
+    case "run_command":
+      return `Couldn't run ${code(String(a.command ?? "the command"))}`;
     default:
       return `${humanize(name)} failed`;
   }
@@ -198,8 +256,8 @@ function bold(value: unknown): string {
   return `**${String(value ?? "").replace(/[\\`*_[\]<>#|~]/g, (c) => `\\${c}`)}**`;
 }
 
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
+function plural(n: number, word: string, many = `${word}s`): string {
+  return `${n} ${n === 1 ? word : many}`;
 }
 
 function firstLine(text: string): string {

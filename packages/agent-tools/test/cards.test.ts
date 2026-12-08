@@ -1,0 +1,55 @@
+// run_command's tool cards: what each command looks like running and done, which outcomes are problems, and
+// that a card rebuilt from the stored args and details (a reopened Conversation) equals the live one.
+import { describe, expect, test } from "nsh/test";
+import { FakeExecution } from "@morph0/contracts/fakes";
+import { FakeAppStore, FakeBuilder, FakeRuntime } from "@morph0/contracts/fakes";
+import type { CommandResult, Json } from "@morph0/contracts";
+import { createAgentTools, doneCard, runningCard } from "../index";
+
+async function card(args: Record<string, unknown>, result: Partial<CommandResult>) {
+  const apps = new FakeAppStore();
+  const execution = new FakeExecution(apps);
+  const builder = new FakeBuilder();
+  const { tools } = createAgentTools({ apps, builder, runtime: new FakeRuntime(apps, builder), writeData: async () => {}, conversationId: "c1", confirmDiscard: async () => true, execution });
+  execution.commandScript.push(result);
+  const reply = await tools.run_command.execute("t", args as never);
+  const text = reply.content.map((c) => c.text).join("\n");
+  const live = doneCard("run_command", args as Json, { isError: false, text, details: reply.details });
+  // Rebuilt from what the Conversation stores (args and details, JSON round-tripped).
+  const stored = JSON.parse(JSON.stringify({ args, details: reply.details }));
+  expect(doneCard("run_command", stored.args, { isError: false, text: "", details: stored.details })).toEqual(live);
+  return live;
+}
+
+describe("run_command cards", () => {
+  test("running: the command and what it reads, never the Mini App card", () => {
+    expect(runningCard("run_command", { command: "grep", path: "/inputs/a.csv", patterns: ["x"], app: "budget" })).toEqual({ text: "Running `grep` on `/inputs/a.csv`…", problem: false, app: null });
+    expect(runningCard("run_command", { command: "ls" }).text).toBe("Running `ls` on `/workspace`…");
+    expect(runningCard("run_command", { command: "diff", left: "a.ts", right: "b.ts" }).text).toBe("Running `diff` on `a.ts and b.ts`…");
+  });
+
+  test("done: per command, with counts; no match isn't a problem", async () => {
+    const grep = { command: "grep", path: "/inputs/a.csv", patterns: ["Leave"], count: true };
+    expect(await card(grep, { command: "grep", matched: true, count: 12 })).toEqual({ text: "Searched `a.csv`: 12 matches", problem: false, app: null });
+    expect(await card(grep, { command: "grep", matched: true, count: 1 })).toMatchObject({ text: "Searched `a.csv`: 1 match" });
+    expect(await card(grep, { command: "grep", exitCode: 1, matched: false })).toEqual({ text: "Searched `a.csv`: no matches", problem: false, app: null });
+    expect(await card({ command: "wc", path: "/inputs/a.csv", mode: "lines" }, { command: "wc", count: 42 })).toMatchObject({ text: "Counted lines in `a.csv`: 42", problem: false });
+    expect(await card({ command: "ls", path: "/workspace" }, { command: "ls", backend: "broker" })).toMatchObject({ text: "Listed `/workspace`" });
+    expect(await card({ command: "head", path: "lib/a.ts", lines: 3 }, { command: "head" })).toMatchObject({ text: "Read `a.ts`" });
+    expect(await card({ command: "diff", left: "a.ts", right: "b.ts" }, { command: "diff", backend: "broker" })).toMatchObject({ text: "Compared `a.ts and b.ts`" });
+    expect(await card({ command: "sha256sum", path: "a.ts" }, { command: "sha256sum", truncated: true })).toMatchObject({ text: "Ran `sha256sum` on `a.ts` (output cut)" });
+  });
+
+  test("problems: error, timeout, refused, not available; cancelled is not one", async () => {
+    const sort = { command: "sort", path: "a.txt" };
+    expect(await card(sort, { command: "sort", status: "unsupported", message: "sort isn't available on this device: use execute_python." })).toEqual({ text: "Ran `sort`: not available on this device", problem: true, app: null });
+    expect(await card(sort, { command: "sort", status: "timeout" })).toMatchObject({ text: "Ran `sort`: timed out", problem: true });
+    expect(await card(sort, { command: "sort", status: "denied" })).toMatchObject({ text: "Ran `sort`: refused", problem: true });
+    expect(await card(sort, { command: "sort", status: "error", exitCode: 2 })).toMatchObject({ text: "Ran `sort`: exit 2", problem: true });
+    expect(await card(sort, { command: "sort", status: "cancelled" })).toMatchObject({ text: "Ran `sort`: cancelled", problem: false });
+  });
+
+  test("a refused request (the tool threw) is a problem card naming the command", () => {
+    expect(doneCard("run_command", { command: "grep" }, { isError: true, text: "grep needs path.", details: null })).toEqual({ text: "Couldn't run `grep`: grep needs path.", problem: true, app: null });
+  });
+});

@@ -185,6 +185,18 @@ export function agentToolsContract(name: string, makeWorld: () => AgentToolsWorl
       expect(await world.apps.readFile(id, "draft", "App.tsx")).toBe(before);
     });
 
+    test("run_command runs in the turn's Conversation, takes no edit lock, and refuses a command outside its set", async () => {
+      const { world, tools, id } = await setup();
+      world.execution.commandScript.push({ command: "grep", stdout: "1:alpha\n", matched: true });
+      // Another Conversation holds the app's edit lock: a read still runs.
+      const other = world.toolsFor("conversation-2");
+      expect(text(await other.run_command.execute("t1", { command: "grep", path: "/workspace/App.tsx", patterns: ["alpha"], app: id }))).toContain("1:alpha");
+      expect(world.execution.commandRequests).toEqual([{ conversationId: "conversation-2", app: id, request: { command: "grep", path: "/workspace/App.tsx", patterns: ["alpha"] } }]);
+      await expect(tools.run_command.execute("t2", { command: "sh", path: "a" } as never)).rejects.toThrow("Unknown command");
+      await expect(tools.run_command.execute("t3", { command: "cat", path: "a", patterns: ["x"] } as never)).rejects.toThrow("cat doesn't take patterns");
+      expect(world.execution.commandRequests.length).toBe(1);
+    });
+
     test("nsh_docs answers with documentation text", async () => {
       const { tools } = await setup();
       expect(text(await tools.nsh_docs.execute("t1", { topics: ["signal"] })).length > 0).toBe(true);

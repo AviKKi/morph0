@@ -1,4 +1,5 @@
 import { formatDiagnostic } from "../builder";
+import { validateCommandRequest } from "../command";
 import { AGENT_TOOLS } from "../tools";
 import type { AppStore, ReleaseLock } from "../apps";
 import type { Builder } from "../builder";
@@ -116,6 +117,13 @@ export function createFakeAgentTools(deps: FakeAgentToolsDeps): { tools: AgentTo
       if (!deps.execution) throw new Error("Python isn't available in this Host.");
       const result = await deps.execution.runPython({ conversationId: deps.conversationId, code, ...(app !== undefined ? { app } : {}), ...(args ? { args } : {}), ...(timeoutMs !== undefined ? { timeoutMs } : {}) }, signal);
       return reply(`Python: ${result.status}${result.exitCode !== undefined ? ` (exit ${result.exitCode})` : ""}. Draft: ${result.draft?.status ?? "none"}.\n${result.stdout}${result.stderr}`, { status: result.status, ...(result.draft ? { app: result.draft.app } : {}) });
+    },
+    run_command: async ({ app, timeoutMs, ...request }, signal) => {
+      // Read-only: no edit lock, nothing changed.
+      const checked = validateCommandRequest(request);
+      if (!deps.execution) throw new Error("run_command isn't available in this Host.");
+      const result = await deps.execution.runCommand({ conversationId: deps.conversationId, request: checked, ...(app !== undefined ? { app } : {}), ...(timeoutMs !== undefined ? { timeoutMs } : {}) }, signal);
+      return reply(`${result.command}: ${result.status}.\n${result.stdout}${result.stderr}`, { command: result.command, status: result.status });
     },
   };
 

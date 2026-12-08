@@ -87,10 +87,13 @@ data class EngineOutcome(
  */
 open class ExecutionWorkspace(
     private val storeRoot: File,
-    private val attachments: AttachmentStore,
-    private val workspacesRoot: File,
+    attachments: AttachmentStore,
+    workspacesRoot: File,
     private val scratchRoot: File,
 ) {
+    /** Where the scope's roots are: shared with `run_command`, which reads them in place. */
+    val scope = WorkspaceScope(storeRoot, attachments, workspacesRoot)
+
     /** A run's mounts and what its finish compares against. */
     class Staged(
         val runId: String,
@@ -119,10 +122,9 @@ open class ExecutionWorkspace(
         require(RUN_ID.matches(runId) && runId.length <= 40) { "invalid run id" }
         AttachmentStore.requireConversation(conversationId)
         app?.let(DraftRules::requireApp)
-        val conversation = File(workspacesRoot, conversationId)
-        val work = File(conversation, WORK)
-        val keptOutputs = File(conversation, OUTPUTS)
-        val remaining = QUOTA_BYTES - attachments.usedBytes(conversationId) - usage(work) - usage(keptOutputs)
+        val work = scope.work(conversationId)
+        val keptOutputs = scope.outputs(conversationId)
+        val remaining = QUOTA_BYTES - scope.attachmentBytes(conversationId) - usage(work) - usage(keptOutputs)
         if (remaining <= 0) throw ExecutionDenied("This Conversation's files use its 100 MB. Delete some files in /workspace or /outputs first.")
         val dir = File(scratchRoot, runId)
         deleteTree(dir)
@@ -137,7 +139,7 @@ open class ExecutionWorkspace(
             var fingerprint: String? = null
             var baseFiles: Map<String, String> = emptyMap()
             if (app != null) {
-                val base = base(app) ?: throw ExecutionDenied("No Mini App with id $app.")
+                val base = scope.base(app) ?: throw ExecutionDenied("No Mini App with id $app.")
                 val files = when (val scan = scan(base.second)) {
                     is Scan.NonRegular -> throw ExecutionDenied("The Draft of $app holds a link or special file (${quote(scan.path)}); Python can't use it.")
                     is Scan.Files -> scan.files
@@ -148,10 +150,7 @@ open class ExecutionWorkspace(
                 for ((path, file) in files) copyFile(file, File(workspace, path))
             }
 
-            for (ref in attachments.committedRefs(conversationId)) {
-                val name = ref.workspacePath.removePrefix(AttachmentStore.INPUTS)
-                if (!INPUT_NAME.matches(name)) continue
-                val original = attachments.originalOf(conversationId, ref.id)
+            for ((name, original) in scope.inputs(conversationId)) {
                 if (!original.isFile) continue
                 val link = File(inputs, name)
                 try {
@@ -224,7 +223,7 @@ open class ExecutionWorkspace(
 
     fun deleteConversation(conversationId: String) {
         AttachmentStore.requireConversation(conversationId)
-        deleteTree(File(workspacesRoot, conversationId))
+        deleteTree(scope.conversation(conversationId))
     }
 
     /** The JSON request `PythonEngine.run` takes. */
@@ -246,17 +245,6 @@ open class ExecutionWorkspace(
 
     // --- The Draft ---
 
-    /** Which copy a run with [app] starts from: its Draft, else Stable. Null when there is no such Mini App. */
-    private fun base(app: String): Pair<String, File>? {
-        val root = appDir(app)
-        if (!File(root, "app.json").isFile) return null
-        val draft = File(root, "draft")
-        if (draft.isDirectory) return "draft" to draft
-        val stable = File(root, "stable")
-        if (stable.isDirectory) return "stable" to stable
-        return null
-    }
-
     private fun commit(staged: Staged, app: String): Map<String, Any?> {
         val files = when (val scan = scan(staged.workspace)) {
             is Scan.NonRegular -> return draftResult(app, "invalid", message = "${quote(scan.path)} is a link or special file: a Draft holds only regular files.")
@@ -276,7 +264,7 @@ open class ExecutionWorkspace(
         }
         if (changes.isEmpty()) return draftResult(app, "unchanged")
         // The check and the swap run on the files.* thread: no AppStore write can come between them.
-        val current = base(app)
+        val current = scope.base(app)
         val currentFingerprint = current?.let { (kind, dir) ->
             when (val scan = scan(dir)) {
                 is Scan.NonRegular -> null
@@ -286,7 +274,7 @@ open class ExecutionWorkspace(
         if (currentFingerprint == null || currentFingerprint != staged.baseFingerprint) {
             return draftResult(app, "conflict", message = "The Draft changed while Python ran; nothing was committed.")
         }
-        swap(appDir(app), files, hadDraft = current!!.first == "draft")
+        swap(scope.appDir(app), files, hadDraft = current!!.first == "draft")
         return draftResult(app, "committed", changes.take(MAX_CHANGES))
     }
 
@@ -331,7 +319,7 @@ open class ExecutionWorkspace(
 
     /** Publishes the staged outputs: new and changed files (each written whole, then renamed), deletions mirrored. */
     private fun publishOutputs(staged: Staged): Pair<List<Map<String, Any?>>, List<String>> {
-        val kept = File(File(workspacesRoot, staged.conversationId), OUTPUTS)
+        val kept = scope.outputs(staged.conversationId)
         val rejected = mutableListOf<String>()
         val files = sortedMapOf<String, File>()
         walk(staged.outputs, "", onFile = { path, file -> files[path] = file }, onOther = { path -> rejected += "${quote(path)} (a link or special file)" })
@@ -388,8 +376,6 @@ open class ExecutionWorkspace(
 
     // --- Files ---
 
-    private fun appDir(app: String) = File(File(storeRoot, APPS), app)
-
     private sealed class Scan {
         class Files(val files: Map<String, File>) : Scan()
         class NonRegular(val path: String) : Scan()
@@ -403,18 +389,8 @@ open class ExecutionWorkspace(
         return other?.let { Scan.NonRegular(it) } ?: Scan.Files(files)
     }
 
-    private fun walk(dir: File, prefix: String, onFile: (String, File) -> Unit, onOther: (String) -> Unit) {
-        for (entry in dir.listFiles().orEmpty().sortedBy { it.name }) {
-            val path = prefix + entry.name
-            val attrs = Files.readAttributes(entry.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
-            when {
-                attrs.isSymbolicLink || attrs.isOther -> onOther(path)
-                attrs.isDirectory -> walk(entry, "$path/", onFile, onOther)
-                attrs.isRegularFile -> onFile(path, entry)
-                else -> onOther(path)
-            }
-        }
-    }
+    private fun walk(dir: File, prefix: String, onFile: (String, File) -> Unit, onOther: (String) -> Unit) =
+        WorkspaceScope.walk(dir, prefix, onFile, onOther)
 
     /** Bytes of the regular files under [dir], links not followed. */
     private fun usage(dir: File): Long {
@@ -438,9 +414,9 @@ open class ExecutionWorkspace(
     }
 
     companion object {
-        const val APPS = "apps"
-        const val WORK = "work"
-        const val OUTPUTS = "outputs"
+        const val APPS = WorkspaceScope.APPS
+        const val WORK = WorkspaceScope.WORK
+        const val OUTPUTS = WorkspaceScope.OUTPUTS
         /** A Conversation's attachments, working files and outputs together (spec §3.3). */
         const val QUOTA_BYTES = 100L * 1024 * 1024
         /** One output file, and one run's writes (spec §3.3). */
@@ -450,11 +426,7 @@ open class ExecutionWorkspace(
         const val MAX_MESSAGE = 300
         const val MAX_STREAM = 16384
         val RUN_ID = Regex("^py-[a-z0-9]+-[a-z0-9]+$")
-        /** An `/inputs` name (AttachmentTypes.safeName; the `attachmentRef` schema). */
-        private val INPUT_NAME = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$")
-        /** A path segment `files.*` accepts (HostFileStore.HOST_PATH), not hidden. */
-        private val SEGMENT = Regex("^[A-Za-z0-9_@+=,-][A-Za-z0-9_@+=,.-]*$")
-
+        private val SEGMENT = WorkspaceScope.SEGMENT
 
         fun sha256(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")

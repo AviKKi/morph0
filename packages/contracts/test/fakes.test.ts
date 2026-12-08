@@ -47,3 +47,21 @@ describe("FakeExecution", () => {
     expect(execution.deletedConversations).toEqual(["c-1"]);
   });
 });
+
+describe("FakeExecution.runCommand", () => {
+  test("records requests and signals, plays its script, and resolves cancelled for an aborted signal", async () => {
+    const execution = new FakeExecution();
+    execution.commandScript.push({ stdout: "2\n", count: 2 });
+    const request = { conversationId: "c-1", request: { command: "wc" as const, path: "a.txt", mode: "lines" as const } };
+    expect(await execution.runCommand(request)).toEqual({ status: "ok", backend: "toybox", exitCode: 0, command: "wc", stdout: "2\n", stderr: "", truncated: false, durationMs: 0, count: 2 });
+    expect(await execution.runCommand(request)).toMatchObject({ status: "ok", stdout: "" });
+    const controller = new AbortController();
+    controller.abort();
+    expect(await execution.runCommand(request, controller.signal)).toEqual({ status: "cancelled", command: "wc", stdout: "", stderr: "", truncated: false, durationMs: 0 });
+    expect(execution.commandRequests.length).toBe(3);
+    expect(execution.commandSignals[2]).toBe(controller.signal);
+    const during = new AbortController();
+    execution.onCommand = () => during.abort();
+    expect((await execution.runCommand(request, during.signal)).status).toBe("cancelled");
+  });
+});

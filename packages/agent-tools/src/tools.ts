@@ -4,8 +4,8 @@
 // throws: Pi gives the message to the model as an error
 // result. `details` is for the chat's tool cards (src/cards.ts), never for the model.
 //
-import { AGENT_TOOLS, formatDiagnostic } from "@morph0/contracts";
-import type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, AppStore, Builder, Execution, ExecutionResult, Json, MiniAppDataUpdate, ReleaseLock, RunResult, Runtime, SourceFiles, ToolResult, Version } from "@morph0/contracts";
+import { AGENT_TOOLS, commandPaths, formatDiagnostic, validateCommandRequest } from "@morph0/contracts";
+import type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, AppStore, Builder, CommandRequest, CommandResult, Execution, ExecutionResult, Json, MiniAppDataUpdate, ReleaseLock, RunResult, Runtime, SourceFiles, ToolResult, Version } from "@morph0/contracts";
 import { lookUpDocs, NSH_DOCS } from "./docs";
 import type { NshDocs } from "./docs";
 import { applyEdits, prepareEditArguments } from "./edit-diff";
@@ -71,6 +71,7 @@ const LABELS: { [K in AgentToolName]: string } = {
   propose_keep: "Proposed Keep",
   discard_draft: "Discarded the Draft",
   execute_python: "Ran Python",
+  run_command: "Ran a command",
 };
 
 /** Pi's read limits: at most this many lines or bytes per read_file, with a note on how to go on. */
@@ -243,6 +244,17 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
       // Python never counts toward the stopping rule: that is run_draft's build/run cycles.
       return reply(pythonReport(result, errors), pythonDetails(result, errors));
     },
+
+    run_command: async ({ app, timeoutMs, ...params }, signal) => {
+      // Read-only: no edit lock, nothing for the turn-end auto-run, and it still runs after the stopping rule.
+      const request = validateCommandRequest(params);
+      const execution = deps.execution;
+      if (!execution) {
+        return reply("run_command isn't available in this Host. Use read_file for a Mini App's source files.", { command: request.command, status: "unsupported", truncated: false, durationMs: 0, path: commandPaths(request)[0] });
+      }
+      const result = await execution.runCommand({ conversationId: deps.conversationId, request, ...(app !== undefined ? { app } : {}), ...(timeoutMs !== undefined ? { timeoutMs } : {}) }, signal);
+      return reply(commandReport(request, result), commandDetails(request, result));
+    },
   };
 
   const tools = Object.fromEntries(
@@ -388,6 +400,52 @@ function pythonDetails(result: ExecutionResult, errors: string[]): Json {
     details.draft = result.draft as unknown as Json;
     details.app = result.draft.app;
   }
+  return details;
+}
+
+/** run_command's text for the Agent: the outcome first (no match is not an error), then the output fenced. */
+function commandReport(request: CommandRequest, result: CommandResult): string {
+  const where = commandPaths(request).join(" and ");
+  const parts: string[] = [];
+  switch (result.status) {
+    case "ok":
+      if (request.command === "grep") {
+        if (result.matched === false) parts.push(`No matches for ${request.patterns.map((p) => JSON.stringify(p)).join(" or ")} in ${where}.`);
+        else if (result.count !== undefined) parts.push(`${result.count} matching line${result.count === 1 ? "" : "s"} in ${where}${result.files !== undefined ? ` (${result.files} file${result.files === 1 ? "" : "s"} searched)` : ""}.`);
+      } else if (request.command === "wc" && result.count !== undefined) parts.push(`${result.count} ${request.mode} in ${where}.`);
+      break;
+    case "error":
+      parts.push(`${request.command} failed${result.exitCode !== undefined ? ` (exit code ${result.exitCode})` : ""}.`);
+      break;
+    case "timeout":
+      parts.push(`${request.command} timed out after ${result.durationMs} ms and was stopped. Narrow it (one file, fewer lines), or use execute_python.`);
+      break;
+    case "cancelled":
+      parts.push("The command was cancelled (the user stopped the turn).");
+      break;
+    case "denied":
+      parts.push(`The command was refused: ${result.message ?? "no reason given"}`);
+      break;
+    case "unsupported":
+      parts.push(`${request.command} isn't available here: ${result.message ?? "use execute_python instead"}`);
+      break;
+  }
+  if (result.stdout !== "") parts.push(`\`\`\`\n${result.stdout.replace(/\n$/, "")}\n\`\`\``);
+  if (result.stderr !== "") parts.push(`stderr:\n\`\`\`\n${result.stderr.replace(/\n$/, "")}\n\`\`\``);
+  if (result.truncated) parts.push("[Output truncated at 16 KB: narrow the command (head/tail lines, grep maxMatches, a glob), or use execute_python.]");
+  if (result.message && result.status !== "denied" && result.status !== "unsupported") parts.push(result.message);
+  if (parts.length === 0) parts.push(`${request.command} printed nothing.`);
+  return parts.join("\n\n");
+}
+
+/** run_command's details: small and self-sufficient for its card. No stdout. */
+function commandDetails(request: CommandRequest, result: CommandResult): Json {
+  const details: Record<string, Json> = { command: request.command, status: result.status, truncated: result.truncated, durationMs: result.durationMs, path: commandPaths(request)[0] };
+  if (result.matched !== undefined) details.matched = result.matched;
+  if (result.count !== undefined) details.count = result.count;
+  if (result.files !== undefined) details.files = result.files;
+  if (request.command === "wc") details.mode = request.mode;
+  if (result.exitCode !== undefined) details.exitCode = result.exitCode;
   return details;
 }
 

@@ -3,7 +3,7 @@
 // compile-on-write, run_draft's report, nsh_docs).
 import { describe, expect, test } from "nsh/test";
 import { AGENT_TOOL_NAMES, STARTER_APP_TSX } from "@morph0/contracts";
-import type { Builder, Json, RunResult, Runtime, ToolResult } from "@morph0/contracts";
+import type { Builder, CommandResult, Json, RunResult, Runtime, ToolResult } from "@morph0/contracts";
 import { agentToolsContract } from "@morph0/contracts/contract";
 import { FakeAppStore, FakeBuilder, FakeExecution, FakeRuntime } from "@morph0/contracts/fakes";
 import { createAgentTools, NSH_DOCS } from "../index";
@@ -450,6 +450,67 @@ describe("execute_python", () => {
     const none = world({ execution: undefined });
     const unsupported = await none.tools.execute_python.execute("p2", { code: "1" });
     expect(text(unsupported)).toContain("Python isn't available");
+    expect(unsupported.details).toMatchObject({ status: "unsupported" });
+  });
+});
+
+describe("run_command", () => {
+  test("passes the turn's Conversation, the app and the typed request, never a lock; the signal reaches Kotlin", async () => {
+    const w = await withApp();
+    const controller = new AbortController();
+    w.execution.commandScript.push({ command: "grep", stdout: "3:Leave\n", matched: true, count: 1 });
+    const result = await w.tools.run_command.execute("c1", { command: "grep", path: "/inputs/a.csv", patterns: ["Leave"], count: true, app: w.id, timeoutMs: 2000 }, controller.signal);
+    expect(w.execution.commandRequests).toEqual([{ conversationId: "c1", app: w.id, timeoutMs: 2000, request: { command: "grep", path: "/inputs/a.csv", patterns: ["Leave"], count: true } }]);
+    expect(w.execution.commandSignals[0]).toBe(controller.signal);
+    expect(text(result)).toContain("1 matching line in /inputs/a.csv.");
+    expect(text(result)).toContain("3:Leave");
+    expect(result.details).toEqual({ command: "grep", status: "ok", truncated: false, durationMs: 0, path: "/inputs/a.csv", matched: true, count: 1, exitCode: 0 });
+    // Read-only: nothing for the turn-end auto-run, and no Python ran.
+    w.execution.commandScript.push({ command: "ls", backend: "broker" });
+    await w.tools.run_command.execute("c2", { command: "ls" });
+    expect(w.unrun()).toEqual([w.id]);
+    expect(w.execution.requests).toEqual([]);
+  });
+
+  test("works while another Conversation holds the app's edit lock, and after the stopping rule", async () => {
+    const w = await throwing();
+    const other = createAgentTools({ apps: w.apps, builder: w.builder, runtime: w.runtime, writeData: (u) => w.apps.updateData(u), conversationId: "c2", confirmDiscard: async () => true, execution: w.execution });
+    await other.tools.run_command.execute("o", { command: "cat", path: "App.tsx", app: w.id });
+    for (let i = 0; i < 5; i++) await w.tools.run_draft.execute(`r${i}`, { app: w.id });
+    await expect(w.tools.write_file.execute("w", { app: w.id, path: "App.tsx", content: "" })).rejects.toThrow("Stopped after 5");
+    expect((await w.tools.run_command.execute("c", { command: "wc", path: "App.tsx", mode: "lines", app: w.id })).details).toMatchObject({ status: "ok" });
+    expect(w.execution.commandRequests.map((r) => r.conversationId)).toEqual(["c2", "c1"]);
+  });
+
+  test("grep with no match is not an error; unsupported names execute_python; truncation says so; bad requests never reach Kotlin", async () => {
+    const w = world();
+    const cases: [Partial<CommandResult>, string][] = [
+      [{ command: "grep", exitCode: 1, matched: false }, 'No matches for "zzz" in a.txt.'],
+      [{ command: "grep", status: "unsupported", message: "grep regex isn't available on this device: use execute_python." }, "use execute_python"],
+      [{ command: "grep", stdout: "x\n", truncated: true }, "[Output truncated at 16 KB"],
+      [{ command: "grep", status: "denied", message: "That path is outside this Conversation's files." }, "The command was refused: That path is outside"],
+      [{ command: "grep", status: "timeout", durationMs: 10_000 }, "timed out after 10000 ms"],
+      [{ command: "grep", status: "error", exitCode: 2, stderr: "grep: bad regex '(a|b'" }, "bad regex"],
+    ];
+    for (const [result, says] of cases) {
+      w.execution.commandScript.push(result);
+      const reply = await w.tools.run_command.execute("g", { command: "grep", path: "a.txt", patterns: ["zzz"] });
+      expect(text(reply)).toContain(says);
+    }
+    for (const bad of [{ command: "sh", path: "a" }, { command: "grep", path: "a", patterns: ["a\nb"] }, { command: "tr", path: "a", from: "a" }]) {
+      await expect(w.tools.run_command.execute("b", bad as never)).rejects.toThrow();
+    }
+    expect(w.execution.commandRequests.length).toBe(cases.length);
+  });
+
+  test("an aborted turn cancels the command; without a sandbox it says it is unavailable", async () => {
+    const w = world();
+    const controller = new AbortController();
+    w.execution.onCommand = () => controller.abort();
+    expect(text(await w.tools.run_command.execute("c", { command: "ls" }, controller.signal))).toContain("cancelled");
+    const none = world({ execution: undefined });
+    const unsupported = await none.tools.run_command.execute("c", { command: "ls" });
+    expect(text(unsupported)).toContain("run_command isn't available");
     expect(unsupported.details).toMatchObject({ status: "unsupported" });
   });
 });
