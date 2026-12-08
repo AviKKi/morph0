@@ -1,0 +1,122 @@
+<!doctype html>
+<!-- Harness expansion progress tree (docs/agents/harness/HANDOFF.md). Edit TREE below; parents derive their status. -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Morph0 harness expansion: progress</title>
+<link rel="stylesheet" href="https://esm.sh/@xyflow/react@12.3.6/dist/style.css" />
+<style>
+  html, body, #root { margin: 0; height: 100%; font-family: system-ui, sans-serif; background: #0f1115; }
+  .node { padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(0,0,0,.25); width: 170px; font-size: 12px; color: #111; }
+  .node b { display: block; font-size: 13px; margin-bottom: 2px; }
+  .node small { opacity: .75; }
+  .done { background: #4ade80; }
+  .working { background: #facc15; box-shadow: 0 0 0 3px rgba(250,204,21,.35); }
+  .todo { background: #9ca3af; }
+  .legend { position: absolute; top: 12px; left: 12px; z-index: 10; color: #e5e7eb; font-size: 13px; background: #1f2937; padding: 10px 12px; border-radius: 8px; }
+  .legend span { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin: 0 4px 0 10px; vertical-align: middle; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "react": "https://esm.sh/react@18.3.1",
+    "react/": "https://esm.sh/react@18.3.1/",
+    "react-dom": "https://esm.sh/react-dom@18.3.1",
+    "react-dom/": "https://esm.sh/react-dom@18.3.1/",
+    "@xyflow/react": "https://esm.sh/@xyflow/react@12.3.6?external=react,react-dom",
+    "htm": "https://esm.sh/htm@3.1.1"
+  }
+}
+</script>
+</head>
+<body>
+<div class="legend">
+  <strong>Harness expansion</strong>
+  <span style="background:#4ade80"></span>done
+  <span style="background:#facc15"></span>in progress
+  <span style="background:#9ca3af"></span>not started
+</div>
+<div id="root"></div>
+<script type="module">
+import React from "react";
+import { createRoot } from "react-dom/client";
+import { ReactFlow, Background, Controls, MiniMap, Handle, Position } from "@xyflow/react";
+import htm from "htm";
+const html = htm.bind(React.createElement);
+
+// status: "done" | "working" | "todo". Leaves only; parents are derived.
+const trio = (plan, impl, verify, notes = {}) => [
+  { id: "plan", label: "Plan", status: plan, note: notes.plan },
+  { id: "impl", label: "Implement", status: impl, note: notes.impl },
+  { id: "verify", label: "Verify + commit", status: verify, note: notes.verify },
+];
+
+const TREE = {
+  id: "root", label: "Harness expansion", note: "spec.md",
+  children: [
+    { id: "A", label: "A · Python execution", children: [
+      { id: "A1", label: "A1 · CPython WASI runtime", note: "9a9d98f", children: trio("done", "done", "done") },
+      { id: "A2", label: "A2 · execute_python", note: "3165544", children: trio("done", "done", "done") },
+    ]},
+    { id: "B", label: "B · run_command", note: "Toybox broker", children: trio("done", "done", "done", { impl: "b351ad9" }) },
+    { id: "C", label: "C · Attachments", children: [
+      { id: "C1", label: "C1 · Import", note: "de442e0", children: trio("done", "done", "done") },
+      { id: "C2", label: "C2 · Context + vision", note: "inspect tools", children: trio("done", "todo", "todo") },
+      { id: "C3", label: "C3 · Artifacts", note: "card, export", children: trio("todo", "todo", "todo") },
+    ]},
+    { id: "D", label: "D · Wrap-up", children: [
+      { id: "D1", label: "Instructions", status: "todo" },
+      { id: "D2", label: "ADRs", status: "todo" },
+      { id: "D3", label: "verify:* scripts", status: "todo" },
+      { id: "D4", label: "Size/perf report", status: "todo" },
+      { id: "D5", label: "Licence notices", status: "todo" },
+    ]},
+  ],
+};
+
+function derive(n) {
+  if (!n.children) return n.status;
+  const s = n.children.map(derive);
+  n.status = s.every((x) => x === "done") ? "done" : s.some((x) => x !== "todo") ? "working" : "todo";
+  return n.status;
+}
+derive(TREE);
+
+const W = 190, H = 110;
+const nodes = [], edges = [];
+let cursor = 0;
+function layout(n, depth, parentId, path) {
+  const id = path ? `${path}/${n.id}` : n.id;
+  let x;
+  if (n.children) {
+    const xs = n.children.map((c) => layout(c, depth + 1, id, id));
+    x = (xs[0] + xs[xs.length - 1]) / 2;
+  } else x = cursor++ * W;
+  nodes.push({ id, type: "task", position: { x, y: depth * H }, data: n });
+  if (parentId) edges.push({ id: `${parentId}->${id}`, source: parentId, target: id, animated: n.status === "working",
+    style: { stroke: n.status === "done" ? "#4ade80" : n.status === "working" ? "#facc15" : "#6b7280", strokeWidth: 2 } });
+  return x;
+}
+layout(TREE, 0, null, "");
+
+const Task = ({ data }) => html`
+  <div class=${`node ${data.status}`}>
+    <${Handle} type="target" position=${Position.Top} />
+    <b>${data.label}</b>
+    ${data.note ? html`<small>${data.note}</small>` : null}
+    <${Handle} type="source" position=${Position.Bottom} />
+  </div>`;
+
+const color = (n) => ({ done: "#4ade80", working: "#facc15", todo: "#9ca3af" })[n.data.status];
+
+createRoot(document.getElementById("root")).render(html`
+  <${ReactFlow} nodes=${nodes} edges=${edges} nodeTypes=${{ task: Task }} fitView colorMode="dark"
+    nodesConnectable=${false} proOptions=${{ hideAttribution: true }}>
+    <${Background} />
+    <${Controls} />
+    <${MiniMap} nodeColor=${color} />
+  </${ReactFlow}>`);
+</script>
+</body>
+</html>
