@@ -12,7 +12,7 @@ const tools = ["Read `App.tsx`", "Updated `App.tsx`", "Built and ran: no errors"
 const reply: ReplyRow = {
   kind: "reply", id: "r", phase: signal("done"), thinking: signal("Checked that the draft renders."),
   thinkingOpen: signal(false), text: signal("Your spending tracker is ready to preview."), ending: signal(null),
-  tools: signal(tools), apps: signal(["budget"]),
+  tools: signal(tools), apps: signal(["budget"]), artifacts: signal([]),
 };
 const rows: ChatRow[] = [{ kind: "user", id: "u", text: "Build a spending tracker", at: 0, crash: null, attachments: [] }, reply];
 const choice = signal(DEFAULT_CHOICE);

@@ -17,11 +17,14 @@
 // with the user's message. Edit-and-resend and regenerate reuse those references.
 // Context projection (C2): each turn's model messages are built from the log (`projectTurn`): the current
 // message's attachments get a manifest and bounded previews, older ones references. The log never changes.
+// Artifacts (C3): the files a turn's execute_python published show as artifact cards once it ends, rebuilt
+// from the logged tool results when the Conversation is reopened. A cut (edit-and-resend, regenerate) drops
+// the snapshots only the cut replies referred to (`ChatDeps.artifacts`).
 import { autoRunningCard, doneCard, runningCard } from "@morph0/agent-tools";
-import type { AutoRun, ToolCard } from "@morph0/agent-tools";
-import { DEFAULT_EFFORT, UNTITLED } from "@morph0/contracts";
+import type { ArtifactCardRef, AutoRun, ToolCard } from "@morph0/agent-tools";
+import { ARTIFACT_ID, DEFAULT_EFFORT, UNTITLED } from "@morph0/contracts";
 import type {
-  AgentTool, AttachmentMime, AttachmentRef, Attachments, ConversationEntry, ConversationHistory, ConversationMeta, ConversationStore, CrashReport, Json, ModelCapabilities, ModelChoice, TurnError, TurnEvent, TurnOutcome, TurnRunner, Usage, UserInput, PendingAttachment,
+  AgentTool, Artifacts, AttachmentMime, AttachmentRef, Attachments, ConversationEntry, ConversationHistory, ConversationMeta, ConversationStore, CrashReport, Json, ModelCapabilities, ModelChoice, TurnError, TurnEvent, TurnOutcome, TurnRunner, Usage, UserInput, PendingAttachment,
 } from "@morph0/contracts";
 import { signal } from "nsh";
 import type { Signal } from "nsh";
@@ -83,6 +86,8 @@ export type ReplyRow = {
   tools: Signal<readonly ToolRow[]>;
   /** The Mini Apps the reply created or changed: a Mini App card each, once the turn has ended. */
   apps: Signal<readonly string[]>;
+  /** The files the reply's Python runs published: an artifact card each (the last per path), once the turn has ended. */
+  artifacts: Signal<readonly ArtifactCardRef[]>;
 };
 
 export type ChatRow = UserRow | ReplyRow;
@@ -182,9 +187,9 @@ export type AgentDeps = {
 
 /**
  * What a chat needs: the Agent, where its Conversation is kept, the turn service to hold while a turn runs,
- * and where attached files go (without it, the composer takes none).
+ * where attached files go (without it, the composer takes none), and the generated files a cut may drop.
  */
-export type ChatDeps = AgentDeps & { conversations: ConversationStore; working?: Working; attachments?: Attachments };
+export type ChatDeps = AgentDeps & { conversations: ConversationStore; working?: Working; attachments?: Attachments; artifacts?: Pick<Artifacts, "pruneUnreferenced"> };
 
 /** Row ids are unique across chats, so a list that shows another chat never mistakes one row for another. */
 let nextRow = 0;
@@ -231,6 +236,8 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
 
   /** Writes run in order, after the Conversation exists; a failed write never stops the chat. */
   let writes: Promise<void> = Promise.resolve();
+  /** The last cut's writes (its truncation and snapshot prune): a turn starts after them, so none of its own files goes. */
+  let cutDone: Promise<void> = Promise.resolve();
   let created: Promise<string | null> | null = restored ? Promise.resolve(restored.meta.id) : null;
   function ensureCreated(): Promise<string | null> {
     created ??= conversations.create({ app }).then(
@@ -293,6 +300,13 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     entries.length = at;
     usage.set(usageOf(entries));
     write("the truncation", (conversation) => conversations.truncate(conversation, at));
+    // The snapshots only the dropped replies referred to go; Kotlin keeps those still in the log.
+    const pruneArtifacts = deps.artifacts;
+    if (pruneArtifacts) {
+      const keep = artifactIdsOf(entries);
+      write("the generated files", async (conversation) => void (await pruneArtifacts.pruneUnreferenced(conversation, keep)));
+    }
+    cutDone = writes;
   }
 
   /** Marks the Conversation's turn in flight, after the writes before it, so a restart can tell it was cut off. */
@@ -357,6 +371,7 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
       // A new Conversation takes its choice from the store (the last one made) before its first turn.
       // The edit locks' owner: the Conversation, or (it couldn't be saved) a name for this turn alone.
       const conversation = (await ensureCreated()) ?? `unsaved-${rowId("c")}`;
+      await cutDone;
       const model = choice().model;
       turn = (await deps.tools?.(conversation, app, model)) ?? null;
       const systemPrompt = turn?.systemPrompt ?? SYSTEM_PROMPT;
@@ -384,6 +399,7 @@ export function createChat(deps: ChatDeps, restored?: { meta: ConversationMeta; 
     // A tool still running when the turn ended (Stop) never finishes.
     for (const { row } of calls.values()) row.running.set(false);
     reply.apps.set(appsOf(reply.tools().map((t) => t.card())));
+    reply.artifacts.set(artifactsOf(reply.tools().map((t) => t.card())));
     // A failed turn's messages are dropped (Retry asks again); its user message stays in the Conversation.
     if (outcome.status !== "failed") {
       save([
@@ -673,7 +689,32 @@ function replyRow(phase: ReplyPhase, text: string, ending: ReplyEnding | null, t
     ending: signal<ReplyEnding | null>(ending),
     tools: signal<readonly ToolRow[]>(tools.map((card) => ({ id: rowId("t"), card: signal(card), running: signal(false) }))),
     apps: signal<readonly string[]>(appsOf(tools)),
+    artifacts: signal<readonly ArtifactCardRef[]>(artifactsOf(tools)),
   };
+}
+
+/** The files tool cards published: the last of each path, in the order paths first appeared. */
+export function artifactsOf(cards: readonly ToolCard[]): ArtifactCardRef[] {
+  const byPath = new Map<string, ArtifactCardRef>();
+  for (const card of cards) for (const ref of card.artifacts ?? []) byPath.set(ref.path, ref);
+  return [...byPath.values()];
+}
+
+/** The artifact ids a Conversation's log refers to: its execute_python results' outputs. */
+export function artifactIdsOf(entries: readonly ConversationEntry[]): string[] {
+  const ids: string[] = [];
+  for (const entry of entries) {
+    if (entry.type !== "message") continue;
+    const message = entry.message as StoredMessage | null;
+    if (message?.role !== "toolResult" || message.toolName !== "execute_python") continue;
+    const outputs = (message.details as { outputs?: unknown } | null | undefined)?.outputs;
+    if (!Array.isArray(outputs)) continue;
+    for (const o of outputs) {
+      const id = (o as { artifactId?: unknown } | null)?.artifactId;
+      if (typeof id === "string" && ARTIFACT_ID.test(id)) ids.push(id);
+    }
+  }
+  return ids;
 }
 
 /** The Mini Apps tool cards name, each once, in order. */

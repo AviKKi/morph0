@@ -126,6 +126,7 @@ export function createFakeAgentTools(deps: FakeAgentToolsDeps): { tools: AgentTo
       return reply(`${result.command}: ${result.status}.\n${result.stdout}${result.stderr}`, { command: result.command, status: result.status });
     },
     list_attachments: async () => reply("No attachments in this Conversation.", { total: 0, offset: 0, count: 0 }),
+    list_artifacts: async () => reply("No generated files in this Conversation.", { total: 0, offset: 0, count: 0 }),
     inspect_attachment: async () => {
       throw new Error("Attachments aren't available in this Host.");
     },

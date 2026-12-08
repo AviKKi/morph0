@@ -3210,6 +3210,24 @@
           {
             "status": "ok",
             "exitCode": 0,
+            "stdout": "",
+            "stderr": "",
+            "truncated": false,
+            "durationMs": 31,
+            "outputs": [
+              {
+                "path": "/outputs/report.csv",
+                "sizeBytes": 120,
+                "artifactId": "art-mabc12-x7k2p9",
+                "name": "report.csv",
+                "mimeType": "text/csv",
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            ]
+          },
+          {
+            "status": "ok",
+            "exitCode": 0,
             "stdout": "rows: 12\n",
             "stderr": "",
             "truncated": false,
@@ -3274,6 +3292,21 @@
           }
         ],
         "invalid": [
+          {
+            "status": "ok",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "",
+            "truncated": false,
+            "durationMs": 31,
+            "outputs": [
+              {
+                "path": "/outputs/report.csv",
+                "sizeBytes": 120,
+                "artifactId": "../report.csv"
+              }
+            ]
+          },
           {
             "status": "ok",
             "exitCode": 0,
@@ -3958,6 +3991,459 @@
             "totalBytes": 1,
             "eof": true
           }
+        ]
+      }
+    },
+    "artifacts.list": {
+      "request": {
+        "valid": [
+          {
+            "conversationId": "mabc10-abc123"
+          }
+        ],
+        "invalid": [
+          {
+            "conversationId": "../x"
+          },
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "artifacts": []
+          },
+          {
+            "artifacts": [
+              {
+                "id": "art-mabc12-x7k2p9",
+                "conversationId": "mabc10-abc123",
+                "name": "report.csv",
+                "path": "/outputs/report.csv",
+                "mimeType": "text/csv",
+                "sizeBytes": 1234,
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "runId": "py-mabc11-q1w2e3",
+                "createdAt": 1764633600000
+              }
+            ]
+          }
+        ],
+        "invalid": [
+          {
+            "artifacts": [
+              {
+                "id": "art-mabc12-x7k2p9",
+                "conversationId": "mabc10-abc123",
+                "name": "report.csv",
+                "path": "/data/user/0/dev.morph0/files/workspaces/x",
+                "mimeType": "text/csv",
+                "sizeBytes": 1234,
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "runId": "py-mabc11-q1w2e3",
+                "createdAt": 1764633600000
+              }
+            ]
+          },
+          {
+            "artifacts": [
+              {
+                "id": "att-mabc12-x7k2p9",
+                "conversationId": "mabc10-abc123",
+                "name": "report.csv",
+                "path": "/outputs/report.csv",
+                "mimeType": "text/csv",
+                "sizeBytes": 1234,
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "runId": "py-mabc11-q1w2e3",
+                "createdAt": 1764633600000
+              }
+            ]
+          },
+          {
+            "artifacts": [
+              {
+                "id": "art-mabc12-x7k2p9",
+                "conversationId": "mabc10-abc123",
+                "name": "report.csv",
+                "path": "/outputs/report.csv",
+                "mimeType": "text/csv",
+                "sizeBytes": 1234,
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "runId": "py-mabc11-q1w2e3",
+                "createdAt": 1764633600000,
+                "extra": 1
+              }
+            ]
+          },
+          {}
+        ]
+      }
+    },
+    "artifacts.preview": {
+      "request": {
+        "valid": [
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "art-mabc12-x7k2p9"
+          }
+        ],
+        "invalid": [
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "../etc"
+          },
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "art-mabc12-x7k2p9",
+            "path": "/outputs/a"
+          },
+          {
+            "conversationId": "mabc10-abc123"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "kind": "image",
+            "image": {
+              "mimeType": "image/jpeg",
+              "data": "/9j/4AAQSkZJRg==",
+              "width": 512,
+              "height": 384,
+              "bytes": 11
+            }
+          },
+          {
+            "kind": "text",
+            "lines": [
+              "# Notes",
+              "- one"
+            ],
+            "cut": false
+          },
+          {
+            "kind": "csv",
+            "columns": [
+              "date",
+              "amount"
+            ],
+            "rows": [
+              [
+                "2026-01-01",
+                "3"
+              ]
+            ],
+            "more": true
+          },
+          {
+            "kind": "none"
+          },
+          {
+            "kind": "gone"
+          }
+        ],
+        "invalid": [
+          {
+            "kind": "image",
+            "image": {
+              "mimeType": "image/jpeg",
+              "data": "/9j/4AAQSkZJRg==",
+              "width": 1536,
+              "height": 384,
+              "bytes": 11
+            }
+          },
+          {
+            "kind": "image",
+            "image": {
+              "mimeType": "image/jpeg",
+              "data": "data:image/jpeg;base64,/9j/",
+              "width": 512,
+              "height": 384,
+              "bytes": 11
+            }
+          },
+          {
+            "kind": "csv",
+            "columns": [
+              "a"
+            ],
+            "rows": [
+              [
+                "1"
+              ],
+              [
+                "2"
+              ],
+              [
+                "3"
+              ],
+              [
+                "4"
+              ],
+              [
+                "5"
+              ],
+              [
+                "6"
+              ]
+            ],
+            "more": false
+          },
+          {
+            "kind": "html",
+            "html": "<b>x</b>"
+          },
+          {
+            "kind": "text",
+            "lines": [
+              "x"
+            ]
+          }
+        ]
+      }
+    },
+    "artifacts.inspect": {
+      "request": {
+        "valid": [
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "art-mabc12-x7k2p9",
+            "representation": {
+              "kind": "csv",
+              "startRow": 0,
+              "rowCount": 5
+            }
+          },
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "art-mabc12-x7k2p9",
+            "representation": {
+              "kind": "image",
+              "variant": "resized"
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "att-mabc12-x7k2p9",
+            "representation": {
+              "kind": "text"
+            }
+          },
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "art-../x",
+            "representation": {
+              "kind": "text"
+            }
+          },
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "art-mabc12-x7k2p9",
+            "representation": {
+              "kind": "text",
+              "path": "/outputs/a.txt"
+            }
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "kind": "text",
+            "text": "a,b\n",
+            "startLine": 1,
+            "endLine": 1,
+            "totalBytes": 4,
+            "eof": true
+          },
+          {
+            "ok": false,
+            "code": "not_found",
+            "message": "No such generated file in this Conversation."
+          }
+        ],
+        "invalid": [
+          {
+            "ok": false,
+            "code": "crashed",
+            "message": "x"
+          },
+          {}
+        ]
+      }
+    },
+    "artifacts.export": {
+      "request": {
+        "valid": [
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "art-mabc12-x7k2p9"
+          }
+        ],
+        "invalid": [
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "../x"
+          },
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "art-mabc12-x7k2p9",
+            "uri": "content://x"
+          },
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "status": "saved"
+          },
+          {
+            "status": "cancelled"
+          },
+          {
+            "status": "failed",
+            "message": "Couldn't write the file."
+          }
+        ],
+        "invalid": [
+          {
+            "status": "opened"
+          },
+          {
+            "status": "saved",
+            "uri": "content://x"
+          },
+          {}
+        ]
+      }
+    },
+    "artifacts.share": {
+      "request": {
+        "valid": [
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "art-mabc12-x7k2p9"
+          }
+        ],
+        "invalid": [
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "../x"
+          },
+          {
+            "conversationId": "mabc10-abc123",
+            "id": "art-mabc12-x7k2p9",
+            "mimeType": "text/html"
+          },
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "status": "shared"
+          },
+          {
+            "status": "refused",
+            "message": "Executables can't be shared; save it instead."
+          },
+          {
+            "status": "failed"
+          }
+        ],
+        "invalid": [
+          {
+            "status": "opened"
+          },
+          {}
+        ]
+      }
+    },
+    "artifacts.pruneUnreferenced": {
+      "request": {
+        "valid": [
+          {
+            "conversationId": "mabc10-abc123",
+            "keep": []
+          },
+          {
+            "conversationId": "mabc10-abc123",
+            "keep": [
+              "art-mabc12-x7k2p9"
+            ]
+          }
+        ],
+        "invalid": [
+          {
+            "conversationId": "mabc10-abc123",
+            "keep": [
+              "../x"
+            ]
+          },
+          {
+            "conversationId": "mabc10-abc123"
+          },
+          {
+            "keep": []
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "removed": 0
+          },
+          {
+            "removed": 3
+          }
+        ],
+        "invalid": [
+          {
+            "removed": -1
+          },
+          {}
+        ]
+      }
+    },
+    "artifacts.prune": {
+      "request": {
+        "valid": [
+          {
+            "keep": []
+          },
+          {
+            "keep": [
+              "mabc10-abc123"
+            ]
+          }
+        ],
+        "invalid": [
+          {
+            "keep": [
+              "../x"
+            ]
+          },
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "removed": 0
+          }
+        ],
+        "invalid": [
+          {
+            "removed": -1
+          },
+          {}
         ]
       }
     }

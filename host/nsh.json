@@ -23,7 +23,7 @@
     "tracking": { "display": -0.01, "button": 0.02 }
   },
   "capabilities": {
-    "host": ["host.*", "shell.openCustomTab", "shell.turnService", "shell.openAppInfo", "auth.tokens.*", "files.*", "attachments.*", "execution.*", "compiler.*", "runtime.*", "bridge.*"],
+    "host": ["host.*", "shell.openCustomTab", "shell.turnService", "shell.openAppInfo", "auth.tokens.*", "files.*", "attachments.*", "execution.*", "artifacts.*", "compiler.*", "runtime.*", "bridge.*"],
     "network": { "hosts": ["auth.openai.com", "chatgpt.com"] },
     "clipboard": true,
     "statusBar": true

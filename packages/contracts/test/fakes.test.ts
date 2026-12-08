@@ -1,6 +1,7 @@
 // Every fake in `@morph0/contracts/fakes` passes the same contract suite its real implementation will.
 import { describe, expect, test } from "nsh/test";
-import { fakeAgentToolsWorld, FakeAppStore, FakeBuilder, FakeExecution, fakeAppStoreWorld, fakeRuntimeWorld, fakeTurnRunnerWorld, fakeConversationStoreWorld, FakeHostFiles, FakeTokenStore, fakeProviderAuthWorld } from "../src/fakes";
+import { FakeArtifacts, fakeAgentToolsWorld, FakeAppStore, FakeBuilder, FakeExecution, fakeAppStoreWorld, fakeRuntimeWorld, fakeTurnRunnerWorld, fakeConversationStoreWorld, FakeHostFiles, FakeTokenStore, fakeProviderAuthWorld } from "../src/fakes";
+import { ARTIFACT_ID } from "../src/artifacts";
 import { agentToolsContract, appStoreContract, builderContract, runtimeContract, turnRunnerContract, conversationStoreContract, hostFilesContract, providerAuthContract, tokenStoreContract } from "../src/contract";
 
 tokenStoreContract("FakeTokenStore", () => {
@@ -45,6 +46,35 @@ describe("FakeExecution", () => {
     expect(execution.signals[0]).toBe(controller.signal);
     await execution.deleteConversation("c-1");
     expect(execution.deletedConversations).toEqual(["c-1"]);
+  });
+});
+
+describe("FakeArtifacts", () => {
+  test("snapshots a successful run's outputs, previews and inspects them, scripts export and share, and prunes", async () => {
+    const artifacts = new FakeArtifacts();
+    const execution = new FakeExecution(null, artifacts);
+    execution.script.push(
+      { outputs: [{ path: "/outputs/report.csv", sizeBytes: 9 }, { path: "/outputs/blob.bin", sizeBytes: 3 }], contents: { "/outputs/report.csv": "a,b\n1,2\n" } },
+      { status: "error", exitCode: 1, outputs: [{ path: "/outputs/x.csv", sizeBytes: 1 }] },
+    );
+    const first = await execution.runPython({ conversationId: "c-1", code: "1" });
+    const [csv, bin] = first.outputs;
+    expect(ARTIFACT_ID.test(csv.artifactId!)).toBe(true);
+    expect(csv).toMatchObject({ name: "report.csv", mimeType: "text/csv" });
+    expect(bin.mimeType).toBe("application/octet-stream");
+    expect((await execution.runPython({ conversationId: "c-1", code: "2" })).outputs).toEqual([]);
+    expect((await artifacts.list("c-1")).map((a) => a.id)).toEqual([csv.artifactId, bin.artifactId]);
+    expect(await artifacts.preview("c-1", csv.artifactId!)).toEqual({ kind: "csv", columns: ["a", "b"], rows: [["1", "2"]], more: false });
+    expect(await artifacts.preview("c-1", bin.artifactId!)).toEqual({ kind: "none" });
+    expect(await artifacts.inspect("c-1", csv.artifactId!, { kind: "csv" })).toMatchObject({ ok: true, rows: [["1", "2"]] });
+    artifacts.nextExport = { status: "cancelled" };
+    expect(await artifacts.export("c-1", csv.artifactId!)).toEqual({ status: "cancelled" });
+    expect(await artifacts.export("c-1", csv.artifactId!)).toEqual({ status: "saved" });
+    expect(await artifacts.share("c-1", bin.artifactId!)).toEqual({ status: "shared" });
+    expect(await artifacts.pruneUnreferenced("c-1", [csv.artifactId!])).toBe(1);
+    expect(await artifacts.preview("c-1", bin.artifactId!)).toEqual({ kind: "gone" });
+    expect(await artifacts.prune([])).toBe(1);
+    expect(await artifacts.export("c-1", csv.artifactId!)).toMatchObject({ status: "failed" });
   });
 });
 

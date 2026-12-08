@@ -60,6 +60,13 @@ describe("systemPrompt", () => {
     expect(prompt).toContain("committed only if the run succeeds");
   });
 
+  test("says outputs appear as cards, not to paste them, and how to list and read them", () => {
+    expect(prompt).toContain("appear to the user as cards they can preview, save or share");
+    expect(prompt).toContain("don't paste their contents into the reply");
+    expect(prompt).toContain("- list_artifacts: ");
+    expect(prompt).toContain("by its art- id");
+  });
+
   test("stays short: under ~10k tokens (characters ÷ 4)", () => {
     expect(prompt.length / 4 < 10_000).toBe(true);
   });
@@ -136,10 +143,15 @@ describe("tool cards", () => {
     expect(runningCard("execute_python", { app: "a", code: "print(1)" })).toEqual({ text: "Running Python…", problem: false, app: null });
     const py = (details: object) => doneCard("execute_python", { app: "a", code: "1" }, { isError: false, text: "", details: { status: "ok", exitCode: 0, durationMs: 5, truncated: false, outputs: [], errors: [], ...details } as never });
     const committed = { app: "a", draft: { app: "a", status: "committed", changes: [{ path: "App.tsx", change: "modified" }, { path: "lib/data.ts", change: "added" }] } };
-    expect(py({ ...committed, outputs: [{ path: "/outputs/report.csv", sizeBytes: 3 }] })).toEqual({ text: "Ran Python: exit 0, 2 Draft files changed, 1 output (`report.csv`)", problem: false, app: "a" });
+    // An output from before artifacts (an A2 log): the same line, and a metadata-only card.
+    expect(py({ ...committed, outputs: [{ path: "/outputs/report.csv", sizeBytes: 3 }] })).toEqual({
+      text: "Ran Python: exit 0, 2 Draft files changed, 1 output (`report.csv`)", problem: false, app: "a",
+      artifacts: [{ id: null, name: "report.csv", path: "/outputs/report.csv", mimeType: null, sizeBytes: 3 }],
+    });
     expect(py({ ...committed, errors: ["lib/data.ts:1:2: x"] })).toEqual({ text: "Ran Python: exit 0, 2 Draft files changed, 1 syntax error", problem: true, app: "a" });
     expect(py({})).toEqual({ text: "Ran Python: exit 0", problem: false, app: null });
     expect(py({ outputs: [{ path: "/outputs/a" }, { path: "/outputs/b" }] }).text).toBe("Ran Python: exit 0, 2 outputs");
+    expect(py({ status: "error", exitCode: 1, outputs: [] }).artifacts).toBe(undefined);
     expect(py({ status: "error", exitCode: 1, app: "a", draft: { app: "a", status: "skipped", changes: [] } })).toEqual({ text: "Ran Python: exit 1", problem: true, app: null });
     expect(py({ status: "timeout", exitCode: undefined })).toEqual({ text: "Ran Python: timed out", problem: true, app: null });
     expect(py({ status: "cancelled", exitCode: undefined }).text).toBe("Ran Python: cancelled");

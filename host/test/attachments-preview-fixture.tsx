@@ -21,7 +21,7 @@ const pending: PendingAttachment[] = [
 ];
 const reply: ReplyRow = {
   kind: "reply", id: "r", phase: signal("done"), thinking: signal(""), thinkingOpen: signal(false),
-  text: signal("I can see the three files. Reading their contents comes next."), ending: signal(null), tools: signal([]), apps: signal([]),
+  text: signal("I can see the three files. Reading their contents comes next."), ending: signal(null), tools: signal([]), apps: signal([]), artifacts: signal([]),
 };
 const rows: ChatRow[] = [{ kind: "user", id: "u", text: "Here are my March statements.", at: 0, crash: null, attachments: sent }, reply];
 const files = signal<readonly PendingAttachment[]>(pending);

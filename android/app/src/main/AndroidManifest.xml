@@ -34,6 +34,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Share's read-only URIs to generated files (plan C3): not exported, so only a URI grant reaches it. -->
+        <provider
+            android:name=".ArtifactProvider"
+            android:authorities="${applicationId}.artifacts"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <!-- specialUse: no other type fits a chat reply streaming from an LLM, and it has no time limit
              (dataSync stops after 6 h a day on Android 15+). Not on the Play Store, so no review. -->
         <service

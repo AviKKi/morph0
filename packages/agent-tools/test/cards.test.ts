@@ -67,3 +67,37 @@ describe("attachment cards", () => {
     expect(doneCard("list_attachments", {}, { isError: false, text: "", details: { total: 2, offset: 0, count: 2 } }).text).toBe("Listed 2 attachments");
   });
 });
+
+describe("artifact cards", () => {
+  const py = (outputs: Json, status = "ok") => doneCard("execute_python", { code: "1" }, { isError: false, text: "", details: { status, exitCode: status === "ok" ? 0 : 1, durationMs: 5, truncated: false, outputs, errors: [] } });
+
+  test("a run's snapshotted outputs give its artifact cards, with the same one-line card", () => {
+    const outputs = [
+      { path: "/outputs/report.csv", sizeBytes: 1234, artifactId: "art-m1-aaa", name: "report.csv", mimeType: "text/csv", sha256: "a".repeat(64) },
+      { path: "/outputs/charts/a.png", sizeBytes: 64, artifactId: "art-m1-bbb", name: "a.png", mimeType: "image/png", sha256: "b".repeat(64) },
+    ];
+    const card = py(outputs);
+    expect(card.text).toBe("Ran Python: exit 0, 2 outputs");
+    expect(card.artifacts).toEqual([
+      { id: "art-m1-aaa", name: "report.csv", path: "/outputs/report.csv", mimeType: "text/csv", sizeBytes: 1234 },
+      { id: "art-m1-bbb", name: "a.png", path: "/outputs/charts/a.png", mimeType: "image/png", sizeBytes: 64 },
+    ]);
+    // Rebuilt from what the Conversation stores, it is the same.
+    expect(py(JSON.parse(JSON.stringify(outputs)))).toEqual(card);
+  });
+
+  test("legacy outputs give metadata-only cards; a failed run, or none, gives no cards; a bad id is no id", () => {
+    expect(py([{ path: "/outputs/old.csv", sizeBytes: 3 }]).artifacts).toEqual([{ id: null, name: "old.csv", path: "/outputs/old.csv", mimeType: null, sizeBytes: 3 }]);
+    expect(py([], "error").artifacts).toBe(undefined);
+    expect(py([]).artifacts).toBe(undefined);
+    expect(py([{ path: "/outputs/x.bin", sizeBytes: 1, artifactId: "../x", mimeType: "text/html" }]).artifacts).toEqual([{ id: null, name: "x.bin", path: "/outputs/x.bin", mimeType: null, sizeBytes: 1 }]);
+    expect(py([{ path: "/etc/passwd", sizeBytes: 1 }]).artifacts).toBe(undefined);
+  });
+
+  test("list_artifacts and inspect_attachment of a generated file", () => {
+    expect(runningCard("list_artifacts", {}).text).toBe("Listing generated files…");
+    expect(doneCard("list_artifacts", {}, { isError: false, text: "", details: { total: 3, offset: 0, count: 3 } }).text).toBe("Listed 3 generated files");
+    expect(doneCard("list_artifacts", {}, { isError: false, text: "", details: { total: 0, offset: 0, count: 0 } }).text).toBe("No generated files");
+    expect(doneCard("inspect_attachment", { id: "art-m1-aaa", kind: "csv" }, { isError: false, text: "", details: { artifactId: "art-m1-aaa", name: "report.csv", startRow: 0, rows: 5 } }).text).toBe("Read `report.csv` rows 1–5");
+  });
+});

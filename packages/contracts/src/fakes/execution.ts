@@ -1,6 +1,7 @@
 import type { AppStore } from "../apps";
 import type { CommandResult, RunCommandRequest } from "../command";
 import type { DraftFileChange, ExecutePythonRequest, Execution, ExecutionResult } from "../execution";
+import type { FakeArtifacts } from "./artifacts";
 
 /** What a fake run does: the result, and (with `files`) the Draft files it writes and deletes when it commits. */
 export type FakePythonRun = Partial<Omit<ExecutionResult, "draft">> & {
@@ -8,12 +9,15 @@ export type FakePythonRun = Partial<Omit<ExecutionResult, "draft">> & {
   files?: Record<string, string | null>;
   /** Overrides the Draft outcome (`conflict`, `invalid`…) instead of committing `files`. */
   draft?: { status: "unchanged" | "skipped" | "conflict" | "invalid"; message?: string };
+  /** With FakeArtifacts: each output's contents (by `/outputs/…` path), snapshotted when the run succeeds. */
+  contents?: Record<string, string>;
 };
 
 /**
  * In-memory Execution: each run takes the next scripted [FakePythonRun] (an `ok` run printing nothing when none
  * is left). A successful run with `app` commits its `files` through the AppStore, as Kotlin's commit would land
- * on disk. Records every request and signal; an aborted signal resolves `cancelled` without committing.
+ * on disk. With [FakeArtifacts], a successful run's outputs are snapshotted (each gets an `artifactId`), as
+ * Kotlin's publish does. Records every request and signal; an aborted signal resolves `cancelled` without committing.
  */
 export class FakeExecution implements Execution {
   readonly requests: ExecutePythonRequest[] = [];
@@ -29,7 +33,7 @@ export class FakeExecution implements Execution {
   /** Called while the run is "in Python", before it ends: a test can abort or change the Draft here. */
   onRun: ((request: ExecutePythonRequest, signal?: AbortSignal) => void | Promise<void>) | null = null;
 
-  constructor(private readonly apps: AppStore | null = null) {}
+  constructor(private readonly apps: AppStore | null = null, private readonly artifacts: FakeArtifacts | null = null) {}
 
   async runPython(request: ExecutePythonRequest, signal?: AbortSignal): Promise<ExecutionResult> {
     this.requests.push({ ...request });
@@ -40,10 +44,15 @@ export class FakeExecution implements Execution {
     const next = this.script.shift() ?? {};
     await this.onRun?.(request, signal);
     if (signal?.aborted) return { status: "cancelled", ...base, ...skipped };
-    const { files, draft, ...rest } = next;
+    const { files, draft, contents, ...rest } = next;
     const result: ExecutionResult = { status: "ok", exitCode: 0, ...base, ...rest };
-    if (request.app === undefined) return result;
     const success = result.status === "ok" && result.exitCode === 0;
+    if (!success) result.outputs = [];
+    else if (this.artifacts) {
+      const artifacts = this.artifacts;
+      result.outputs = result.outputs.map((o) => (o.artifactId ? o : artifacts.record(request.conversationId, o, contents?.[o.path] ?? "")));
+    }
+    if (request.app === undefined) return result;
     if (!success) return { ...result, ...skipped };
     if (draft) return { ...result, draft: { app: request.app, changes: [], ...draft } };
     const changes = await this.commit(request.app, files ?? {});

@@ -4,9 +4,9 @@
 // throws: Pi gives the message to the model as an error
 // result. `details` is for the chat's tool cards (src/cards.ts), never for the model.
 //
-import { AGENT_TOOLS, commandPaths, formatDiagnostic, MAX_INSPECT_TEXT_BYTES, representationsOf, validateCommandRequest } from "@morph0/contracts";
+import { AGENT_TOOLS, ARTIFACT_ID, artifactRepresentationsOf, commandPaths, formatDiagnostic, MAX_INSPECT_TEXT_BYTES, representationsOf, validateCommandRequest } from "@morph0/contracts";
 import type {
-  AgentTool, AgentToolName, AgentToolParams, AgentToolSet, AppStore, AttachmentRef, AttachmentRepresentation, Attachments, Builder, CommandRequest, CommandResult, Execution, ExecutionResult, InspectResult, Json,
+  AgentTool, AgentToolName, AgentToolParams, AgentToolSet, AppStore, ArtifactRef, Artifacts, AttachmentRef, AttachmentRepresentation, Attachments, Builder, CommandRequest, CommandResult, Execution, ExecutionResult, InspectResult, Json,
   MiniAppDataUpdate, ModelCapabilities, ReleaseLock, RunResult, Runtime, SourceFiles, ToolContent, ToolResult, Version,
 } from "@morph0/contracts";
 import { lookUpDocs, NSH_DOCS } from "./docs";
@@ -34,6 +34,8 @@ export type AgentToolsDeps = {
   onDraftChanged?(app: string): void;
   /** The Conversation's attachments (Kotlin). Without them, list_attachments and inspect_attachment answer that they're unavailable. */
   attachments?: Pick<Attachments, "list" | "inspect">;
+  /** The Conversation's generated files (Kotlin). Without them, list_artifacts answers that there are none to list. */
+  artifacts?: Pick<Artifacts, "list" | "inspect">;
   /** What the turn's model may be sent: inspect_attachment shows images only with vision. Text-only when absent. */
   capabilities?: ModelCapabilities;
 };
@@ -80,6 +82,7 @@ const LABELS: { [K in AgentToolName]: string } = {
   execute_python: "Ran Python",
   run_command: "Ran a command",
   list_attachments: "Listed attachments",
+  list_artifacts: "Listed generated files",
   inspect_attachment: "Inspected",
 };
 
@@ -279,7 +282,21 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
       return reply(lines.join("\n"), { total: refs.length, offset, count: shown.length });
     },
 
+    list_artifacts: async ({ offset = 0, limit = DEFAULT_LIST_LIMIT }) => {
+      const artifacts = deps.artifacts;
+      if (!artifacts) return reply("Generated files aren't available in this Host.", { total: 0, offset, count: 0 });
+      const refs = await artifacts.list(deps.conversationId);
+      if (refs.length === 0) return reply("No generated files in this Conversation yet: execute_python publishes what it writes to /outputs.", { total: 0, offset, count: 0 });
+      const shown = refs.slice(offset, offset + limit);
+      const lines = shown.map((r) => `- ${describeArtifact(r)}. Representations: ${offeredKinds(artifactRepresentationsOf(r.mimeType), vision)}`);
+      const end = offset + shown.length;
+      if (shown.length === 0) lines.push(`(offset ${offset} is past the end: ${refs.length} generated files)`);
+      else if (end < refs.length) lines.push(`[Showing ${offset + 1}-${end} of ${refs.length}. Use offset=${end} for more.]`);
+      return reply(lines.join("\n"), { total: refs.length, offset, count: shown.length });
+    },
+
     inspect_attachment: async (params, signal) => {
+      if (ARTIFACT_ID.test(params.id)) return inspectArtifact(params, signal);
       const attachments = deps.attachments;
       if (!attachments) throw new Error("Attachments aren't available in this Host.");
       const representation = representationOf(params);
@@ -297,6 +314,26 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
       return inspected(params.id, result, base);
     },
   };
+
+  /** inspect_attachment of a generated file (art-…): the same representations, ranges and vision gate. */
+  async function inspectArtifact(params: AgentToolParams["inspect_attachment"], signal?: AbortSignal): Promise<ToolResult> {
+    const artifacts = deps.artifacts;
+    if (!artifacts) throw new Error("Generated files aren't available in this Host.");
+    const representation = representationOf(params);
+    const ref = (await artifacts.list(deps.conversationId).catch(() => [] as ArtifactRef[])).find((r) => r.id === params.id);
+    if (!ref) throw new Error(`No generated file ${params.id} in this Conversation (list_artifacts shows them).`);
+    const base: Record<string, Json> = { artifactId: params.id, kind: params.kind, name: ref.name };
+    if (IMAGE_KINDS.has(params.kind) && !vision) {
+      return reply(
+        "Not shown: the selected model can't view images, so this image or page can't be sent to it. Use its metadata, process the file with execute_python, or ask the user to describe it. Don't claim you saw it.",
+        { ...base, status: "unsupported" },
+      );
+    }
+    const result = await artifacts.inspect(deps.conversationId, params.id, representation);
+    if (signal?.aborted) throw new Error("Cancelled (the user stopped the turn).");
+    if (!result.ok) throw new Error(result.code === "not_found" ? `No generated file ${params.id} in this Conversation (list_artifacts shows them).` : inspectFailure(params.id, result).replace("list_attachments", "list_artifacts"));
+    return inspected(params.id, result, base);
+  }
 
   const tools = Object.fromEntries(
     (Object.keys(AGENT_TOOLS) as AgentToolName[]).map((name) => {
@@ -427,7 +464,10 @@ function pythonReport(result: ExecutionResult, errors: string[]): string {
         break;
     }
   }
-  if (result.outputs.length > 0) parts.push(`Output files for the user: ${result.outputs.map((o) => `${o.path} (${o.sizeBytes} bytes)`).join(", ")}.`);
+  if (result.outputs.length > 0) {
+    const files = result.outputs.map((o) => `${o.path} (${[o.artifactId, o.mimeType, `${o.sizeBytes} bytes`].filter(Boolean).join(", ")})`);
+    parts.push(`Output files${result.outputs.some((o) => o.artifactId) ? " (shown to the user as cards they can save or share)" : " for the user"}: ${files.join(", ")}.`);
+  }
   if (result.message && result.status !== "denied" && result.status !== "unsupported") parts.push(result.message);
   if (errors.length > 0) parts.push(`The changed files have syntax errors; fix them:\n${errors.join("\n")}`);
   return parts.join("\n\n");
@@ -508,9 +548,18 @@ function describeRef(ref: AttachmentRef): string {
   return `${ref.id} ${JSON.stringify(ref.displayName.slice(0, 120))} (${facts.join(", ")}) at ${ref.workspacePath}`;
 }
 
+/** A generated file's metadata on one line: id, name, type, size, the /outputs path, and whether it is still the file there. */
+function describeArtifact(ref: ArtifactRef): string {
+  const since = ref.current === false ? " (since replaced or deleted there: this is the earlier version)" : ref.current ? " (still the file there)" : "";
+  return `${ref.id} ${JSON.stringify(ref.name.slice(0, 120))} (${ref.mimeType}, ${ref.sizeBytes} bytes) published at ${ref.path}${since}`;
+}
+
 /** What inspect_attachment offers for an attachment, for this model. */
 function offered(ref: AttachmentRef, vision: boolean): string {
-  const kinds = representationsOf(ref.mimeType);
+  return offeredKinds(representationsOf(ref.mimeType), vision);
+}
+
+function offeredKinds(kinds: readonly string[], vision: boolean): string {
   const usable = kinds.filter((k) => vision || !IMAGE_KINDS.has(k));
   const note = usable.length < kinds.length ? " (images can't be shown: the model can't view them)" : "";
   return usable.length > 0 ? `${usable.join(", ")}${note}` : `none, metadata only${note}`;

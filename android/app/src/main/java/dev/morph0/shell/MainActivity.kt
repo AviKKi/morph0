@@ -52,6 +52,8 @@ class MainActivity : Activity() {
     /** attachments.inspect: previews (image decodes, PDF pages) one at a time, apart from copies, never on the UI thread. */
     private val attachmentRender: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "morph0-attachment-render") }
     private lateinit var documents: ActivityDocumentPicker
+    /** Save… of an artifact (plan C3): the system's document creation. */
+    private lateinit var creator: ActivityDocumentCreator
     /** execute_python's runs (plan A2): one at a time, blocking, never on the UI or JS thread. */
     private val python: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "morph0-python") }
     private lateinit var executionRuns: ExecutionRuns
@@ -83,6 +85,7 @@ class MainActivity : Activity() {
                 "morph0-debug://home-fixture" -> File(filesDir, "home-fixture")
                 "morph0-debug://history-fixture" -> File(filesDir, "history-fixture")
                 "morph0-debug://attachments-fixture" -> File(filesDir, "attachments-fixture")
+                "morph0-debug://artifacts-fixture" -> File(filesDir, "artifacts-fixture")
                 else -> null
             }
         } else null
@@ -146,12 +149,22 @@ class MainActivity : Activity() {
         val imports = AttachmentImports(attachments, attachmentIo) { name, data -> ui.post { view.send(name, data) } }
         registerAttachmentCalls(router, documents, imports, attachmentIo)
         // C2: list_attachments and inspect_attachment, and the current message's previews.
-        registerAttachmentInspectCalls(router, AttachmentInspector(attachments, AndroidAttachmentRenderer()), attachmentRender) { Log.i(TAG, it) }
-        // execute_python (plan A2): staging and commits on io, with files.*, so a Draft commit is atomic.
-        val workspace = ExecutionWorkspace(store.root, attachments, File(filesDir, "workspaces"), File(cacheDir, "execution"))
+        val renderer = AndroidAttachmentRenderer()
+        registerAttachmentInspectCalls(router, AttachmentInspector(attachments, renderer), attachmentRender) { Log.i(TAG, it) }
+        // execute_python (plan A2): staging and commits on io, with files.*, so a Draft commit is atomic. Each
+        // published output is snapshotted as an artifact (plan C3) beside the Conversation's workspace.
+        val workspaces = File(filesDir, "workspaces")
+        val artifacts = ArtifactStore(workspaces, AndroidFileAccess)
+        val workspace = ExecutionWorkspace(store.root, attachments, workspaces, File(cacheDir, "execution"), artifacts)
         io.execute { workspace.recover() }
         executionRuns = ExecutionRuns(workspace, JniPythonEngine(), { PythonAssets.ensure(applicationContext) }, io, python) { Log.i(TAG, it) }
         registerExecutionCalls(router, executionRuns, workspace, io)
+        // C3: artifact cards' previews, Save… and Share. Previews render on attachmentRender, copies on attachmentIo.
+        creator = ActivityDocumentCreator(this)
+        registerArtifactCalls(
+            router, artifacts, workspace, FileInspector(renderer), creator, ActivityArtifactSharer(this), "$packageName.artifacts",
+            render = attachmentRender, copy = attachmentIo, io = io,
+        ) { Log.i(TAG, it) }
         // run_command (plan B): Toybox over stdin, probed once per OS build from this process (not adb's identity).
         val runner = ProcessRunner(JvmProcessExecutor(), pumps)
         val capabilities by lazy {
@@ -257,7 +270,7 @@ class MainActivity : Activity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (!documents.onResult(requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data)
+        if (!documents.onResult(requestCode, resultCode, data) && !creator.onResult(requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

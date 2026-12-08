@@ -3,6 +3,7 @@
 import { describe, expect, test } from "nsh/test";
 import examples from "../schemas/host-calls.examples.json";
 import { createFakeHost, HOST_MESSAGES, hostMessage, validateHostMessage } from "../src/host-calls";
+import { ARTIFACT_ID } from "../src/artifacts";
 import type { HostMessagePart } from "../src/host-calls";
 
 const shared = (examples as any).examples as Record<string, Record<HostMessagePart, { valid: unknown[]; invalid: unknown[] }>>;
@@ -104,6 +105,31 @@ describe("execution results", () => {
     for (const extra of [{ mounts: {} }, { writeQuotaBytes: 1 }, { timeoutMs: 0 }, { timeoutMs: 120_001 }, { args: Array(33).fill("a") }]) {
       expect(validateHostMessage("execution.runPython", "request", { ...request, ...extra }).length > 0).toBe(true);
     }
+  });
+});
+
+describe("artifacts", () => {
+  const ok = { status: "ok", exitCode: 0, stdout: "", stderr: "", truncated: false, durationMs: 1, outputs: [] };
+  const output = { path: "/outputs/report.csv", sizeBytes: 1, artifactId: "art-mabc12-x7k2p9", name: "report.csv", mimeType: "text/csv", sha256: "a".repeat(64) };
+
+  test("ARTIFACT_ID takes only art- ids, and the schema agrees", () => {
+    for (const id of ["art-mabc12-x7k2p9", "art-a-b"]) expect([id, ARTIFACT_ID.test(id), validateHostMessage("artifacts.preview", "request", { conversationId: "a-b", id })]).toEqual([id, true, []]);
+    for (const id of ["att-mabc12-x7k2p9", "art-../x", "art-A-b", "art-a", "../art-a-b", "art-a-b/c"]) {
+      expect([id, ARTIFACT_ID.test(id), validateHostMessage("artifacts.preview", "request", { conversationId: "a-b", id }).length > 0]).toEqual([id, false, true]);
+    }
+  });
+
+  test("an output carries its snapshot's id, and a result from before artifacts still validates", () => {
+    expect(validateHostMessage("execution.runPython", "reply", { ...ok, outputs: [output] })).toEqual([]);
+    expect(validateHostMessage("execution.runPython", "reply", { ...ok, outputs: [{ path: "/outputs/report.csv", sizeBytes: 1 }] })).toEqual([]);
+    for (const bad of [{ artifactId: "att-a-b" }, { mimeType: "text/csv; charset=utf-8" }, { sha256: "x" }, { name: "../a" }]) {
+      expect(validateHostMessage("execution.runPython", "reply", { ...ok, outputs: [{ ...output, ...bad }] }).length > 0).toBe(true);
+    }
+  });
+
+  test("a preview is a thumbnail, lines, CSV rows, none or gone: never markup to render", () => {
+    for (const kind of ["html", "svg", "markdown"]) expect(validateHostMessage("artifacts.preview", "reply", { kind, text: "<b>x</b>" }).length > 0).toBe(true);
+    expect(validateHostMessage("artifacts.preview", "reply", { kind: "text", lines: Array(9).fill("x"), cut: true }).length > 0).toBe(true);
   });
 });
 

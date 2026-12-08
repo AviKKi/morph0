@@ -6,7 +6,7 @@ import { createTurnRunner } from "@morph0/turn-runner";
 import { host, mount } from "nsh";
 import { agentTurn } from "./agent";
 import { scriptedAgent } from "./scripted-agent";
-import { createServices } from "./services";
+import { createServices, pruneDeleted } from "./services";
 import { HostUI } from "./ui/HostUI";
 
 const call = (name: string, data?: unknown) => host.call(name, data ?? null);
@@ -15,12 +15,9 @@ const call = (name: string, data?: unknown) => host.call(name, data ?? null);
 const services = createServices();
 
 (async () => {
-  // Attachments of Conversations deleted while their own delete didn't finish, and anything still staged, go.
-  try {
-    if (services.attachments) await services.attachments.prune((await services.conversations.list()).map((c) => c.id));
-  } catch (error) {
-    console.warn(`Couldn't prune attachments: ${error instanceof Error ? error.message : String(error)}`);
-  }
+  // Attachments, working files, outputs and artifacts of Conversations deleted while their own delete didn't
+  // finish, and anything still staged, go.
+  await pruneDeleted(services);
   // A device check's scripted Agent when its script is in the Host's files (#30); otherwise ChatGPT.
   const scripted = await scriptedAgent(createHostFiles(call));
   const auth = scripted?.auth ?? createCodexAuth({ store: createHostTokenStore(call) });

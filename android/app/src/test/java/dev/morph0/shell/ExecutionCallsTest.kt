@@ -267,7 +267,7 @@ class ExecutionCallsTest {
         val value = result(reply)
         assertEquals("cwd /workspace\n", value["stdout"])
         assertEquals(listOf(mapOf("path" to "lib/x.ts", "change" to "added")), (value["draft"] as Map<*, *>)["changes"])
-        assertEquals(listOf(mapOf("path" to "/outputs/r.csv", "sizeBytes" to 1L)), value["outputs"])
+        assertEquals(mapOf("path" to "/outputs/r.csv", "sizeBytes" to 1L, "name" to "r.csv", "mimeType" to "text/csv"), (value["outputs"] as List<*>).map { (it as Map<*, *>).filterKeys { k -> k in setOf("path", "sizeBytes", "name", "mimeType") } }.single())
         val sent = engine.runs.single()
         assertEquals(2000L, sent.getLong("timeoutMs"))
         assertEquals(25L * 1024 * 1024, sent.getLong("writeQuotaBytes"))

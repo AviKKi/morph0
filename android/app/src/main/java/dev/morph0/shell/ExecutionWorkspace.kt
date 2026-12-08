@@ -88,8 +88,10 @@ data class EngineOutcome(
 open class ExecutionWorkspace(
     private val storeRoot: File,
     attachments: AttachmentStore,
-    workspacesRoot: File,
+    private val workspacesRoot: File,
     private val scratchRoot: File,
+    /** Snapshots of what [finish] publishes (plan C3): `workspaces/<conv>/artifacts`, counted in the quota. */
+    val artifacts: ArtifactStore = ArtifactStore(workspacesRoot),
 ) {
     /** Where the scope's roots are: shared with `run_command`, which reads them in place. */
     val scope = WorkspaceScope(storeRoot, attachments, workspacesRoot)
@@ -124,8 +126,16 @@ open class ExecutionWorkspace(
         app?.let(DraftRules::requireApp)
         val work = scope.work(conversationId)
         val keptOutputs = scope.outputs(conversationId)
-        val remaining = QUOTA_BYTES - scope.attachmentBytes(conversationId) - usage(work) - usage(keptOutputs)
-        if (remaining <= 0) throw ExecutionDenied("This Conversation's files use its 100 MB. Delete some files in /workspace or /outputs first.")
+        val before = when (val scan = scan(keptOutputs)) {
+            is Scan.Files -> scan.files
+            // Never published, so never there; skip whatever it is rather than follow it.
+            is Scan.NonRegular -> emptyMap()
+        }
+        val beforeShas = before.mapValues { sha256(it.value) }
+        // Snapshots of outputs since replaced count too: their bytes are no longer the current outputs'.
+        val remaining = QUOTA_BYTES - scope.attachmentBytes(conversationId) - usage(work) - before.values.sumOf { it.length() } -
+            artifacts.extraBytes(conversationId, beforeShas.values)
+        if (remaining <= 0) throw ExecutionDenied("This Conversation's files use its 100 MB. Delete some files in /workspace or /outputs first, or delete the Conversation.")
         val dir = File(scratchRoot, runId)
         deleteTree(dir)
         try {
@@ -160,16 +170,11 @@ open class ExecutionWorkspace(
                 }
             }
 
-            val before = when (val scan = scan(keptOutputs)) {
-                is Scan.Files -> scan.files
-                // Never published, so never there; skip whatever it is rather than follow it.
-                is Scan.NonRegular -> emptyMap()
-            }
             for ((path, file) in before) copyFile(file, File(outputs, path))
 
             return Staged(
                 runId, conversationId, app, dir, workspace, inputs, outputs, tmp, minOf(MAX_OUTPUT_BYTES, remaining),
-                baseKind, fingerprint, baseFiles, before.mapValues { sha256(it.value) },
+                baseKind, fingerprint, baseFiles, beforeShas,
             )
         } catch (e: Exception) {
             deleteTree(dir)
@@ -186,8 +191,11 @@ open class ExecutionWorkspace(
         val success = status == "ok" && outcome.exitCode == 0
         val draft = staged.app?.let { if (success) commit(staged, it) else draftResult(it, "skipped") }
         val publish = success && (draft == null || draft["status"] == "committed" || draft["status"] == "unchanged")
-        val (published, rejected) = if (publish) publishOutputs(staged) else emptyList<Map<String, Any?>>() to emptyList()
-        val message = if (rejected.isEmpty()) null else "Not published: ${rejected.joinToString(", ")}."
+        val (published, rejected, unsnapshotted) = if (publish) publishOutputs(staged) else Published(emptyList(), emptyList(), emptyList())
+        val message = listOfNotNull(
+            rejected.takeIf { it.isNotEmpty() }?.let { "Not published: ${it.joinToString(", ")}." },
+            unsnapshotted.takeIf { it.isNotEmpty() }?.let { "Published but not snapshotted (no card for the user): ${it.joinToString(", ")}." },
+        ).joinToString(" ").ifEmpty { null }
         return Finished(result(status, outcome.copy(status = status), staged, draft, published, message))
     }
 
@@ -208,9 +216,10 @@ open class ExecutionWorkspace(
         deleteTree(staged.dir)
     }
 
-    /** At startup: no run is in flight, so scratch goes, and an interrupted Draft swap is undone or finished. */
+    /** At startup: no run is in flight, so scratch goes, an interrupted Draft swap is undone or finished, and half-made snapshots go. */
     fun recover() {
         deleteTree(scratchRoot)
+        artifacts.recover()
         for (app in File(storeRoot, APPS).listFiles().orEmpty()) {
             val temps = app.listFiles().orEmpty().filter { it.name.startsWith(".draft-") && it.name.endsWith(".tmp") }
             if (temps.isEmpty()) continue
@@ -221,9 +230,23 @@ open class ExecutionWorkspace(
         }
     }
 
+    /** Removes a Conversation's working files, outputs and artifacts. */
     fun deleteConversation(conversationId: String) {
         AttachmentStore.requireConversation(conversationId)
         deleteTree(scope.conversation(conversationId))
+    }
+
+    /** Removes the files of every Conversation not in [keep] (one whose own delete didn't finish). Returns how many went. */
+    fun prune(keep: List<String>): Int {
+        keep.forEach(AttachmentStore::requireConversation)
+        val kept = keep.toSet()
+        var removed = 0
+        for (dir in workspacesRoot.listFiles().orEmpty()) {
+            if (dir.name in kept || dir.name.length > AttachmentTypes.MAX_ID_LENGTH || !AttachmentTypes.CONVERSATION_ID.matches(dir.name)) continue
+            deleteTree(dir)
+            removed++
+        }
+        return removed
     }
 
     /** The JSON request `PythonEngine.run` takes. */
@@ -317,8 +340,14 @@ open class ExecutionWorkspace(
 
     // --- /outputs ---
 
-    /** Publishes the staged outputs: new and changed files (each written whole, then renamed), deletions mirrored. */
-    private fun publishOutputs(staged: Staged): Pair<List<Map<String, Any?>>, List<String>> {
+    /** What [publishOutputs] did: the published outputs, the files it refused, and those it published without a snapshot. */
+    private data class Published(val outputs: List<Map<String, Any?>>, val rejected: List<String>, val unsnapshotted: List<String>)
+
+    /**
+     * Publishes the staged outputs: new and changed files (each written whole, then renamed), deletions mirrored.
+     * Each published file is then snapshotted as an artifact; a snapshot that fails never fails the run.
+     */
+    private fun publishOutputs(staged: Staged): Published {
         val kept = scope.outputs(staged.conversationId)
         val rejected = mutableListOf<String>()
         val files = sortedMapOf<String, File>()
@@ -326,14 +355,16 @@ open class ExecutionWorkspace(
         // Deletions first, so a file may replace a directory of earlier outputs (or the other way round).
         for (path in staged.outputsBefore.keys) if (path !in files) File(kept, path).delete()
         val published = mutableListOf<Map<String, Any?>>()
+        val unsnapshotted = mutableListOf<String>()
         for ((path, file) in files) {
             val size = file.length()
             when {
                 !path.split('/').all { SEGMENT.matches(it) } || path.length > 500 -> rejected += "${quote(path)} (an unsupported name)"
                 size > MAX_OUTPUT_BYTES -> rejected += "${quote(path)} (over 25 MB)"
                 published.size >= MAX_PUBLISHED -> rejected += "${quote(path)} (more than $MAX_PUBLISHED files)"
-                staged.outputsBefore[path] == sha256(file) -> {}
                 else -> {
+                    val sha = sha256(file)
+                    if (staged.outputsBefore[path] == sha) continue
                     val target = File(kept, path)
                     val part = File(target.parentFile, ".${target.name}.${System.nanoTime()}.part")
                     try {
@@ -344,11 +375,24 @@ open class ExecutionWorkspace(
                     } finally {
                         part.delete()
                     }
-                    published += mapOf("path" to "/outputs/$path", "sizeBytes" to size)
+                    val logical = "/outputs/$path"
+                    val snapshot = try {
+                        artifacts.record(staged.conversationId, staged.runId, logical, target, sha)
+                    } catch (e: Exception) {
+                        unsnapshotted += quote(path)
+                        null
+                    }
+                    published += buildMap {
+                        put("path", logical)
+                        put("sizeBytes", size)
+                        snapshot?.let {
+                            put("artifactId", it.id); put("name", it.name); put("mimeType", it.mimeType); put("sha256", it.sha256)
+                        }
+                    }
                 }
             }
         }
-        return published to rejected
+        return Published(published, rejected, unsnapshotted)
     }
 
     // --- Results ---

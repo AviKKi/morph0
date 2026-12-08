@@ -36,6 +36,11 @@ export type {
   PendingAttachment, RepresentationKind,
 } from "./src/attachments";
 
+export {
+  ARTIFACT_ID, ARTIFACT_PREVIEW_LINES, artifactRepresentationsOf, ARTIFACT_PREVIEW_ROWS, ARTIFACT_THUMBNAIL_SIDE, MAX_ARTIFACT_PREVIEW_BYTES, MAX_ARTIFACT_THUMBNAIL_BYTES,
+} from "./src/artifacts";
+export type { ArtifactPreview, ArtifactPreviewResult, ArtifactRef, Artifacts, ExportResult, ShareResult } from "./src/artifacts";
+
 export { DEFAULT_PYTHON_TIMEOUT_MS, MAX_PYTHON_ARGS, MAX_PYTHON_CODE, MAX_PYTHON_TIMEOUT_MS, PYTHON_RUN_ID } from "./src/execution";
 export type { DraftCommit, DraftCommitStatus, DraftFileChange, ExecutePythonRequest, Execution, ExecutionResult, ExecutionStatus, OutputFile } from "./src/execution";
 

@@ -41,44 +41,40 @@ interface AttachmentRenderer {
 }
 
 /**
- * `attachments.list` and `attachments.inspect` (plan C2 §2): bounded representations of a Conversation's
- * committed attachments. The kind must suit the stored type (from ref.json, never the request); the bytes
- * are read from the immutable original, which a deleted Conversation no longer has. Pure JVM apart from
- * [renderer].
+ * Bounded representations of one stored file (plan C2 §2, split out for C3): what an attachment's or an
+ * artifact's inspection and an artifact card's preview read, given the file and its stored type (never the
+ * request's). Never modifies the file. Pure JVM apart from [renderer].
  */
-class AttachmentInspector(private val store: AttachmentStore, private val renderer: AttachmentRenderer) {
-    fun list(conversationId: String): List<Map<String, Any?>> = store.committedRefs(conversationId).map { it.toMap() }
-
-    fun inspect(conversationId: String, attachmentId: String, representation: Map<*, *>): Map<String, Any?> = try {
-        val ref = store.refOf(conversationId, attachmentId) ?: throw InspectFailure("not_found", "No such attachment in this Conversation.")
-        val file = store.originalOf(conversationId, attachmentId)
+class FileInspector(private val renderer: AttachmentRenderer) {
+    /** [representation] of [file], whose stored type is [mime]; [kinds] says what each type offers. Failures are `ok: false` maps. */
+    fun inspect(file: File, mime: String, representation: Map<*, *>, kinds: Map<String, Set<String>>): Map<String, Any?> = try {
         val kind = representation["kind"] as? String ?: throw IllegalArgumentException("kind")
-        val allowed = KINDS[ref.mimeType].orEmpty()
-        if (kind !in allowed) throw InspectFailure("unsupported", "A ${ref.mimeType} file has no $kind representation.")
+        val allowed = kinds[mime].orEmpty()
+        if (kind !in allowed) throw InspectFailure("unsupported", "A $mime file has no $kind representation.")
         when (kind) {
             "text" -> TextPreview.read(
-                file, representation.int("startLine", 1, 1, Int.MAX_VALUE), representation.int("lineCount", DEFAULT_LINES, 1, MAX_LINES),
-                representation.int("maxBytes", MAX_TEXT_BYTES, 1, MAX_TEXT_BYTES),
+                file, representation.int("startLine", 1, 1, Int.MAX_VALUE), representation.int("lineCount", AttachmentInspector.DEFAULT_LINES, 1, AttachmentInspector.MAX_LINES),
+                representation.int("maxBytes", AttachmentInspector.MAX_TEXT_BYTES, 1, AttachmentInspector.MAX_TEXT_BYTES),
             )
             "csv" -> CsvPreview.read(
-                file, representation.int("startRow", 0, 0, Int.MAX_VALUE), representation.int("rowCount", DEFAULT_ROWS, 1, MAX_ROWS),
-                representation.int("maxBytes", MAX_TEXT_BYTES, 1, MAX_TEXT_BYTES),
+                file, representation.int("startRow", 0, 0, Int.MAX_VALUE), representation.int("rowCount", AttachmentInspector.DEFAULT_ROWS, 1, AttachmentInspector.MAX_ROWS),
+                representation.int("maxBytes", AttachmentInspector.MAX_TEXT_BYTES, 1, AttachmentInspector.MAX_TEXT_BYTES),
             )
             "image" -> {
                 val variant = representation["variant"] as? String ?: "resized"
                 require(variant == "resized" || variant == "original") { "variant" }
-                imageMap(renderer.image(file, if (variant == "original") ORIGINAL_SIDE else PREVIEW_SIDE, MAX_IMAGE_BYTES, null), null)
+                imageMap(renderer.image(file, if (variant == "original") AttachmentInspector.ORIGINAL_SIDE else AttachmentInspector.PREVIEW_SIDE, AttachmentInspector.MAX_IMAGE_BYTES, null), null)
             }
             "image_crop" -> {
                 val crop = CropRect(
                     representation.int("x", -1, 0, Int.MAX_VALUE), representation.int("y", -1, 0, Int.MAX_VALUE),
                     representation.int("width", -1, 1, Int.MAX_VALUE), representation.int("height", -1, 1, Int.MAX_VALUE),
                 )
-                imageMap(renderer.image(file, PREVIEW_SIDE, MAX_IMAGE_BYTES, crop), crop)
+                imageMap(renderer.image(file, AttachmentInspector.PREVIEW_SIDE, AttachmentInspector.MAX_IMAGE_BYTES, crop), crop)
             }
             "pdf_pages" -> {
                 val pages = representation.pages()
-                val (count, jpegs) = renderer.pdfPages(file, pages, PREVIEW_SIDE, MAX_IMAGE_BYTES)
+                val (count, jpegs) = renderer.pdfPages(file, pages, AttachmentInspector.PREVIEW_SIDE, AttachmentInspector.MAX_IMAGE_BYTES)
                 mapOf(
                     "ok" to true, "kind" to "pdf_pages", "pageCount" to count.toLong(),
                     "pages" to pages.zip(jpegs).map { (page, jpeg) -> mapOf("page" to page.toLong(), "image" to jpeg.toMap()) },
@@ -100,10 +96,66 @@ class AttachmentInspector(private val store: AttachmentStore, private val render
         InspectFailure("io", "Couldn't read the file.").toMap()
     }
 
+    /**
+     * A card's preview of [file] (an `artifactPreview`): a JPEG thumbnail of an image or a PDF's first page, the
+     * first lines of text (markup included, as text), a CSV's header and first rows, else none. Anything that
+     * can't be previewed (corrupt, encrypted, too large) is none: the card still shows its metadata.
+     */
+    fun preview(file: File, mime: String): Map<String, Any?> = try {
+        when (ArtifactTypes.previewKind(mime)) {
+            "image" -> mapOf("kind" to "image", "image" to renderer.image(file, THUMBNAIL_SIDE, THUMBNAIL_BYTES, null).image.toMap())
+            "pdf" -> mapOf("kind" to "image", "image" to renderer.pdfPages(file, listOf(1), THUMBNAIL_SIDE, THUMBNAIL_BYTES).second.single().toMap())
+            "csv" -> {
+                val csv = CsvPreview.read(file, 0, PREVIEW_ROWS, PREVIEW_BYTES)
+                mapOf("kind" to "csv", "columns" to csv["columns"], "rows" to csv["rows"], "more" to csv["more"])
+            }
+            "text" -> {
+                val text = TextPreview.read(file, 1, PREVIEW_LINES, PREVIEW_BYTES)
+                val body = text["text"] as String
+                val lines = if (body.isEmpty() && text["endLine"] == 0L) emptyList() else body.split('\n')
+                mapOf("kind" to "text", "lines" to lines, "cut" to (text["eof"] != true))
+            }
+            else -> NONE
+        }
+    } catch (e: InspectFailure) {
+        NONE
+    } catch (e: OutOfMemoryError) {
+        NONE
+    } catch (e: Exception) {
+        NONE
+    }
+
     private fun imageMap(rendered: RenderedImage, crop: CropRect?): Map<String, Any?> = buildMap {
         put("ok", true); put("kind", "image"); put("image", rendered.image.toMap())
         put("source", mapOf("width" to rendered.sourceWidth.toLong(), "height" to rendered.sourceHeight.toLong()))
         crop?.let { put("crop", mapOf("x" to it.x.toLong(), "y" to it.y.toLong(), "width" to it.width.toLong(), "height" to it.height.toLong())) }
+    }
+
+    companion object {
+        /** A card's thumbnail: longest side and encoded bytes (contracts' ARTIFACT_THUMBNAIL_SIDE…). */
+        const val THUMBNAIL_SIDE = 512
+        const val THUMBNAIL_BYTES = 96 * 1024
+        const val PREVIEW_LINES = 8
+        const val PREVIEW_ROWS = 5
+        const val PREVIEW_BYTES = 2048
+        val NONE: Map<String, Any?> = mapOf("kind" to "none")
+    }
+}
+
+/**
+ * `attachments.list` and `attachments.inspect` (plan C2 §2): bounded representations of a Conversation's
+ * committed attachments. The kind must suit the stored type (from ref.json, never the request); the bytes
+ * are read from the immutable original, which a deleted Conversation no longer has. Pure JVM apart from
+ * [renderer].
+ */
+class AttachmentInspector(private val store: AttachmentStore, renderer: AttachmentRenderer) {
+    private val files = FileInspector(renderer)
+
+    fun list(conversationId: String): List<Map<String, Any?>> = store.committedRefs(conversationId).map { it.toMap() }
+
+    fun inspect(conversationId: String, attachmentId: String, representation: Map<*, *>): Map<String, Any?> {
+        val ref = store.refOf(conversationId, attachmentId) ?: return InspectFailure("not_found", "No such attachment in this Conversation.").toMap()
+        return files.inspect(store.originalOf(conversationId, attachmentId), ref.mimeType, representation, KINDS)
     }
 
     companion object {
@@ -151,7 +203,7 @@ fun registerAttachmentInspectCalls(router: HostCallRouter, inspector: Attachment
     }
 }
 
-private fun Map<*, *>.int(key: String, default: Int, min: Int, max: Int): Int {
+internal fun Map<*, *>.int(key: String, default: Int, min: Int, max: Int): Int {
     val raw = this[key] ?: if (default >= min) return default else throw IllegalArgumentException(key)
     val n = raw as? Number ?: throw IllegalArgumentException(key)
     val value = n.toDouble()
@@ -159,7 +211,7 @@ private fun Map<*, *>.int(key: String, default: Int, min: Int, max: Int): Int {
     return value.toInt()
 }
 
-private fun Map<*, *>.pages(): List<Int> {
+internal fun Map<*, *>.pages(): List<Int> {
     val pages = (this["pages"] as? List<*> ?: throw IllegalArgumentException("pages")).map {
         val n = (it as? Number)?.toDouble() ?: throw IllegalArgumentException("pages")
         require(n == Math.floor(n) && n >= 1 && n <= Int.MAX_VALUE) { "pages" }

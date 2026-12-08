@@ -413,6 +413,86 @@ class ExecutionWorkspaceTest {
         assertFalse(Json.stringify(reply).contains(tmp.root.absolutePath))
     }
 
+    // C3: artifacts
+
+    @Suppress("UNCHECKED_CAST")
+    private fun published(reply: Map<String, Any?>) = reply["outputs"] as List<Map<String, Any?>>
+
+    @Test
+    fun `a published output carries its snapshot - id, name, type and sha256 - and an unchanged one gets none`() {
+        val first = run(appId = null) { s ->
+            File(s.outputs, "report.csv").writeText("a,b\n1,2\n")
+            File(s.outputs, "chart.png").writeBytes(PNG_HEAD)
+        }
+        val (chart, report) = published(first)
+        assertEquals(mapOf("path" to "/outputs/report.csv", "sizeBytes" to 8L, "name" to "report.csv", "mimeType" to "text/csv"), report.filterKeys { it in setOf("path", "sizeBytes", "name", "mimeType") })
+        assertEquals("image/png", chart["mimeType"])
+        val id = report["artifactId"] as String
+        assertTrue(ArtifactStore.isId(id))
+        assertEquals(ExecutionWorkspace.sha256(File(workspaces, "$conv/outputs/report.csv")), report["sha256"])
+        assertEquals(listOf("/outputs/chart.png", "/outputs/report.csv"), broker.artifacts.list(conv).map { it.path }.sorted())
+        // Run again without changing them: nothing is published, so nothing is snapshotted.
+        val again = run(appId = null) {}
+        assertEquals(emptyList<Any?>(), published(again))
+        assertEquals(2, broker.artifacts.list(conv).size)
+    }
+
+    @Test
+    fun `a failed, cancelled or Draft-conflict run snapshots nothing`() {
+        makeApp()
+        run(appId = null, outcome = EngineOutcome("error", exitCode = 1)) { s -> File(s.outputs, "a.csv").writeText("a") }
+        run(appId = null, cancelled = true) { s -> File(s.outputs, "b.csv").writeText("b") }
+        val conflict = run { s ->
+            File(s.outputs, "c.csv").writeText("c")
+            File(s.workspace, "lib/a.ts").writeText("changed")
+            store.write("apps/$app/draft/App.tsx", "someone else")
+        }
+        assertEquals("conflict", draftOf(conflict)["status"])
+        assertEquals(emptyList<ArtifactRefData>(), broker.artifacts.list(conv))
+    }
+
+    @Test
+    fun `two runs writing different report_csv give two snapshots, and the first keeps its bytes`() {
+        val first = published(run(appId = null) { s -> File(s.outputs, "report.csv").writeText("v1") }).single()
+        val second = published(run(appId = null) { s -> File(s.outputs, "report.csv").writeText("version 2") }).single()
+        assertNotEquals(first["artifactId"], second["artifactId"])
+        assertNotEquals(first["sha256"], second["sha256"])
+        assertEquals("v1", broker.artifacts.fileOf(conv, first["artifactId"] as String)!!.readText())
+        assertEquals("version 2", broker.artifacts.fileOf(conv, second["artifactId"] as String)!!.readText())
+        // A deletion only unlinks the output: the snapshots stay.
+        run(appId = null) { s -> File(s.outputs, "report.csv").delete() }
+        assertFalse(File(workspaces, "$conv/outputs/report.csv").exists())
+        assertEquals("version 2", broker.artifacts.fileOf(conv, second["artifactId"] as String)!!.readText())
+    }
+
+    @Test
+    fun `superseded snapshots count against the 100 MB, so a run at the limit is denied`() {
+        val MiB = 1024L * 1024
+        sparse(File(workspaces, "$conv/work/big.bin"), 70 * MiB)
+        run(appId = null) { s -> sparse(File(s.outputs, "out.bin"), 20 * MiB) }
+        // The current output's snapshot shares its inode: not counted twice.
+        assertEquals(10 * MiB, broker.stage(runId(), conv, null).writeQuotaBytes)
+        run(appId = null) { s -> File(s.outputs, "out.bin").apply { delete() }; sparse(File(s.outputs, "out.bin"), 9 * MiB) }
+        // 70 + 9 current + 20 superseded: 1 MiB left.
+        assertEquals(1 * MiB, broker.stage(runId(), conv, null).writeQuotaBytes)
+        run(appId = null) { s -> File(s.outputs, "out.bin").apply { delete() }; sparse(File(s.outputs, "out.bin"), 1 * MiB) }
+        val denied = assertThrows(ExecutionDenied::class.java) { broker.stage(runId(), conv, null) }
+        assertTrue(denied.message!!.contains("delete the Conversation"))
+    }
+
+    @Test
+    fun `a snapshot that fails is reported, and the output is still published`() {
+        val failing = ExecutionWorkspace(storeRoot, attachments, workspaces, scratch, ArtifactStore(workspaces, clock = { throw java.io.IOException("disk") }))
+        val staged = failing.stage(runId(), conv, null)
+        File(staged.outputs, "report.csv").writeText("a")
+        val reply = failing.finish(staged, ok, false).reply
+        failing.discard(staged)
+        HostCallSchemas.assertValid("execution.runPython", "reply", Json.parse(Json.stringify(reply)))
+        assertEquals(listOf(mapOf("path" to "/outputs/report.csv", "sizeBytes" to 1L)), published(reply))
+        assertTrue((reply["message"] as String).contains("not snapshotted"))
+        assertEquals("a", File(workspaces, "$conv/outputs/report.csv").readText())
+    }
+
     // 20
     @Test
     fun `the Draft rules match the shared examples TS runs too`() {

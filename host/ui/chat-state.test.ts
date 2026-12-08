@@ -1,7 +1,7 @@
 // The chat's controls (#25) at the Chat seam: Regenerate, edit-and-resend, the model choice, the thinking
 // summary and token use, with the real turn runner over scripted Codex SSE and the fake ConversationStore.
 import { describe, expect, test } from "nsh/test";
-import { codexReplies, FakeAppStore, FakeAttachments, FakeBuilder, FakeConversationStore, FakeExecution, FakeProviderAuth, FakeRuntime, scriptedCodex } from "@morph0/contracts/fakes";
+import { codexReplies, FakeAppStore, FakeArtifacts, FakeAttachments, FakeBuilder, FakeConversationStore, FakeExecution, FakeProviderAuth, FakeRuntime, scriptedCodex } from "@morph0/contracts/fakes";
 import type { CodexEvent, ScriptedReply } from "@morph0/contracts/fakes";
 import type { AgentTool, ConversationStore, CrashReport, Json, PendingAttachment } from "@morph0/contracts";
 import { createAgentTools } from "@morph0/agent-tools";
@@ -296,11 +296,11 @@ describe("token use", () => {
 });
 
 /** The Agent's real tools over fake Mini Apps, as the Host gives a turn (host/agent.ts). */
-function agentTools() {
+function agentTools(artifacts: FakeArtifacts | null = null) {
   const apps = new FakeAppStore();
   const builder = new FakeBuilder();
   const runtime = new FakeRuntime(apps, builder);
-  const execution = new FakeExecution(apps);
+  const execution = new FakeExecution(apps, artifacts);
   const tools = (conversationId: string): TurnTools => {
     const agent = createAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId, confirmDiscard: async () => true, execution });
     return { tools: Object.values(agent.tools) as AgentTool[], systemPrompt: "test", done: () => agent.releaseLocks(), unrun: () => agent.unrun(), autoRun: (s) => agent.autoRun(s) };
@@ -379,7 +379,7 @@ describe("execute_python in chat", () => {
     chat.send("Add the data file");
     await settled(chat);
     const live = cards(chat)[0];
-    expect(live).toEqual({ text: "Ran Python: exit 0, 1 Draft file changed, 1 output (`report.csv`)", problem: false, app: "budget" });
+    expect(live).toMatchObject({ text: "Ran Python: exit 0, 1 Draft file changed, 1 output (`report.csv`)", problem: false, app: "budget" });
     expect((chat.rows()[1] as ReplyRow).apps()).toEqual(["budget"]);
     expect(agent.execution.requests[0].conversationId).toBe(chat.id()!);
     const reopened = await openChat({ ...w.deps, tools: agent.tools }, chat.id()!);
@@ -396,6 +396,97 @@ describe("execute_python in chat", () => {
     await settled(chat);
     expect(cards(chat)).toEqual([{ text: "Ran Python: exit 1", problem: true, app: null }]);
     expect((chat.rows()[1] as ReplyRow).apps()).toEqual([]);
+  });
+});
+
+describe("artifact cards", () => {
+  const py = (code: string, id: string) => codexReplies.toolCall({ name: "execute_python", args: { code }, callId: `p${id}` }, { id: `py${id}` });
+  const twice = [py("one()", "1"), py("two()", "2"), codexReplies.text("Made them.", { id: "t1" })];
+  const ids = (row: ChatRow) => (row as ReplyRow).artifacts().map((a) => `${a.name}:${a.id === null ? "legacy" : a.sizeBytes}`);
+
+  async function made(replies: ScriptedReply[], runs: object[]) {
+    const artifacts = new FakeArtifacts();
+    const agent = agentTools(artifacts);
+    agent.execution.script.push(...(runs as never[]));
+    const w = await world(replies);
+    const deps = { ...w.deps, tools: agent.tools, artifacts };
+    return { artifacts, agent, w, deps };
+  }
+
+  test("the files a turn's runs published are its reply's cards once it ends: the last per path, in first-seen order", async () => {
+    const { w, deps } = await made(twice, [
+      { outputs: [{ path: "/outputs/report.csv", sizeBytes: 10 }, { path: "/outputs/chart.png", sizeBytes: 64 }] },
+      { outputs: [{ path: "/outputs/report.csv", sizeBytes: 12 }] },
+    ]);
+    const chat = createChat(deps);
+    chat.send("Make a report");
+    await until(() => (chat.rows()[1] as ReplyRow | undefined)?.tools().length === 2, "both runs");
+    // Not before the turn ends (as Mini App cards).
+    expect((chat.rows()[1] as ReplyRow).phase() === "done" || (chat.rows()[1] as ReplyRow).artifacts().length === 0).toBe(true);
+    await settled(chat);
+    expect(ids(chat.rows()[1])).toEqual(["report.csv:12", "chart.png:64"]);
+
+    // Reopened: rebuilt from the logged tool results, the same cards.
+    const reopened = await openChat(deps, chat.id()!);
+    expect((reopened.rows()[1] as ReplyRow).artifacts()).toEqual((chat.rows()[1] as ReplyRow).artifacts());
+    expect(w.codex.requests().length).toBe(3);
+  });
+
+  test("two replies keep their own cards; a failed run and a plain reply have none; a legacy log gives metadata-only cards", async () => {
+    const { deps } = await made([py("one()", "1"), codexReplies.text("One.", { id: "a" }), py("two()", "2"), codexReplies.text("Two.", { id: "b" }), py("bad()", "3"), codexReplies.text("Failed.", { id: "c" }), codexReplies.text("Hi.", { id: "d" })], [
+      { outputs: [{ path: "/outputs/report.csv", sizeBytes: 10 }] },
+      { outputs: [{ path: "/outputs/report.csv", sizeBytes: 20 }] },
+      { status: "error", exitCode: 1, outputs: [{ path: "/outputs/x.csv", sizeBytes: 1 }] },
+    ]);
+    const chat = createChat(deps);
+    for (const text of ["First", "Second", "Third", "Hello"]) {
+      chat.send(text);
+      await settled(chat);
+    }
+    expect([1, 3, 5, 7].map((i) => ids(chat.rows()[i]))).toEqual([["report.csv:10"], ["report.csv:20"], [], []]);
+    const first = (chat.rows()[1] as ReplyRow).artifacts()[0].id;
+    const second = (chat.rows()[3] as ReplyRow).artifacts()[0].id;
+    expect(first === second).toBe(false);
+
+    // A log written before artifacts (A2): the output has no artifactId.
+    const store = new FakeConversationStore(DEFAULT_CHOICE);
+    const meta = await store.create({});
+    await store.append(meta.id, [
+      { type: "user", input: { text: "Old" }, at: 1 },
+      { type: "message", message: { role: "assistant", content: [{ type: "toolCall", id: "p1", name: "execute_python", arguments: { code: "x" } }], stopReason: "toolUse" }, at: 2 },
+      { type: "message", message: { role: "toolResult", toolCallId: "p1", toolName: "execute_python", content: [{ type: "text", text: "ok" }], details: { status: "ok", exitCode: 0, durationMs: 1, truncated: false, outputs: [{ path: "/outputs/old.csv", sizeBytes: 3 }], errors: [] }, isError: false }, at: 3 },
+      { type: "message", message: { role: "assistant", content: [{ type: "text", text: "Done." }], stopReason: "stop" }, at: 4 },
+    ] as never);
+    const legacy = await openChat({ ...deps, conversations: store }, meta.id);
+    expect(ids(legacy.rows()[1])).toEqual(["old.csv:legacy"]);
+  });
+
+  test("edit-and-resend and regenerate drop the cut replies' cards and prune their snapshots before the new turn", async () => {
+    const { artifacts, deps } = await made([py("one()", "1"), codexReplies.text("One.", { id: "a" }), py("two()", "2"), codexReplies.text("Two.", { id: "b" }), py("three()", "3"), codexReplies.text("Three.", { id: "c" }), codexReplies.text("Again.", { id: "d" })], [
+      { outputs: [{ path: "/outputs/a.csv", sizeBytes: 1 }] },
+      { outputs: [{ path: "/outputs/b.csv", sizeBytes: 2 }] },
+      { outputs: [{ path: "/outputs/c.csv", sizeBytes: 3 }] },
+    ]);
+    const chat = createChat(deps);
+    chat.send("First");
+    await settled(chat);
+    chat.send("Second");
+    await settled(chat);
+    const [a, b] = (await artifacts.list(chat.id()!)).map((r) => r.id);
+    chat.regenerate();
+    await settled(chat);
+    expect(artifacts.pruned[0]).toEqual({ conversationId: chat.id()!, keep: [a] });
+    const now = (await artifacts.list(chat.id()!)).map((r) => r.id);
+    expect(now.length).toBe(2);
+    expect(now.includes(b)).toBe(false);
+    expect(ids(chat.rows()[3])).toEqual(["c.csv:3"]);
+    // Edit the first message: everything after it goes, its snapshot too.
+    chat.edit(chat.rows()[0].id, "First again");
+    expect(chat.rows().length).toBe(2);
+    await settled(chat);
+    expect(artifacts.pruned[1]).toEqual({ conversationId: chat.id()!, keep: [] });
+    expect(await artifacts.list(chat.id()!)).toEqual([]);
+    expect(ids(chat.rows()[1])).toEqual([]);
   });
 });
 

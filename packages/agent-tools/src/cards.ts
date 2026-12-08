@@ -1,6 +1,7 @@
 // The chat's one-line tool cards ("Edited `components/Chart.tsx`", "Built: 2 errors"): what a tool call
 // looks like while it runs and once it has its result, from the TurnRunner's tool_start/tool_end events.
 // Pure, so the Host UI renders it and tests read it without a turn.
+import { ARTIFACT_ID } from "@morph0/contracts";
 import type { AgentToolName, Json } from "@morph0/contracts";
 import { MAX_FAILED_CYCLES } from "./tools";
 
@@ -13,7 +14,15 @@ export type ToolCard = {
   app: string | null;
   /** propose_keep (#31): the Agent asked the user to Keep `app`'s Draft; its Mini App card asks "Ready to keep?". */
   proposedKeep?: boolean;
+  /** execute_python's published files (plan C3): an artifact card each once the turn has ended. */
+  artifacts?: ArtifactCardRef[];
 };
+
+/**
+ * A generated file for the chat's artifact card. `id` null: published before artifacts existed (an A2 log), so
+ * there is no snapshot to preview, save or share; the card shows its metadata only.
+ */
+export type ArtifactCardRef = { id: string | null; name: string; path: string; mimeType: string | null; sizeBytes: number };
 
 type Args = Record<string, unknown>;
 type Details = Record<string, unknown>;
@@ -46,6 +55,8 @@ export function runningCard(name: string, args: Json): ToolCard {
         return `Running ${code(String(a.command ?? "a command"))} on ${code(commandTarget(a))}…`;
       case "list_attachments":
         return "Listing attachments…";
+      case "list_artifacts":
+        return "Listing generated files…";
       case "inspect_attachment":
         return `Inspecting ${code(String(a.id ?? "an attachment"))}${inspectRange(a)}…`;
       default:
@@ -152,6 +163,10 @@ export function doneCard(name: string, args: Json, result: { isError: boolean; t
       const total = typeof d.total === "number" ? d.total : 0;
       return { text: total === 0 ? "No attachments" : `Listed ${plural(total, "attachment")}`, problem: false, app: null };
     }
+    case "list_artifacts": {
+      const total = typeof d.total === "number" ? d.total : 0;
+      return { text: total === 0 ? "No generated files" : `Listed ${plural(total, "generated file")}`, problem: false, app: null };
+    }
     case "inspect_attachment": {
       const what = code(typeof d.name === "string" ? d.name : String(a.id ?? "attachment"));
       if (d.status === "unsupported") return { text: `Didn't view ${what}: the model can't view images`, problem: false, app: null };
@@ -243,7 +258,7 @@ function pythonCard(d: Details, errors: number): ToolCard {
     }
   })();
   const draft = d.draft as { app?: string; status?: string; changes?: unknown[] } | undefined;
-  const outputs = Array.isArray(d.outputs) ? (d.outputs as { path?: string }[]) : [];
+  const outputs = Array.isArray(d.outputs) ? (d.outputs as Record<string, unknown>[]) : [];
   const committed = draft?.status === "committed";
   let text = `Ran Python: ${outcome}`;
   if (committed) text += `, ${plural(draft!.changes?.length ?? 0, "Draft file")} changed`;
@@ -253,7 +268,21 @@ function pythonCard(d: Details, errors: number): ToolCard {
   if (outputs.length > 1) text += `, ${outputs.length} outputs`;
   if (errors > 0) text += `, ${plural(errors, "syntax error")}`;
   const problem = d.status !== "ok" || exitCode !== 0 || draft?.status === "conflict" || draft?.status === "invalid" || errors > 0;
-  return { text, problem, app: committed && typeof draft?.app === "string" ? draft.app : null };
+  const card: ToolCard = { text, problem, app: committed && typeof draft?.app === "string" ? draft.app : null };
+  const artifacts = artifactRefsOf(outputs);
+  if (artifacts.length > 0) card.artifacts = artifacts;
+  return card;
+}
+
+/** The cards of a run's published files; a legacy output (no artifactId) gets a metadata-only one. */
+function artifactRefsOf(outputs: readonly Record<string, unknown>[]): ArtifactCardRef[] {
+  return outputs.flatMap((o) => {
+    if (typeof o.path !== "string" || !o.path.startsWith("/outputs/")) return [];
+    const id = typeof o.artifactId === "string" && ARTIFACT_ID.test(o.artifactId) ? o.artifactId : null;
+    const name = typeof o.name === "string" && o.name !== "" ? o.name : o.path.slice(o.path.lastIndexOf("/") + 1);
+    const mimeType = id !== null && typeof o.mimeType === "string" ? o.mimeType : null;
+    return [{ id, name, path: o.path, mimeType, sizeBytes: typeof o.sizeBytes === "number" ? o.sizeBytes : 0 }];
+  });
 }
 
 function failedLabel(name: string, a: Args): string {

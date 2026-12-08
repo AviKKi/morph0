@@ -118,7 +118,7 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
   // Conversations (#24): Create starts one, and the Chats tab resumes it.
   // A turn in flight keeps the shell's "Morph0 is working…" service on (#26).
   const working = createWorking(shell.turnService);
-  const chats = createChats({ ...props.agent, conversations: services.conversations, working, attachments: services.attachments });
+  const chats = createChats({ ...props.agent, conversations: services.conversations, working, attachments: services.attachments, artifacts: services.artifacts });
   const drawerOpen = signal(false);
   const selectHomePage = (page: HomePage) => {
     if (page === "chats" && session() === "signedIn" && !chats.current()) chats.startNew();
@@ -202,6 +202,7 @@ export function HostUI(props: { auth: ProviderAuth; shell: Shell; services: Serv
                             onSignInAgain={goSignIn}
                             onNewConversation={(app) => chats.startNew({ app })}
                             miniApps={miniApps}
+                            artifacts={services.artifacts}
                           />
                         )}
                       </Each>

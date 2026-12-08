@@ -559,6 +559,23 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 26214400
+              },
+              "artifactId": {
+                "$ref": "#/$defs/artifactId"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 255,
+                "pattern": "^[A-Za-z0-9_@+=,-][A-Za-z0-9_@+=,.-]*$"
+              },
+              "mimeType": {
+                "type": "string",
+                "maxLength": 127,
+                "pattern": "^[a-z]+/[a-z0-9][a-z0-9.+-]*$"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
               }
             }
           }
@@ -1624,6 +1641,214 @@
             "message": {
               "type": "string",
               "maxLength": 300
+            }
+          }
+        }
+      ]
+    },
+    "artifactId": {
+      "type": "string",
+      "pattern": "^art-[a-z0-9]+-[a-z0-9]+$",
+      "maxLength": 40
+    },
+    "artifactRef": {
+      "description": "An immutable snapshot of a file execute_python published to /outputs. References and metadata only: never bytes, never a native path.",
+      "type": "object",
+      "required": [
+        "id",
+        "conversationId",
+        "name",
+        "path",
+        "mimeType",
+        "sizeBytes",
+        "sha256",
+        "runId",
+        "createdAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/artifactId"
+        },
+        "conversationId": {
+          "$ref": "#/$defs/conversationId"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 255,
+          "pattern": "^[A-Za-z0-9_@+=,-][A-Za-z0-9_@+=,.-]*$"
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^/outputs(/[A-Za-z0-9_@+=,-][A-Za-z0-9_@+=,.-]*)+$"
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 127,
+          "pattern": "^[a-z]+/[a-z0-9][a-z0-9.+-]*$"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 26214400
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "runId": {
+          "type": "string",
+          "pattern": "^py-[a-z0-9]+-[a-z0-9]+$",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "current": {
+          "type": "boolean",
+          "description": "artifacts.list only: the file at path is still these bytes (no later run replaced or deleted it)."
+        }
+      }
+    },
+    "artifactPreview": {
+      "description": "A card's preview: a JPEG thumbnail (≤ 512 px, ≤ 96 KiB), ≤ 8 text lines, a CSV header and ≤ 5 rows (≤ 2 KiB), none (metadata only), or gone (the artifact no longer exists). Text is shown as text: never rendered.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "image"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "image"
+            },
+            "image": {
+              "type": "object",
+              "required": [
+                "mimeType",
+                "data",
+                "width",
+                "height",
+                "bytes"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "mimeType": {
+                  "const": "image/jpeg"
+                },
+                "data": {
+                  "type": "string",
+                  "minLength": 4,
+                  "maxLength": 131072,
+                  "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 512
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 512
+                },
+                "bytes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 98304
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "lines",
+            "cut"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "text"
+            },
+            "lines": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 2048
+              }
+            },
+            "cut": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "columns",
+            "rows",
+            "more"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "csv"
+            },
+            "columns": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "rows": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              }
+            },
+            "more": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "none"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "gone"
             }
           }
         }
@@ -3726,6 +3951,250 @@
       },
       "reply": {
         "type": "null"
+      }
+    },
+    "artifacts.list": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "A Conversation's artifacts (list_artifacts, the chat's cards), in id order: references and metadata only.",
+      "request": {
+        "type": "object",
+        "required": [
+          "conversationId"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "conversationId": {
+            "$ref": "#/$defs/conversationId"
+          }
+        }
+      },
+      "reply": {
+        "type": "object",
+        "required": [
+          "artifacts"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/artifactRef"
+            }
+          }
+        }
+      }
+    },
+    "artifacts.preview": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "A card's preview of one artifact, read or rendered off the UI thread. Never opens or renders the file's markup.",
+      "request": {
+        "type": "object",
+        "required": [
+          "conversationId",
+          "id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "conversationId": {
+            "$ref": "#/$defs/conversationId"
+          },
+          "id": {
+            "$ref": "#/$defs/artifactId"
+          }
+        }
+      },
+      "reply": {
+        "$ref": "#/$defs/artifactPreview"
+      }
+    },
+    "artifacts.inspect": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "One bounded representation of an artifact, as attachments.inspect gives for attachments (inspect_attachment with an art- id). The kind comes from the stored type.",
+      "request": {
+        "type": "object",
+        "required": [
+          "conversationId",
+          "id",
+          "representation"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "conversationId": {
+            "$ref": "#/$defs/conversationId"
+          },
+          "id": {
+            "$ref": "#/$defs/artifactId"
+          },
+          "representation": {
+            "$ref": "#/$defs/attachmentRepresentation"
+          }
+        }
+      },
+      "reply": {
+        "$ref": "#/$defs/inspectResult"
+      }
+    },
+    "artifacts.export": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Save…: opens the system's document creation (ACTION_CREATE_DOCUMENT) for the artifact, then copies its bytes to where the user chose. Answers once that is done (cancelled when the user backed out); give it no host.call timeout. One at a time.",
+      "request": {
+        "type": "object",
+        "required": [
+          "conversationId",
+          "id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "conversationId": {
+            "$ref": "#/$defs/conversationId"
+          },
+          "id": {
+            "$ref": "#/$defs/artifactId"
+          }
+        }
+      },
+      "reply": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "enum": [
+              "saved",
+              "cancelled",
+              "failed"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    "artifacts.share": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Share: the system's chooser with a read-only, non-exported content URI to the artifact (a URI grant). Executables are refused; types outside a short list are shared as application/octet-stream. Never opens the file.",
+      "request": {
+        "type": "object",
+        "required": [
+          "conversationId",
+          "id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "conversationId": {
+            "$ref": "#/$defs/conversationId"
+          },
+          "id": {
+            "$ref": "#/$defs/artifactId"
+          }
+        }
+      },
+      "reply": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "enum": [
+              "shared",
+              "refused",
+              "failed"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    "artifacts.pruneUnreferenced": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Removes a Conversation's artifacts not in keep (the snapshots of replies a cut or regenerate dropped). Returns how many went.",
+      "request": {
+        "type": "object",
+        "required": [
+          "conversationId",
+          "keep"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "conversationId": {
+            "$ref": "#/$defs/conversationId"
+          },
+          "keep": {
+            "type": "array",
+            "maxItems": 10000,
+            "items": {
+              "$ref": "#/$defs/artifactId"
+            }
+          }
+        }
+      },
+      "reply": {
+        "type": "object",
+        "required": [
+          "removed"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "removed": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "artifacts.prune": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Removes the working files, outputs and artifacts of every Conversation not in keep (startup).",
+      "request": {
+        "type": "object",
+        "required": [
+          "keep"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "keep": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/conversationId"
+            }
+          }
+        }
+      },
+      "reply": {
+        "type": "object",
+        "required": [
+          "removed"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "removed": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
       }
     }
   }

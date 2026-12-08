@@ -5,10 +5,11 @@ import { appInfo, host, signal } from "nsh";
 import { appPaths, createAppStore } from "@morph0/app-store";
 import { bridgePrelude } from "@morph0/bridge";
 import { createBuilder } from "@morph0/builder";
-import type { AppStore, Attachments, Builder, Capability, ConversationStore, Execution, HostCall, Runtime } from "@morph0/contracts";
+import type { AppStore, Artifacts, Attachments, Builder, Capability, ConversationStore, Execution, HostCall, Runtime } from "@morph0/contracts";
 import { createConversationStore } from "@morph0/conversations";
 import { createHostFiles } from "@morph0/host-files";
 import { createRuntime } from "@morph0/runtime";
+import { createArtifacts } from "./artifacts";
 import { createAttachments } from "./attachments";
 import { createExecution } from "./execution";
 import { createMiniAppView } from "./mini-app-view";
@@ -31,6 +32,8 @@ export type Services = {
   attachments?: Attachments;
   /** execute_python's sandbox (A2), in Kotlin. Without it, the tool says Python is unavailable. */
   execution?: Execution;
+  /** Snapshots of what execute_python published (C3), in Kotlin: the chat's artifact cards and list_artifacts. */
+  artifacts?: Artifacts;
   /** Bumps `appsChanged` for a change made outside the AppStore (execute_python's Draft commit, in Kotlin). */
   touchApps?: () => void;
 };
@@ -135,8 +138,10 @@ export function createServices(): Services {
   );
   // execute_python (A2): a run answers when it ends, up to 120 s: no host.call timeout.
   const execution = createExecution(call, (name, data) => host.call(name, data ?? null, { timeout: 0 }));
+  // Artifacts (C3): Save… and Share wait for the user in the system's UI (no timeout); previews render like attachments'.
+  const artifacts = createArtifacts(call, (name, data) => host.call(name, data ?? null, { timeout: 0 }), (name, data) => host.call(name, data ?? null, { timeout: 60_000 }));
   // Conversations (#24): a JSONL log each, plus an index, beside the Mini Apps. Deleting one deletes its
-  // attachments and its Python working files and outputs.
+  // attachments and its Python working files, outputs and artifacts.
   const conversations = createConversationStore(files, {
     defaultChoice: DEFAULT_CHOICE,
     onDelete: async (id) => void (await Promise.all([attachments.deleteConversation(id), execution.deleteConversation(id)])),
@@ -145,5 +150,30 @@ export function createServices(): Services {
   const consent = createConsent(call, (event, listener) => host.on(event, listener));
   // Every open goes through the view (#31), so the Draft strip knows what is shown.
   const view = createMiniAppView({ apps, runtime: runtimeCore, on: (event, listener) => host.on(event, listener), forget: (app) => consent.forget(app) });
-  return { apps, preview: (app, version) => files.read(`${appPaths(app).bundle(version)}/preview.txt`), runtime: view.runtime, conversations, consent, builder, appsChanged: changed, view, attachments, execution, touchApps: touch };
+  return { apps, preview: (app, version) => files.read(`${appPaths(app).bundle(version)}/preview.txt`), runtime: view.runtime, conversations, consent, builder, appsChanged: changed, view, attachments, execution, artifacts, touchApps: touch };
+}
+
+/**
+ * At startup: the files of Conversations deleted while their own delete didn't finish go (attachments, and
+ * the working files, outputs and artifacts), with anything still staged. Never throws.
+ */
+export async function pruneDeleted(services: Pick<Services, "conversations" | "attachments" | "artifacts">): Promise<void> {
+  let ids: string[];
+  try {
+    ids = (await services.conversations.list()).map((c) => c.id);
+  } catch (error) {
+    console.warn(`Couldn't list Conversations to prune: ${error instanceof Error ? error.message : String(error)}`);
+    return;
+  }
+  const prunes: [string, (() => Promise<number>) | undefined][] = [
+    ["attachments", services.attachments && (() => services.attachments!.prune(ids))],
+    ["artifacts", services.artifacts && (() => services.artifacts!.prune(ids))],
+  ];
+  for (const [what, prune] of prunes) {
+    try {
+      await prune?.();
+    } catch (error) {
+      console.warn(`Couldn't prune ${what}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
 }

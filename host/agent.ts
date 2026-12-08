@@ -28,6 +28,8 @@ export async function agentTurn(services: Services, conversationId: string, app:
     onDraftChanged: () => services.touchApps?.(),
     // list_attachments and inspect_attachment: the Conversation's files, images only for a model verified for them.
     attachments: services.attachments,
+    // list_artifacts, and inspect_attachment of a generated file (art-…).
+    artifacts: services.artifacts,
     ...(capabilities ? { capabilities } : model !== undefined ? { capabilities: modelCapabilities(model) } : {}),
     confirmDiscard: async (id) => {
       const name = (await services.apps.get(id)).name;

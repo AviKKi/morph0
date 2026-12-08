@@ -1,7 +1,8 @@
 // Conversation UI: streaming messages, draft previews, and the composer with model and effort controls.
 import { effect, Image, List, platform, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button, Input, Sheet, TextView } from "nsh/base";
-import type { AppSummary, AttachmentMetadata, AttachmentRef, CrashReport, PendingAttachment } from "@morph0/contracts";
+import type { ArtifactCardRef } from "@morph0/agent-tools";
+import type { AppSummary, ArtifactPreviewResult, Artifacts, AttachmentMetadata, AttachmentRef, CrashReport, PendingAttachment } from "@morph0/contracts";
 import type { Chat, ReplyEnding, ReplyRow, ToolRow, UserRow } from "./chat-state";
 import { formatReset } from "./chat-state";
 import { EFFORTS, effortLabel, formatTokens, MODELS, modelName } from "./models";
@@ -24,6 +25,12 @@ export type MiniAppActions = {
   changed: () => number;
 };
 
+/**
+ * What an artifact card in chat (C3) does: load its preview, Save… (the system's document creation) and Share
+ * (the system's chooser). Nothing opens or launches a file.
+ */
+export type ArtifactActions = Pick<Artifacts, "preview" | "export" | "share">;
+
 type ConversationProps = {
   chat: Chat;
   onClose: () => void;
@@ -31,6 +38,7 @@ type ConversationProps = {
   onHistory: () => void;
   onNewConversation?: (app: string | null) => void;
   miniApps?: MiniAppActions;
+  artifacts?: ArtifactActions;
 };
 
 /** The conversation presented in a sheet when the caller needs an overlay. */
@@ -136,7 +144,7 @@ export function Conversation(props: ConversationProps & { embedded?: boolean }) 
           contentClass="gap-5 px-4 py-4"
         >
           {(row) => (
-            <If when={row().kind === "user"} else={<Reply row={() => row() as ReplyRow} last={() => row().id === lastId()} chat={chat} onSignInAgain={props.onSignInAgain} miniApps={props.miniApps} />}>
+            <If when={row().kind === "user"} else={<Reply row={() => row() as ReplyRow} last={() => row().id === lastId()} chat={chat} onSignInAgain={props.onSignInAgain} miniApps={props.miniApps} artifacts={props.artifacts} />}>
               <UserBubble row={() => row() as UserRow} editing={() => editing() === row().id} onEdit={edit} />
             </If>
           )}
@@ -441,7 +449,7 @@ function UserBubble(props: { row: () => UserRow; editing: () => boolean; onEdit:
  * Markdown, so a streamed chunk changes its text and never remakes it. Only the state around it (pending,
  * reasoning, how it ended) comes and goes, once each.
  */
-function Reply(props: { row: () => ReplyRow; last: () => boolean; chat: Chat; onSignInAgain: () => void; miniApps?: MiniAppActions }) {
+function Reply(props: { row: () => ReplyRow; last: () => boolean; chat: Chat; onSignInAgain: () => void; miniApps?: MiniAppActions; artifacts?: ArtifactActions }) {
   const row = () => props.row();
   return (
     <View class="gap-2">
@@ -474,6 +482,9 @@ function Reply(props: { row: () => ReplyRow; last: () => boolean; chat: Chat; on
       </If>
       <If when={props.miniApps && row().phase() === "done"}>
         <Each of={row().apps()}>{(app) => <MiniAppCard app={app()} actions={props.miniApps!} proposed={proposedKeep(row(), app())} />}</Each>
+      </If>
+      <If when={row().phase() === "done" && row().artifacts().length > 0}>
+        <Each of={[...row().artifacts()]}>{(ref) => <ArtifactCard artifact={ref()} conversationId={props.chat.id} actions={props.artifacts} />}</Each>
       </If>
       <If when={row().ending()}>{(ending) => <Ending ending={ending()} last={props.last()} chat={props.chat} onSignInAgain={props.onSignInAgain} />}</If>
     </View>
@@ -592,6 +603,109 @@ function MiniAppCard(props: { app: string; actions: MiniAppActions; proposed?: b
       </If>
     </Card>
   );
+}
+
+/**
+ * A file the reply's Python published (C3): its name, type and size, a preview loaded once (a thumbnail, a few
+ * lines or CSV rows, always shown as plain text), Save… and Share. One published before artifacts existed shows
+ * its metadata only; one whose Conversation or snapshot is gone says so. Never opens the file.
+ */
+function ArtifactCard(props: { artifact: ArtifactCardRef; conversationId: () => string | null; actions?: ArtifactActions }) {
+  const a = props.artifact;
+  const key = a.id ?? `legacy-${a.name}`;
+  const preview = signal<ArtifactPreviewResult | null>(null);
+  const busy = signal(false);
+  const note = signal<{ text: string; problem: boolean } | null>(null);
+  let latest = 0;
+  effect(() => {
+    const conversation = props.conversationId();
+    const actions = props.actions;
+    if (a.id === null || conversation === null || !actions) return;
+    const request = ++latest;
+    actions.preview(conversation, a.id).then(
+      (p) => request === latest && preview.set(p),
+      () => request === latest && preview.set({ kind: "none" }),
+    );
+  });
+  const gone = () => preview()?.kind === "gone";
+  const usable = () => a.id !== null && props.actions !== undefined && props.conversationId() !== null && !gone();
+  const act = async (what: "save" | "share") => {
+    const conversation = props.conversationId();
+    if (busy() || a.id === null || conversation === null || !props.actions) return;
+    busy.set(true);
+    note.set(null);
+    try {
+      if (what === "save") {
+        const result = await props.actions.export(conversation, a.id);
+        if (result.status === "saved") note.set({ text: "Saved", problem: false });
+        else if (result.status === "failed") note.set({ text: `Couldn't save: ${result.message ?? "something went wrong."}`, problem: true });
+      } else {
+        const result = await props.actions.share(conversation, a.id);
+        if (result.status !== "shared") note.set({ text: result.message ?? "Couldn't share it.", problem: true });
+      }
+    } catch (e) {
+      note.set({ text: `Couldn't ${what} it: ${e instanceof Error ? e.message : String(e)}`, problem: true });
+    }
+    busy.set(false);
+  };
+  const meta = () => {
+    if (a.id === null) return `${formatFileSize(a.sizeBytes)} · saved before artifacts`;
+    if (gone()) return "No longer available";
+    return `${a.mimeType ?? "application/octet-stream"} · ${formatFileSize(a.sizeBytes)}`;
+  };
+  return (
+    <Card testID={`artifact-card-${key}`} accessibilityLabel={`Generated file ${a.name}`} class="gap-2">
+      <View class="flex-row items-center gap-2">
+        <Icon name="file" size={16} class="tint-muted-foreground" />
+        <View class="min-w-0 flex-1 gap-0.5">
+          <Text class="truncate font-body text-card-title font-medium text-foreground">{a.name}</Text>
+          <Text testID={`artifact-meta-${key}`} class="font-mono text-technical text-muted-foreground">{meta()}</Text>
+        </View>
+        <If when={usable()}>
+          <IconButton testID={`artifact-share-${key}`} label={`Share ${a.name}`} icon="share" onPress={() => void act("share")} />
+        </If>
+      </View>
+      <If when={preview()}>{(p) => <ArtifactPreviewView id={key} name={a.name} preview={p()} />}</If>
+      <If when={usable()}>
+        <QuietButton testID={`artifact-export-${key}`} accessibilityLabel={`Save ${a.name}`} label="Save…" disabled={busy()} onPress={() => void act("save")} class="self-start" />
+      </If>
+      <If when={note()}>
+        {(n) => <Text testID={`artifact-note-${key}`} class={`text-sm ${n().problem ? "text-destructive" : "text-muted-foreground"}`}>{n().text}</Text>}
+      </If>
+    </Card>
+  );
+}
+
+/** A card's preview, as plain views: an image, or text in mono (CSV rows joined with ·). Markup is never rendered. */
+function ArtifactPreviewView(props: { id: string; name: string; preview: ArtifactPreviewResult }) {
+  const p = props.preview;
+  switch (p.kind) {
+    case "image":
+      return (
+        <Image
+          testID={`artifact-preview-${props.id}`}
+          accessibilityLabel={`Preview of ${props.name}`}
+          src={`data:image/jpeg;base64,${p.image.data}`}
+          style={{ width: "100%", height: 160, objectFit: "contain" }}
+          class="rounded-control bg-surface"
+        />
+      );
+    case "text":
+    case "csv": {
+      const lines = p.kind === "text" ? p.lines : [p.columns.join(" · "), ...p.rows.map((r) => r.join(" · "))];
+      const more = p.kind === "text" ? p.cut : p.more;
+      return (
+        <View testID={`artifact-preview-${props.id}`} accessibilityLabel={`Preview of ${props.name}`} class="gap-0.5 rounded-control bg-surface px-2 py-1.5">
+          <Each of={lines}>{(line, i) => <Text style={{ numberOfLines: 1 }} class={`font-mono text-technical ${p.kind === "csv" && i() === 0 ? "font-medium text-foreground" : "text-muted-foreground"}`}>{line() === "" ? " " : line()}</Text>}</Each>
+          <If when={more}>
+            <Text class="font-mono text-technical text-muted-foreground">…</Text>
+          </If>
+        </View>
+      );
+    }
+    default:
+      return <View />;
+  }
 }
 
 function statusOf(app: AppSummary | null): string {

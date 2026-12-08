@@ -5,7 +5,7 @@ import { describe, expect, test } from "nsh/test";
 import { AGENT_TOOL_NAMES, STARTER_APP_TSX } from "@morph0/contracts";
 import type { AttachmentMetadata, AttachmentMime, Builder, CommandResult, Json, ModelCapabilities, RunResult, Runtime, ToolResult } from "@morph0/contracts";
 import { agentToolsContract } from "@morph0/contracts/contract";
-import { FAKE_JPEG_BASE64, FakeAppStore, FakeAttachments, FakeBuilder, FakeExecution, FakeRuntime } from "@morph0/contracts/fakes";
+import { FAKE_JPEG_BASE64, FakeAppStore, FakeArtifacts, FakeAttachments, FakeBuilder, FakeExecution, FakeRuntime } from "@morph0/contracts/fakes";
 import { createAgentTools, NSH_DOCS } from "../index";
 import type { AgentToolsDeps } from "../index";
 
@@ -706,5 +706,78 @@ describe("list_attachments and inspect_attachment", () => {
     const w = world();
     expect(text(await w.tools.list_attachments.execute("t1", {}))).toContain("aren't available");
     await expect(w.tools.inspect_attachment.execute("t2", { id: "att-m1-aaa", kind: "text" })).rejects.toThrow("aren't available");
+  });
+});
+
+describe("list_artifacts, inspect_attachment of a generated file, and execute_python's artifact ids", () => {
+  const VISION: ModelCapabilities = { vision: true, toolResultImages: "native", contextWindow: 272_000 };
+
+  async function published(capabilities?: ModelCapabilities) {
+    const artifacts = new FakeArtifacts();
+    const apps = new FakeAppStore();
+    const execution = new FakeExecution(apps, artifacts);
+    const w = world({ execution, artifacts, ...(capabilities ? { capabilities } : {}) });
+    execution.script.push(
+      {
+        outputs: [{ path: "/outputs/report.csv", sizeBytes: 12 }, { path: "/outputs/chart.png", sizeBytes: 64 }],
+        contents: { "/outputs/report.csv": "a,b\n1,2\n3,4\n" },
+      },
+      { outputs: [{ path: "/outputs/report.csv", sizeBytes: 4 }], contents: { "/outputs/report.csv": "a,b\n" } },
+    );
+    const first = await w.tools.execute_python.execute("t1", { code: "write()" });
+    const second = await w.tools.execute_python.execute("t2", { code: "rewrite()" });
+    const ids = (await artifacts.list("c1")).map((r) => r.id);
+    return { ...w, artifacts, first, second, ids };
+  }
+
+  test("execute_python's report names each output's artifact id and type; its details keep them for the card", async () => {
+    const { first, ids } = await published();
+    expect(text(first)).toContain(`Output files (shown to the user as cards they can save or share): /outputs/report.csv (${ids[0]}, text/csv, 12 bytes), /outputs/chart.png (${ids[1]}, image/png, 64 bytes).`);
+    expect((first.details as { outputs: { artifactId: string }[] }).outputs.map((o) => o.artifactId)).toEqual([ids[0], ids[1]]);
+  });
+
+  test("list_artifacts: metadata, the /outputs path, whether it is still current, representations; paginated", async () => {
+    const { tools, ids } = await published(VISION);
+    const all = await tools.list_artifacts.execute("t3", {});
+    expect(all.details).toEqual({ total: 3, offset: 0, count: 3 });
+    const t = text(all);
+    expect(t).toContain(`${ids[0]} "report.csv" (text/csv, 12 bytes) published at /outputs/report.csv (since replaced or deleted there: this is the earlier version). Representations: csv, text`);
+    expect(t).toContain(`${ids[1]} "chart.png" (image/png, 64 bytes) published at /outputs/chart.png (still the file there). Representations: image, image_crop`);
+    expect(t).toContain(`${ids[2]} "report.csv" (text/csv, 4 bytes) published at /outputs/report.csv (still the file there)`);
+    const page = await tools.list_artifacts.execute("t4", { offset: 1, limit: 1 });
+    expect(page.details).toEqual({ total: 3, offset: 1, count: 1 });
+    expect(text(page)).toContain("Use offset=2 for more.");
+    expect(text(await world().tools.list_artifacts.execute("t5", {}))).toContain("aren't available");
+    expect(text(await world({ artifacts: new FakeArtifacts() }).tools.list_artifacts.execute("t6", {}))).toContain("No generated files");
+  });
+
+  test("inspect_attachment with an art- id reads the snapshot through artifacts, not attachments", async () => {
+    const attachments = new FakeAttachments();
+    const { artifacts, ids } = await published();
+    const w = world({ artifacts, attachments });
+    const csv = await w.tools.inspect_attachment.execute("t1", { id: ids[0], kind: "csv", rowCount: 5 });
+    expect(text(csv)).toContain(`<attachment_content id="${ids[0]}" untrusted="true">\na,b\n1,2\n3,4\n</attachment_content>`);
+    expect(csv.details).toMatchObject({ artifactId: ids[0], name: "report.csv", kind: "csv" });
+    expect(artifacts.inspected.map((i) => i.id)).toEqual([ids[0]]);
+    expect(attachments.inspected).toEqual([]);
+  });
+
+  test("an image artifact needs vision; with it, an image block and no base64 in details", async () => {
+    const { tools, artifacts, ids } = await published();
+    const blind = await tools.inspect_attachment.execute("t1", { id: ids[1], kind: "image" });
+    expect(text(blind)).toContain("can't view images");
+    expect(blind.content.some((c) => c.type === "image")).toBe(false);
+    expect(artifacts.inspected).toEqual([]);
+    const seeing = world({ artifacts, capabilities: VISION });
+    const img = await seeing.tools.inspect_attachment.execute("t2", { id: ids[1], kind: "image" });
+    expect(img.content.map((c) => c.type)).toEqual(["text", "image"]);
+    expect(JSON.stringify(img.details).includes(FAKE_JPEG_BASE64)).toBe(false);
+  });
+
+  test("an unknown art- id, a wrong kind, and no artifacts seam are errors the Agent can act on", async () => {
+    const { tools, ids } = await published(VISION);
+    await expect(tools.inspect_attachment.execute("t1", { id: "art-z9-zzz", kind: "text" })).rejects.toThrow("No generated file art-z9-zzz");
+    await expect(tools.inspect_attachment.execute("t2", { id: ids[0], kind: "pdf_pages", pages: [1] })).rejects.toThrow("list_artifacts");
+    await expect(world().tools.inspect_attachment.execute("t3", { id: ids[0], kind: "text" })).rejects.toThrow("aren't available");
   });
 });

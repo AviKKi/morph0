@@ -19,8 +19,11 @@ export type DraftCommitStatus = "committed" | "unchanged" | "skipped" | "conflic
 
 export type DraftCommit = { app: string; status: DraftCommitStatus; changes: DraftFileChange[]; message?: string };
 
-/** A file published to the Conversation's `/outputs` this run. */
-export type OutputFile = { path: string; sizeBytes: number };
+/**
+ * A file published to the Conversation's `/outputs` this run. `artifactId` and the rest name its immutable
+ * snapshot (src/artifacts.ts); a result from before artifacts, or one whose snapshot failed, has none.
+ */
+export type OutputFile = { path: string; sizeBytes: number; artifactId?: string; name?: string; mimeType?: string; sha256?: string };
 
 export interface ExecutionResult {
   status: ExecutionStatus;
