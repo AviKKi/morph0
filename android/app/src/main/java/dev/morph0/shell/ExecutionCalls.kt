@@ -40,6 +40,10 @@ class ExecutionRuns(
 
     private val busy = HashSet<String>()
     private val runs = ConcurrentHashMap<String, Run>()
+    /** run_command's claims (guarded by [busy]): readers per key, which share a key with each other, never with Python. */
+    private val readers = HashMap<String, Int>()
+    /** run_command's runs by id: what [cancel] calls to stop one. */
+    private val commands = ConcurrentHashMap<String, Pair<List<String>, () -> Unit>>()
     /** The prepared guest's paths; set on [python] only. */
     @Volatile private var prepared: PythonPaths? = null
 
@@ -48,7 +52,7 @@ class ExecutionRuns(
         val keys = listOfNotNull("conv:${request.conversationId}", request.app?.let { "app:$it" })
         val run = Run(request, keys)
         val claimed = synchronized(busy) {
-            if (runs.containsKey(request.runId) || keys.any { it in busy }) false
+            if (runs.containsKey(request.runId) || keys.any { it in busy || (readers[it] ?: 0) > 0 }) false
             else {
                 busy += keys
                 runs[request.runId] = run
@@ -56,7 +60,7 @@ class ExecutionRuns(
             }
         }
         if (!claimed) {
-            reply.resolve(workspace.refused("denied", request.app, "Another Python run is using this Conversation's workspace or this Mini App's Draft. Wait for it to end, then run again."))
+            reply.resolve(workspace.refused("denied", request.app, "Another Python run or command is using this Conversation's workspace or this Mini App's Draft. Wait for it to end, then run again."))
             return
         }
         var staged: ExecutionWorkspace.Staged? = null
@@ -111,8 +115,32 @@ class ExecutionRuns(
         }
     }
 
+    /**
+     * A run_command claim on [keys] (`conv:<id>`, `app:<id>`): shared with other commands, refused (false) while a
+     * Python run holds one, and Python is refused while it lasts. [onCancel] is what [cancel] with [runId] calls.
+     */
+    fun claimRead(runId: String, keys: List<String>, onCancel: () -> Unit): Boolean = synchronized(busy) {
+        if (runs.containsKey(runId) || commands.containsKey(runId) || keys.any { it in busy }) return false
+        for (key in keys) readers[key] = (readers[key] ?: 0) + 1
+        commands[runId] = keys to onCancel
+        true
+    }
+
+    /** Ends a [claimRead] claim. */
+    fun releaseRead(runId: String) = synchronized(busy) {
+        val (keys, _) = commands.remove(runId) ?: return@synchronized
+        for (key in keys) {
+            val left = (readers[key] ?: 1) - 1
+            if (left <= 0) readers.remove(key) else readers[key] = left
+        }
+    }
+
     /** Stops a run (the turn was stopped). False when no run has that id. */
     fun cancel(runId: String): Boolean {
+        commands[runId]?.let {
+            it.second()
+            return true
+        }
         val run = runs[runId] ?: return false
         run.cancelled.set(true)
         // Before the guest is loaded no run is in the engine (and its library may not be there at all).
@@ -128,12 +156,13 @@ class ExecutionRuns(
 
     /** The Activity goes: every run stops. */
     fun cancelAll() {
-        for (id in runs.keys.toList()) cancel(id)
+        for (id in runs.keys.toList() + commands.keys.toList()) cancel(id)
     }
 
     /** Stops a deleted Conversation's run, then removes its files (on [io], after the run's finish if queued). */
     fun cancelConversation(conversationId: String) {
         for ((id, run) in runs) if (run.request.conversationId == conversationId) cancel(id)
+        for ((id, claim) in commands) if ("conv:$conversationId" in claim.first) cancel(id)
     }
 
     /** The guest, loaded once per process. Null when it can't be (a build without Python, a corrupt asset). */
@@ -198,7 +227,7 @@ fun registerExecutionCalls(router: HostCallRouter, runs: ExecutionRuns, workspac
     router.register("execution.runPython") { data, reply -> runs.start(pythonRun(data), reply) }
     router.register("execution.cancel") { data, reply ->
         val runId = (data as? Map<*, *>)?.get("runId") as? String ?: throw IllegalArgumentException("runId")
-        require(runId.length <= 40 && ExecutionWorkspace.RUN_ID.matches(runId)) { "runId" }
+        require(runId.length <= 40 && (ExecutionWorkspace.RUN_ID.matches(runId) || CommandRuns.RUN_ID.matches(runId))) { "runId" }
         reply.resolve(runs.cancel(runId))
     }
     router.register("execution.deleteConversation") { data, reply ->

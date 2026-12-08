@@ -137,7 +137,11 @@ class ProcessRunner(
         pumps.execute(err)
 
         var killedBy: String? = null
-        while (!process.waitFor(limits.pollMs)) {
+        // Process.waitFor(ms) sleeps its whole slice before it looks again: start short (most runs end in a few
+        // ms), then back off to pollMs.
+        var poll = 1L
+        while (!process.waitFor(poll)) {
+            poll = minOf(poll * 2, limits.pollMs)
             killedBy = when {
                 cancelled() -> "cancelled"
                 clock.nanoTime() >= deadlineNanos -> "timeout"

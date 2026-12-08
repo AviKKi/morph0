@@ -1,0 +1,6 @@
+$(id)
+`id`
+echo hi | sh
+cat /etc/passwd > /sdcard/x
+-r
+--include=*

@@ -165,14 +165,17 @@ class ScopedPaths(private val access: FileAccess = JvmFileAccess) {
     fun open(roots: ScopeRoots, logical: Logical): OpenedFile {
         val (file, before) = resolve(roots, logical)
         if (before.kind == FileId.Kind.DIR) throw CommandNotFound("${quote(logical.display)} is a directory.")
-        if (before.nlink > 1) throw CommandDenied("${quote(logical.display)} is a hard link; run_command won't read it.")
+        // An attachment's original is the file the broker picked by name; a Python run's scratch /inputs (or one
+        // a crash left before the startup cleanup) hard-links it, so its nlink says nothing about scope.
+        val linksAllowed = logical is Logical.Input
+        if (!linksAllowed && before.nlink > 1) throw CommandDenied("${quote(logical.display)} is a hard link; run_command won't read it.")
         val opened = try {
             access.open(file, logical)
         } catch (e: IOException) {
             throw CommandDenied("${quote(logical.display)} couldn't be opened (it changed, or is a link).")
         }
         val now = opened.id
-        if (now.kind != FileId.Kind.FILE || now.dev != before.dev || now.ino != before.ino || now.nlink > 1) {
+        if (now.kind != FileId.Kind.FILE || now.dev != before.dev || now.ino != before.ino || (!linksAllowed && now.nlink > 1)) {
             opened.close()
             throw CommandDenied("${quote(logical.display)} changed while it was opened; run_command won't read it.")
         }

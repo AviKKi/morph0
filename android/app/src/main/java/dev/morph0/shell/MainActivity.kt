@@ -53,6 +53,10 @@ class MainActivity : Activity() {
     /** execute_python's runs (plan A2): one at a time, blocking, never on the UI or JS thread. */
     private val python: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "morph0-python") }
     private lateinit var executionRuns: ExecutionRuns
+    /** run_command (plan B): one command at a time, off the python thread (a long Python run never blocks a grep). */
+    private val command: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "morph0-command") }
+    /** A Toybox child's stdin pump and stdout/stderr drains (three per process). */
+    private val pumps: ExecutorService = Executors.newCachedThreadPool { Thread(it, "morph0-command-pump").apply { isDaemon = true } }
     /** compiler.*, off the UI thread. */
     private val compile: ExecutorService = Executors.newSingleThreadExecutor()
     /** Mini Apps' fetches (#33), several at once. */
@@ -144,6 +148,20 @@ class MainActivity : Activity() {
         io.execute { workspace.recover() }
         executionRuns = ExecutionRuns(workspace, JniPythonEngine(), { PythonAssets.ensure(applicationContext) }, io, python) { Log.i(TAG, it) }
         registerExecutionCalls(router, executionRuns, workspace, io)
+        // run_command (plan B): Toybox over stdin, probed once per OS build from this process (not adb's identity).
+        val runner = ProcessRunner(JvmProcessExecutor(), pumps)
+        val capabilities by lazy {
+            val toybox = File(ArgvBuilder.TOYBOX)
+            val cache = CapabilityCache(File(noBackupFilesDir, "execution/toybox-capabilities.json")) {
+                "${Build.FINGERPRINT}|${toybox.length()}|${toybox.lastModified()}"
+            }
+            cache.load {
+                if (BuildConfig.DEBUG) Log.i(TAG, "toybox probe ctx=${runCatching { File("/proc/self/attr/current").readText().trim('\u0000', '\n') }.getOrDefault("?")}")
+                ToyboxProbe.probe(runner)
+            }.also { Log.i(TAG, "toybox adapters ${it.adapters()}") }
+        }
+        val commandRuns = CommandRuns(workspace.scope, executionRuns, runner, { capabilities }, io, command, paths = ScopedPaths(AndroidFileAccess)) { Log.i(TAG, it) }
+        registerCommandCalls(router, commandRuns)
         router.installOn(NshViewTarget(view))
 
         setContentView(root)
@@ -269,6 +287,9 @@ class MainActivity : Activity() {
         // Queued calls would answer a destroyed view: drop them.
         io.shutdownNow()
         python.shutdownNow()
+        // cancelAll above flagged each command: its Toybox child is killed at the runner's next poll.
+        command.shutdownNow()
+        pumps.shutdown()
         // Copies in flight stop; their .part files go at the next start (AttachmentStore.recover).
         attachmentIo.shutdownNow()
         compile.shutdownNow()
