@@ -1860,7 +1860,7 @@
       "kind": "call",
       "from": "host",
       "owner": "android-shell",
-      "description": "Proves the Host's JS reaches Kotlin.",
+      "description": "Proves the Host's JS reaches Kotlin. debug: whether this is a debuggable build, where debug-only tooling (the device checks' scripted Agent) may run.",
       "request": {
         "type": "null"
       },
@@ -1877,6 +1877,9 @@
           },
           "shell": {
             "type": "string"
+          },
+          "debug": {
+            "type": "boolean"
           }
         }
       }

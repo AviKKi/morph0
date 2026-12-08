@@ -11,7 +11,7 @@ class ShellCallsTest {
     private var appInfo = 0
     private val view = FakeHostView().also { view ->
         HostCallRouter().apply {
-            registerShellCalls(this, "1.0", object : ShellActions {
+            registerShellCalls(this, "1.0", false, object : ShellActions {
                 override fun openCustomTab(url: String) { opened += url }
                 override fun openAppInfo() { appInfo++ }
             })

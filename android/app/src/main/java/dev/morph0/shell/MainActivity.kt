@@ -101,7 +101,8 @@ class MainActivity : Activity() {
         val root = FrameLayout(this)
         root.addView(view)
         // The Host's private storage: Mini Apps (apps/), Conversations. Never reachable from a Mini App.
-        val store = HostFileStore(File(filesDir, "store"))
+        // Its test/ (the device checks' scripted Agent) only on a debug build.
+        val store = HostFileStore(File(filesDir, "store"), allowTest = BuildConfig.DEBUG)
         // A Mini App's console reaches the Host in batches, at most every 100 ms (#29).
         val ui = Handler(Looper.getMainLooper())
         // Capability consent (#33): kept outside store/, so nothing that reaches Mini App files reaches it. A
@@ -134,7 +135,7 @@ class MainActivity : Activity() {
 
         // Installed on the Host's view only: no Mini App view ever gets these handlers (auth.tokens.* above all).
         val router = HostCallRouter()
-        registerShellCalls(router, BuildConfig.VERSION_NAME, ActivityShellActions(this) { ui.post(::endOnboarding) })
+        registerShellCalls(router, BuildConfig.VERSION_NAME, BuildConfig.DEBUG, ActivityShellActions(this) { ui.post(::endOnboarding) })
         registerTokenStoreCalls(router, keystoreTokenStore(applicationContext))
         registerFileCalls(router, store, io)
         registerRuntimeCalls(router, compiler, miniApps, compile, hiddenRuns)

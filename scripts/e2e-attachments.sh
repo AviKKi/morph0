@@ -274,5 +274,5 @@ at="$(last_of 'resource-id="activity-toggle"' || true)"; [ -n "$at" ] && "$ADB" 
 mkdir -p "$CACHE"; "$ADB" exec-out screencap -p > "$CACHE/e2e-attachments.png"
 echo "    screenshot: $CACHE/e2e-attachments.png"
 echo "→ preview latencies (Kotlin, from logcat)"
-log I | grep -E ' inspect att-' | sed 's/^.*inspect/    inspect/'
+log I | grep -E 'perf inspect att-' | sed 's/^.*perf inspect/    inspect/'
 echo "✓ e2e-attachments passed on $ANDROID_SERIAL"

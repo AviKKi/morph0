@@ -18,8 +18,9 @@ const services = createServices();
   // Attachments, working files, outputs and artifacts of Conversations deleted while their own delete didn't
   // finish, and anything still staged, go.
   await pruneDeleted(services);
-  // A device check's scripted Agent when its script is in the Host's files (#30); otherwise ChatGPT.
-  const scripted = await scriptedAgent(createHostFiles(call));
+  // A device check's scripted Agent when its script is in the Host's files on a debug build (#30); otherwise ChatGPT.
+  const debug = await call("host.ping").then((reply) => (reply as { debug?: boolean }).debug === true, () => false);
+  const scripted = await scriptedAgent(createHostFiles(call), { debug });
   const auth = scripted?.auth ?? createCodexAuth({ store: createHostTokenStore(call) });
   // The Agent's turns (#23), with its tools and instructions (#30).
   const capabilities = scripted?.capabilities;

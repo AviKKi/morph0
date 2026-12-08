@@ -7,7 +7,7 @@ import { codexReplies, createFakeHost, FakeBuilder, FakeHostFiles } from "@morph
 import type { ScriptedReply } from "@morph0/contracts/fakes";
 import type { Json, JsonObject } from "@morph0/contracts";
 import fixture from "../packages/agent-tools/test/fixtures/build-budget-tracker.json";
-import { SCRIPT_PATH } from "./scripted-agent";
+import { SCRIPT_PATH, scriptedAgent } from "./scripted-agent";
 
 type Step = { tool: string; args: JsonObject } | { text: string };
 type Stats = { requests: number; opened: string[]; apps: { id: string; hasStable: boolean; hasDraft: boolean }[] };
@@ -202,7 +202,7 @@ function device(backing = FakeHostFiles.backing()) {
     "runtime.close": () => null,
   });
   const names = ["files.read", "files.write", "files.append", "files.list", "files.exists", "files.remove", "files.copy", "files.move", "compiler.compile", "compiler.link", "runtime.runHidden", "runtime.open", "runtime.close"];
-  const handlers: Record<string, unknown> = { "host.ping": { pong: true, shell: "test-shell" } };
+  const handlers: Record<string, unknown> = { "host.ping": { pong: true, shell: "test-shell", debug: true } };
   for (const name of names) handlers[name] = (data: Json) => fake.call(name, data);
   return { handlers, files, hidden, opened };
 }
@@ -239,6 +239,27 @@ describe("the whole Host with the device check's scripted Agent", () => {
     await app.press("id:keep-budget-tracker");
     await app.waitFor("text:Kept");
     expect(await d.files.read("apps/budget-tracker/stable/App.tsx")).toContain("Budget Tracker");
+  });
+
+  test("a release build never runs the script: the Host starts on sign-in, and scriptedAgent reads nothing", async () => {
+    const d = device();
+    await d.files.write(SCRIPT_PATH, JSON.stringify({ steps: fixture.steps, vision: true, record: true }));
+    const handlers = { ...d.handlers, "host.ping": { pong: true, shell: "test-shell", debug: false }, "auth.tokens.load": () => null };
+    const app = await open("./App.tsx", { host: { handlers: handlers as never } });
+    await app.waitFor("text:Not now");
+    expect(app.shows("id:chat-input")).toBe(false);
+
+    const reads: string[] = [];
+    const spy = new (class extends FakeHostFiles {
+      override read(path: string) {
+        reads.push(path);
+        return super.read(path);
+      }
+    })(FakeHostFiles.backing());
+    await spy.write(SCRIPT_PATH, JSON.stringify({ steps: fixture.steps, vision: true, record: true }));
+    expect(await scriptedAgent(spy, { debug: false })).toBe(null);
+    expect(reads).toEqual([]);
+    expect(await scriptedAgent(spy, { debug: true })).not.toBe(null);
   });
 
   test("a broken script is ignored: the Host starts as usual, on sign-in", async () => {

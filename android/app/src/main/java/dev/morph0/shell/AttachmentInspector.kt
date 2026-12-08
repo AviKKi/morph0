@@ -198,7 +198,7 @@ fun registerAttachmentInspectCalls(router: HostCallRouter, inspector: Attachment
         val result = inspector.inspect(conversationId, id, representation)
         // Ids, kinds, time and sizes only.
         val bytes = (result["image"] as? Map<*, *>)?.get("bytes") ?: (result["pages"] as? List<*>)?.sumOf { (((it as Map<*, *>)["image"] as Map<*, *>)["bytes"] as Long) }
-        log("inspect $id ${representation["kind"]} ok=${result["ok"]}${if (result["ok"] == false) " code=${result["code"]}" else ""} ${(System.nanoTime() - started) / 1_000_000} ms${bytes?.let { " $it bytes" } ?: ""}")
+        log("perf inspect $id ${representation["kind"]} ok=${result["ok"]}${if (result["ok"] == false) " code=${result["code"]}" else ""} ${(System.nanoTime() - started) / 1_000_000} ms${bytes?.let { " $it bytes" } ?: ""}")
         result
     }
 }

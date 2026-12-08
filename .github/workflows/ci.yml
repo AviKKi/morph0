@@ -50,7 +50,8 @@ jobs:
           path: |
             .cache/python-wasi
             .cache/execution
-          key: python-${{ runner.os }}-${{ hashFiles('third_party/python-wasi/**', 'native/execution/**', '!native/execution/target/**', 'scripts/build-execution.sh') }}
+          # notices/** and licenses-execution.py change NOTICE-execution.txt, one of the assets.
+          key: python-${{ runner.os }}-${{ hashFiles('third_party/python-wasi/**', 'native/execution/**', '!native/execution/target/**', 'scripts/build-execution.sh', 'scripts/licenses-execution.py') }}
           restore-keys: python-${{ runner.os }}-
       - uses: actions/cache@v4
         with:
@@ -63,26 +64,44 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-
 
       - run: pnpm install --frozen-lockfile
-      - name: TS typecheck
-        run: pnpm typecheck
-      - name: TS tests (headless nsh test, scripted SSE)
-        run: pnpm test
+      - name: verify:fast (TS typecheck, headless nsh tests, scripted SSE)
+        run: pnpm verify:fast
 
       - name: On-device compiler (tests on the runner, then the arm64 .so)
         run: scripts/build-compiler.sh --test
       - name: Python execution runtime (tests on the runner, then the arm64 .so and guest assets)
         run: scripts/build-execution.sh --test
+      - name: Licences of the execution runtime's crates
+        run: python3 scripts/licenses-execution.py --check
       - name: NSH Android runtime
         run: scripts/fetch-nsh-aar.sh
 
+      # verify:runtime's JVM half and the release build in one Gradle invocation. verify:android and
+      # verify:provider stay local: the APK is arm64-only and GitHub's Linux runners can't run it reliably.
       - name: Gradle unit tests, Host bundle and APK
         working-directory: android
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          ./gradlew --no-daemon testDebugUnitTest :contracts:test assembleRelease
+          ./gradlew --no-daemon testDebugUnitTest :runtime:testDebugUnitTest :contracts:test assembleRelease
+
+      - name: Size and release checks (verify:size against the de442e0 baseline)
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          python3 scripts/apk-size.py "$apk" --baseline docs/agents/harness/size-baseline.json --json size.json --markdown size.md
+          scripts/check-release.sh "$apk"
+          { echo "### Release APK size"; echo; cat size.md; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: junit
+          path: android/**/build/test-results/**/*.xml
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
           name: morph0-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            size.json
           if-no-files-found: error

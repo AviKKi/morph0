@@ -2,7 +2,8 @@
 # Builds the Python execution runtime (native/execution; Morph0_Harness_Expansion_Spec.md §4,
 # plan A1 §5) for arm64 Android: libmorph0_execution.so (runtime-only Wasmtime, no compiler) and
 # the guest assets it loads (python.cwasm precompiled on this machine, the stdlib zip, the CPython
-# licence, manifest.json). Cached: re-running with nothing changed is a no-op. Prints the output
+# licence, manifest.json) plus NOTICE-execution.txt, the third-party notices for both
+# (scripts/licenses-execution.py). Cached: re-running with nothing changed is a no-op. Prints the output
 # directory; android/runtime/build.gradle.kts packages its jniLibs/ and assets/.
 #
 #   scripts/build-execution.sh            build (or reuse) the .so and assets
@@ -10,7 +11,7 @@
 #   scripts/build-execution.sh --device   also run the engine suites on a connected arm64 device (adb)
 #
 # Needs: Rust (edition 2024) with target aarch64-linux-android, Android NDK r28+
-# (found under $ANDROID_HOME/ndk, or set ANDROID_NDK_HOME), curl, unzip.
+# (found under $ANDROID_HOME/ndk, or set ANDROID_NDK_HOME), curl, unzip, python3.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
@@ -34,8 +35,8 @@ read -r PY_VERSION _ _ < "$ROOT/third_party/python-wasi/VERSION"
 find_ndk
 
 # 3. Everything below is keyed by what goes into it, toolchains and this script included.
-key=$( (cat "$ROOT/third_party/python-wasi/VERSION" "$crate/Cargo.toml" "$crate/Cargo.lock" "$0"; \
-  find "$crate/src" -type f | LC_ALL=C sort | xargs cat; \
+key=$( (cat "$ROOT/third_party/python-wasi/VERSION" "$crate/Cargo.toml" "$crate/Cargo.lock" "$0" "$ROOT/scripts/licenses-execution.py"; \
+  find "$crate/src" "$ROOT/third_party/python-wasi/notices" -type f | LC_ALL=C sort | xargs cat; \
   rustc --version; echo "ndk $NDK_REV") | sha256 | cut -c1-16)
 out="$CACHE/execution/$key"
 host="$out/host"
@@ -55,6 +56,8 @@ if [ ! -f "$assets/manifest.json" ]; then
   "$tool" build-stdlib --guest "$host/python.wasm" --home "$dist" --out "$part/stdlib/lib/python314.zip"
   "$tool" precompile "$host/python.wasm" "$part/python.cwasm" --target "$target"
   cp "$dist/LICENSE" "$part/LICENSE-cpython.txt"
+  # Not in manifest.json: shipped for the notices, never extracted by PythonAssets.
+  python3 "$ROOT/scripts/licenses-execution.py" --out "$part/NOTICE-execution.txt"
 
   # manifest.json: what PythonAssets (android/runtime) extracts and checks. `key` names the
   # extraction directory: the sha256 of the sorted file hashes, so new content means a new dir.

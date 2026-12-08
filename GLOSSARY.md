@@ -40,3 +40,21 @@ _Avoid_: revision, version history
 **Draft data**:
 A copy of a **Mini App**'s data, taken when its **Draft** starts, that the Draft reads and writes instead of the real data. Thrown away when the Draft is kept or discarded.
 _Avoid_: sandbox, test data
+
+## Agent's files
+
+**Attachment**:
+A file the user adds to a message in a **Conversation**, which the **Agent** can read but never change.
+_Avoid_: upload, input file
+
+**Artifact**:
+A file the **Agent** makes for the user in a **Conversation**, kept exactly as it was made, which the user can preview, save or share.
+_Avoid_: output, generated file, result
+
+**Working files**:
+A **Conversation**'s own files that the **Agent** works on when it isn't editing a **Mini App**. They go when the Conversation is deleted.
+_Avoid_: scratch, sandbox
+
+**Workspace**:
+The files one Python run or command sees: either a **Conversation**'s **Working files** or a copy of a **Mini App**'s **Draft**, together with the Conversation's **Attachments** and the files it has made.
+_Avoid_: sandbox, scope

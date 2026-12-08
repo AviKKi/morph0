@@ -1,0 +1,74 @@
+{
+  "commit": "de442e0",
+  "note": "Last commit before A1 (the Python runtime). Release build, arm64-v8a, built in a git worktree with the same NSH and compiler caches. Regenerate with scripts/apk-size.py APK --commit SHA --write-baseline FILE.",
+  "buildType": "release",
+  "abi": "arm64-v8a",
+  "agp": "8.13.1",
+  "apkBytes": 78142673,
+  "total": {
+    "compressed": 78115613,
+    "uncompressed": 83251084
+  },
+  "groups": {
+    "nsh": {
+      "compressed": 52909432,
+      "uncompressed": 52909432,
+      "files": 1
+    },
+    "compiler": {
+      "compressed": 22370032,
+      "uncompressed": 22370032,
+      "files": 1
+    },
+    "execution": {
+      "compressed": 0,
+      "uncompressed": 0,
+      "files": 0
+    },
+    "other_native": {
+      "compressed": 0,
+      "uncompressed": 0,
+      "files": 0
+    },
+    "python_guest": {
+      "compressed": 0,
+      "uncompressed": 0,
+      "files": 0
+    },
+    "python_stdlib": {
+      "compressed": 0,
+      "uncompressed": 0,
+      "files": 0
+    },
+    "python_other": {
+      "compressed": 0,
+      "uncompressed": 0,
+      "files": 0
+    },
+    "host": {
+      "compressed": 942693,
+      "uncompressed": 3167681,
+      "files": 4
+    },
+    "other_assets": {
+      "compressed": 833368,
+      "uncompressed": 1735725,
+      "files": 10
+    },
+    "dex": {
+      "compressed": 1040651,
+      "uncompressed": 3002452,
+      "files": 1
+    },
+    "res": {
+      "compressed": 5410,
+      "uncompressed": 8752,
+      "files": 8
+    },
+    "other": {
+      "compressed": 14027,
+      "uncompressed": 57010,
+      "files": 12
+    }
+  }
+}

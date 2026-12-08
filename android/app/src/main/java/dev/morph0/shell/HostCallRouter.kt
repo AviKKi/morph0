@@ -54,10 +54,11 @@ interface ShellActions {
 /**
  * The shell's own calls. `host.ping` proves the Host's JS reaches Kotlin; `shell.openCustomTab` opens
  * the device-code sign-in page (#22); `shell.openAppInfo` is the SMS onboarding's deep link (#35).
+ * [debug] (BuildConfig.DEBUG) tells the Host whether debug-only tooling (the scripted Agent) may run.
  */
-fun registerShellCalls(router: HostCallRouter, shellVersion: String, actions: ShellActions) {
+fun registerShellCalls(router: HostCallRouter, shellVersion: String, debug: Boolean, actions: ShellActions) {
     router.register("host.ping") { _, reply ->
-        reply.resolve(mapOf("pong" to true, "shell" to "android-shell $shellVersion"))
+        reply.resolve(mapOf("pong" to true, "shell" to "android-shell $shellVersion", "debug" to debug))
     }
     router.register("shell.openCustomTab") { data, reply ->
         val url = (data as? Map<*, *>)?.get("url") as? String

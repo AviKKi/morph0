@@ -22,6 +22,6 @@ Missing from this build: `zlib` (so gzip and deflate), `sqlite3`, `bz2`, `lzma`,
 
 ## Licences
 
-The APK ships `assets/python/LICENSE-cpython.txt` (PSF-2.0, from the release). Wasmtime and its crates are Apache-2.0 WITH LLVM-exception.
+The APK ships `assets/python/LICENSE-cpython.txt` (PSF-2.0, from the release) and `assets/python/NOTICE-execution.txt`, which `scripts/licenses-execution.py` generates at build time: the notices of the C code linked into the guest (`notices/*.txt`, committed) and of the 110 crates in `libmorph0_execution.so` (`notices/crates.tsv`), with their licence texts. The full manifest, per-licence counts and the compatibility matrix are in [docs/agents/harness/dependencies.md](../../docs/agents/harness/dependencies.md).
 
 Changing `VERSION` changes the cache key, so the next build re-fetches and rebuilds. Upgrades are deliberate PRs.

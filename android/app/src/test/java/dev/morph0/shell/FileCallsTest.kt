@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 
 /**
  * The `files.*` host.calls over real files, played as the Host's JS calls them. The cases follow the
@@ -111,6 +112,26 @@ class FileCallsTest {
             assertEquals(path, "files.write failed", write.rejected)
         }
         assertEquals("secret", outside.readText())
+    }
+
+    @Test
+    fun `without allowTest (a release build) test files can't be read, written or moved into place`() {
+        val root = tmp.newFolder("release-store")
+        File(root, "test").mkdirs()
+        File(root, "test/codex-script.json").writeText("""{"steps":[],"vision":true}""")
+        val release = HostFileStore(root, allowTest = false)
+        assertNull(release.read("test/codex-script.json"))
+        assertFalse(runCatching { release.exists("test/codex-script.json") }.getOrDefault(false))
+        assertTrue(runCatching { release.write("test/codex-script.json", "{}") }.isFailure)
+        assertTrue(runCatching { release.write("test/codex-requests/1.json", "{}") }.isFailure)
+        release.write("apps/a/app.json", "{}")
+        assertTrue(runCatching { release.copy("apps/a/app.json", "test/codex-script.json") }.isFailure)
+        assertEquals("""{"steps":[],"vision":true}""", File(root, "test/codex-script.json").readText())
+        // Other paths, including ones that merely start with "test", are untouched.
+        release.write("tests/x", "1")
+        assertEquals("1", release.read("tests/x"))
+        // A debug build reads it as the device checks need.
+        assertEquals("""{"steps":[],"vision":true}""", HostFileStore(root, allowTest = true).read("test/codex-script.json"))
     }
 
     @Test

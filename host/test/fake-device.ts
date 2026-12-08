@@ -50,7 +50,7 @@ export function fakeDevice(options: { backing?: ReturnType<typeof FakeHostFiles.
   });
   const names = ["files.read", "files.write", "files.append", "files.list", "files.exists", "files.remove", "files.copy", "files.move", "compiler.compile", "compiler.link", "runtime.runHidden", "runtime.writeData", "runtime.open", "runtime.close"];
   const handlers: Record<string, unknown> = {
-    "host.ping": { pong: true, shell: "test-shell" },
+    "host.ping": { pong: true, shell: "test-shell", debug: true },
     // The real tokens: none saved. The scripted Agent never reads them.
     "auth.tokens.load": () => null,
     "shell.turnService": () => null,

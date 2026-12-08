@@ -14,15 +14,17 @@ class HostCallRouterTest {
     }
 
     @Test
-    fun `host ping answers pong with the shell's version`() {
-        val view = FakeHostView()
-        HostCallRouter().apply { registerShellCalls(this, shellVersion = "1.2.3", actions = NoShellActions) }.installOn(view)
+    fun `host ping answers pong with the shell's version and whether it is a debug build`() {
+        for (debug in listOf(false, true)) {
+            val view = FakeHostView()
+            HostCallRouter().apply { registerShellCalls(this, shellVersion = "1.2.3", debug = debug, actions = NoShellActions) }.installOn(view)
 
-        val reply = view.call("host.ping")
+            val reply = view.call("host.ping")
 
-        assertEquals(mapOf("pong" to true, "shell" to "android-shell 1.2.3"), reply.resolved)
-        assertNull(reply.rejected)
-        HostCallSchemas.assertValid("host.ping", "reply", reply.resolved)
+            assertEquals(mapOf("pong" to true, "shell" to "android-shell 1.2.3", "debug" to debug), reply.resolved)
+            assertNull(reply.rejected)
+            HostCallSchemas.assertValid("host.ping", "reply", reply.resolved)
+        }
     }
 
     @Test

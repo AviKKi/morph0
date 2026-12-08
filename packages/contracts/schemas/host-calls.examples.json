@@ -15,12 +15,22 @@
           {
             "pong": true,
             "shell": "android-shell 0.0.1"
+          },
+          {
+            "pong": true,
+            "shell": "android-shell 0.0.1",
+            "debug": false
           }
         ],
         "invalid": [
           {
             "pong": false,
             "shell": "x"
+          },
+          {
+            "pong": true,
+            "shell": "x",
+            "debug": "yes"
           },
           {
             "pong": true

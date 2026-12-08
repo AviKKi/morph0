@@ -17,6 +17,9 @@
 // With `"vision": true` the turns treat the model as able to view images (vision ships off until the live
 // smoke verifies it), so a device check can render image and PDF previews; with `"record": true` each request
 // body is written to `test/codex-requests/<n>.json` (scripts/e2e-attachments.sh).
+//
+// Debug builds only: the Host passes `debug` from host.ping (Kotlin's BuildConfig.DEBUG), and a release
+// build's Kotlin file store refuses `test/` as well, so none of this is reachable in a release APK.
 import type { DeviceCode, HostFiles, JsonObject, ModelCapabilities, ProviderAuth, TokenStore } from "@morph0/contracts";
 import { codexReplies, FakeProviderAuth, FakeTokenStore, scriptedCodex } from "@morph0/contracts/fakes";
 import { modelCapabilities } from "@morph0/turn-runner";
@@ -31,10 +34,12 @@ type Script = { steps: Step[]; signIn?: "device-code"; vision?: boolean; record?
 
 export const REQUESTS_PATH = "test/codex-requests";
 
-/** The scripted session and backend, or null when there is no script (always, outside a device check). */
+/** The scripted session and backend, or null when there is no script (always, outside a device check) or this isn't a debug build. */
 export async function scriptedAgent(
   files: HostFiles,
+  { debug }: { debug: boolean },
 ): Promise<{ auth: ProviderAuth; fetch: typeof globalThis.fetch; capabilities?: (model: string) => ModelCapabilities } | null> {
+  if (!debug) return null;
   const text = await files.read(SCRIPT_PATH).catch(() => null);
   if (text === null) return null;
   let script: Script;

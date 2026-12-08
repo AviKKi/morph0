@@ -150,7 +150,7 @@ printf '%s' "$csv" | "$ADB" shell "run-as $PKG sh -c 'cat > files/attachments/$c
 printf '%s' "$ref" | "$ADB" shell "run-as $PKG sh -c 'cat > files/attachments/$conv/$att/ref.json'"
 say "Summarise the sales"
 said 'Report written' || fail "turn 2 never ended"
-results | tail -1 | grep -q '"outputs":\[{"path":"/outputs/report.csv"' || fail "the result lists no /outputs/report.csv"
+results | tail -1 | grep -q '"outputs":\[{[^]]*"path":"/outputs/report.csv"' || fail "the result lists no /outputs/report.csv"
 [ "$(as_app "cat files/workspaces/$conv/outputs/report.csv" | tr -d '\r')" = $'rows,total\n3,25.75' ] || fail "report.csv is not what Python wrote"
 results | tail -1 | grep -q 'rows=3 total=25.75' || fail "the Agent never saw Python's stdout"
 [ "$(as_app "cat files/attachments/$conv/$att/original" | sha256)" = "$sha" ] || fail "the attachment changed"

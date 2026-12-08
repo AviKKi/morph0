@@ -9,17 +9,24 @@ import java.nio.file.StandardCopyOption
  * The Host's private file storage behind the `files.*` host.calls (`HostFiles` in packages/contracts):
  * everything under [root], by relative `/`-separated path. Only the Host's JS reaches it; Mini App views
  * have no `fs` grant and no `files.*` call. A path that could leave [root] is refused before any I/O.
+ *
+ * `test/` holds the device checks' scripted Agent (host/scripted-agent.ts). Unless [allowTest] (a debug
+ * build), it is out of reach: reads see nothing there and every other call refuses it.
  */
-class HostFileStore(val root: File) {
+class HostFileStore(val root: File, private val allowTest: Boolean = true) {
     class NotFound(path: String) : IOException("$path does not exist")
 
     /** The file a valid host path names. Throws [IllegalArgumentException] for any other path. */
     fun resolve(path: String): File {
         require(HOST_PATH.matches(path)) { "invalid host path" }
+        require(allowTest || !isTestPath(path)) { "invalid host path" }
         return File(root, path)
     }
 
-    fun read(path: String): String? = resolve(path).let { if (it.isFile) it.readText() else null }
+    fun read(path: String): String? {
+        if (!allowTest && isTestPath(path)) return null
+        return resolve(path).let { if (it.isFile) it.readText() else null }
+    }
 
     /** Creates or atomically replaces the file: written beside it, then renamed over it. */
     fun write(path: String, content: String) {
@@ -80,6 +87,8 @@ class HostFileStore(val root: File) {
         }
     }
 
+    private fun isTestPath(path: String) = path == TEST_DIR || path.startsWith("$TEST_DIR/")
+
     private fun isTemp(name: String) = name.startsWith(".") && name.endsWith(".tmp")
 
     private fun same(a: File, b: File) = a.canonicalPath == b.canonicalPath
@@ -93,5 +102,6 @@ class HostFileStore(val root: File) {
         /** `HOST_PATH` of packages/contracts: relative, no `.`/`..`/empty segments. */
         private const val SEGMENT = "[A-Za-z0-9_@+=,-][A-Za-z0-9_@+=,.-]*"
         val HOST_PATH = Regex("^$SEGMENT(?:/$SEGMENT)*$")
+        private const val TEST_DIR = "test"
     }
 }
