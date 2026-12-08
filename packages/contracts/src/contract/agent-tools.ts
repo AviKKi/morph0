@@ -4,6 +4,7 @@ import { describe, expect, test } from "nsh/test";
 import { AGENT_TOOL_NAMES, AGENT_TOOLS } from "../tools";
 import type { AppStore, Version } from "../apps";
 import type { AgentToolParams, AgentToolSet, ToolResult } from "../tools";
+import type { FakeExecution } from "../fakes/execution";
 
 export type AgentToolsWorld = {
   /** The tools as one Conversation's turn gets them (they lock Mini Apps for that Conversation). */
@@ -14,6 +15,8 @@ export type AgentToolsWorld = {
   writeData(id: string, version: Version, key: string, value: string): Promise<void>;
   /** How the user answers discard_draft's confirmation from now on. */
   answerDiscard(confirm: boolean): void;
+  /** execute_python's sandbox, scripted: the tools must be given it. */
+  execution: FakeExecution;
 };
 
 const text = (result: ToolResult) => result.content.map((c) => c.text).join("\n");
@@ -158,6 +161,28 @@ export function agentToolsContract(name: string, makeWorld: () => AgentToolsWorl
     test("an unknown Mini App id is an error naming it", async () => {
       const { tools } = await setup();
       await expect(tools.list_files.execute("t1", { app: "nope" })).rejects.toThrow("nope");
+    });
+
+    test("execute_python runs in the turn's Conversation; with app it takes the edit lock", async () => {
+      const { world, tools, id } = await setup();
+      world.execution.script.push({ stdout: "42\n", files: { "lib/data.ts": "export const d = 1;\n" } });
+      const result = text(await tools.execute_python.execute("t1", { app: id, code: "print(42)" }));
+      expect(result).toContain("42");
+      expect(world.execution.requests.map((r) => [r.conversationId, r.app, r.code])).toEqual([["conversation-1", id, "print(42)"]]);
+      expect(await world.apps.readFile(id, "draft", "lib/data.ts")).toBe("export const d = 1;\n");
+      const other = world.toolsFor("conversation-2");
+      await expect(other.execute_python.execute("t2", { app: id, code: "print(1)" })).rejects.toThrow("Budget Tracker is being edited in another Conversation");
+      // Without app it touches no Mini App: no lock needed.
+      await other.execute_python.execute("t3", { code: "print(1)" });
+      expect(world.execution.requests.length).toBe(2);
+    });
+
+    test("a failed execute_python leaves the Draft as it was", async () => {
+      const { world, tools, id } = await setup();
+      const before = await world.apps.readFile(id, "draft", "App.tsx");
+      world.execution.script.push({ status: "error", exitCode: 1, stderr: "Traceback", files: { "App.tsx": "broken" } });
+      expect(text(await tools.execute_python.execute("t1", { app: id, code: "raise SystemExit(1)" }))).toContain("Traceback");
+      expect(await world.apps.readFile(id, "draft", "App.tsx")).toBe(before);
     });
 
     test("nsh_docs answers with documentation text", async () => {

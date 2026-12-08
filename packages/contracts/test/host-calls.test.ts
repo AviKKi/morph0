@@ -83,3 +83,26 @@ describe("attachment references", () => {
     }
   });
 });
+
+describe("execution results", () => {
+  const ok = { status: "ok", exitCode: 0, stdout: "", stderr: "", truncated: false, durationMs: 1, outputs: [] };
+  const valid = (r: object) => validateHostMessage("execution.runPython", "reply", r);
+
+  test("paths are logical: outputs under /outputs/, Draft changes relative source paths", () => {
+    expect(valid({ ...ok, outputs: [{ path: "/outputs/charts/a.png", sizeBytes: 1 }], draft: { app: "budget", status: "committed", changes: [{ path: "lib/a.ts", change: "added" }] } })).toEqual([]);
+    for (const path of ["/data/user/0/dev.morph0/files/workspaces/c/outputs/a", "/outputs/../x", "/outputs/", "outputs/a", "/outputs/.hidden"]) {
+      expect([path, valid({ ...ok, outputs: [{ path, sizeBytes: 1 }] }).length > 0]).toEqual([path, true]);
+    }
+    for (const path of ["/abs/App.tsx", "../App.tsx", "notes.txt"]) {
+      expect([path, valid({ ...ok, draft: { app: "budget", status: "committed", changes: [{ path, change: "added" }] } }).length > 0]).toEqual([path, true]);
+    }
+  });
+
+  test("the model never picks mounts or limits beyond the ceilings", () => {
+    const request = { runId: "py-a-b", conversationId: "mabc10-abc123", code: "1" };
+    expect(validateHostMessage("execution.runPython", "request", request)).toEqual([]);
+    for (const extra of [{ mounts: {} }, { writeQuotaBytes: 1 }, { timeoutMs: 0 }, { timeoutMs: 120_001 }, { args: Array(33).fill("a") }]) {
+      expect(validateHostMessage("execution.runPython", "request", { ...request, ...extra }).length > 0).toBe(true);
+    }
+  });
+});

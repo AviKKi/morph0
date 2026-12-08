@@ -8,6 +8,7 @@
     "./fakes": "./fakes.ts",
     "./contract": "./contract.ts",
     "./schemas/host-calls.json": "./schemas/host-calls.json",
+    "./schemas/draft-rules.examples.json": "./schemas/draft-rules.examples.json",
     "./bridge/morph0.d.ts": "./bridge/morph0.d.ts"
   },
   "scripts": {

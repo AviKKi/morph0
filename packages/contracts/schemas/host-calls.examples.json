@@ -3133,6 +3133,265 @@
           null
         ]
       }
+    },
+    "execution.runPython": {
+      "request": {
+        "valid": [
+          {
+            "runId": "py-mabc12-x7k2p9",
+            "conversationId": "mabc10-abc123",
+            "code": "print(1)"
+          },
+          {
+            "runId": "py-mabc12-x7k2p9",
+            "conversationId": "mabc10-abc123",
+            "app": "budget-tracker",
+            "code": "print(1)",
+            "args": [
+              "a"
+            ],
+            "timeoutMs": 120000
+          }
+        ],
+        "invalid": [
+          {
+            "runId": "x",
+            "conversationId": "mabc10-abc123",
+            "code": "print(1)"
+          },
+          {
+            "runId": "py-mabc12-x7k2p9",
+            "conversationId": "../c",
+            "code": "print(1)"
+          },
+          {
+            "runId": "py-mabc12-x7k2p9",
+            "conversationId": "mabc10-abc123",
+            "app": "../x",
+            "code": "print(1)"
+          },
+          {
+            "runId": "py-mabc12-x7k2p9",
+            "conversationId": "mabc10-abc123",
+            "code": ""
+          },
+          {
+            "runId": "py-mabc12-x7k2p9",
+            "conversationId": "mabc10-abc123",
+            "code": "1",
+            "timeoutMs": 120001
+          },
+          {
+            "runId": "py-mabc12-x7k2p9",
+            "conversationId": "mabc10-abc123",
+            "code": "1",
+            "mounts": {
+              "workspace": "/"
+            }
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "status": "ok",
+            "exitCode": 0,
+            "stdout": "rows: 12\n",
+            "stderr": "",
+            "truncated": false,
+            "durationMs": 840,
+            "outputs": [
+              {
+                "path": "/outputs/report.csv",
+                "sizeBytes": 120
+              }
+            ]
+          },
+          {
+            "status": "ok",
+            "exitCode": 0,
+            "stdout": "rows: 12\n",
+            "stderr": "",
+            "truncated": false,
+            "durationMs": 840,
+            "outputs": [
+              {
+                "path": "/outputs/report.csv",
+                "sizeBytes": 120
+              }
+            ],
+            "draft": {
+              "app": "budget-tracker",
+              "status": "committed",
+              "changes": [
+                {
+                  "path": "App.tsx",
+                  "change": "modified"
+                },
+                {
+                  "path": "lib/data.ts",
+                  "change": "added"
+                }
+              ]
+            }
+          },
+          {
+            "status": "denied",
+            "stdout": "",
+            "stderr": "",
+            "truncated": false,
+            "durationMs": 0,
+            "outputs": [],
+            "message": "Another Python run is using this workspace."
+          },
+          {
+            "status": "timeout",
+            "stdout": "",
+            "stderr": "",
+            "truncated": true,
+            "durationMs": 2000,
+            "outputs": [],
+            "draft": {
+              "app": "budget-tracker",
+              "status": "skipped",
+              "changes": []
+            }
+          },
+          {
+            "status": "ok",
+            "exitCode": 0,
+            "stdout": "",
+            "stderr": "",
+            "truncated": false,
+            "durationMs": 5,
+            "outputs": [],
+            "draft": {
+              "app": "budget-tracker",
+              "status": "invalid",
+              "changes": [],
+              "message": "notes.txt is not a source path."
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "status": "ok",
+            "exitCode": 0,
+            "stdout": "rows: 12\n",
+            "stderr": "",
+            "truncated": false,
+            "durationMs": 840,
+            "outputs": [
+              {
+                "path": "/data/user/0/dev.morph0/files/workspaces/x/outputs/report.csv",
+                "sizeBytes": 1
+              }
+            ]
+          },
+          {
+            "status": "ok",
+            "exitCode": 0,
+            "stdout": "rows: 12\n",
+            "stderr": "",
+            "truncated": false,
+            "durationMs": 840,
+            "outputs": [
+              {
+                "path": "/outputs/../secret",
+                "sizeBytes": 1
+              }
+            ]
+          },
+          {
+            "status": "ok",
+            "exitCode": 0,
+            "stdout": "rows: 12\n",
+            "stderr": "",
+            "truncated": false,
+            "durationMs": 840,
+            "outputs": [
+              {
+                "path": "/outputs/report.csv",
+                "sizeBytes": 120
+              }
+            ],
+            "draft": {
+              "app": "budget-tracker",
+              "status": "committed",
+              "changes": [
+                {
+                  "path": "/abs/App.tsx",
+                  "change": "added"
+                }
+              ]
+            }
+          },
+          {
+            "status": "maybe",
+            "exitCode": 0,
+            "stdout": "rows: 12\n",
+            "stderr": "",
+            "truncated": false,
+            "durationMs": 840,
+            "outputs": [
+              {
+                "path": "/outputs/report.csv",
+                "sizeBytes": 120
+              }
+            ]
+          },
+          {
+            "status": "ok"
+          }
+        ]
+      }
+    },
+    "execution.cancel": {
+      "request": {
+        "valid": [
+          {
+            "runId": "py-mabc12-x7k2p9"
+          }
+        ],
+        "invalid": [
+          {
+            "runId": ""
+          },
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          true,
+          false
+        ],
+        "invalid": [
+          null
+        ]
+      }
+    },
+    "execution.deleteConversation": {
+      "request": {
+        "valid": [
+          {
+            "conversationId": "mabc10-abc123"
+          }
+        ],
+        "invalid": [
+          {
+            "conversationId": "../x"
+          },
+          {}
+        ]
+      },
+      "reply": {
+        "valid": [
+          null
+        ],
+        "invalid": [
+          {}
+        ]
+      }
     }
   }
 }

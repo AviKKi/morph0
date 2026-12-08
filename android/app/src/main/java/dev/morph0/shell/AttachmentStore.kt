@@ -384,6 +384,13 @@ class AttachmentStore(val root: File, private val probe: AttachmentProbe, privat
         }
     }
 
+    /** The committed bytes of a Conversation's attachment (execute_python's `/inputs`). Read-only. */
+    fun originalOf(conversationId: String, attachmentId: String): File {
+        requireConversation(conversationId)
+        requireAttachment(attachmentId)
+        return File(File(File(root, conversationId), attachmentId), "original")
+    }
+
     private fun refJson(ref: AttachmentRefData) = JSONObject().apply {
         put("id", ref.id); put("conversationId", ref.conversationId); put("displayName", ref.displayName)
         put("mimeType", ref.mimeType); put("sizeBytes", ref.sizeBytes); put("sha256", ref.sha256)

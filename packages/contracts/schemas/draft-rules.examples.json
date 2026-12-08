@@ -1,0 +1,10 @@
+{
+  "$comment": "The Draft rules (src/apps.ts: ENTRY_FILE, MAX_FILES, MAX_SOURCE_BYTES, SOURCE_PATH), which Kotlin mirrors to check a Draft execute_python wrote (android/app ExecutionWorkspace.kt, DraftRules). Both sides test against this file (packages/app-store/test/app-store.test.ts, ExecutionWorkspaceTest.kt) so the mirror can't drift.",
+  "entryFile": "App.tsx",
+  "maxFiles": 50,
+  "maxSourceBytes": 512000,
+  "paths": {
+    "valid": ["App.tsx", "lib/data.ts", "components/Chart.tsx", "a/b/c/d.ts", "_x.ts", "x-y_z.1.tsx", "lib/v1.2/x.ts"],
+    "invalid": ["notes.txt", "App.jsx", ".hidden.ts", "-x.ts", "lib/.cache/x.ts", "a//b.ts", "/App.tsx", "a/../b.ts", "./App.tsx", "lib/", "App.ts/", "spa ce.ts", "ü.ts", ".ts", "lib\\x.ts"]
+  }
+}

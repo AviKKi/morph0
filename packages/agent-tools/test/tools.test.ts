@@ -5,7 +5,7 @@ import { describe, expect, test } from "nsh/test";
 import { AGENT_TOOL_NAMES, STARTER_APP_TSX } from "@morph0/contracts";
 import type { Builder, Json, RunResult, Runtime, ToolResult } from "@morph0/contracts";
 import { agentToolsContract } from "@morph0/contracts/contract";
-import { FakeAppStore, FakeBuilder, FakeRuntime } from "@morph0/contracts/fakes";
+import { FakeAppStore, FakeBuilder, FakeExecution, FakeRuntime } from "@morph0/contracts/fakes";
 import { createAgentTools, NSH_DOCS } from "../index";
 import type { AgentToolsDeps } from "../index";
 
@@ -13,10 +13,12 @@ agentToolsContract("createAgentTools over fakes", () => {
   const apps = new FakeAppStore();
   const builder = new FakeBuilder();
   const runtime = new FakeRuntime(apps, builder);
+  const execution = new FakeExecution(apps);
   let confirm = true;
   return {
     apps,
-    toolsFor: (conversationId) => createAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId, confirmDiscard: async () => confirm }).tools,
+    execution,
+    toolsFor: (conversationId) => createAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId, confirmDiscard: async () => confirm, execution }).tools,
     writeData: (id, version, key, value) => apps.writeData(id, version, key, value),
     answerDiscard: (answer) => (confirm = answer),
   };
@@ -29,8 +31,9 @@ function world(overrides: Partial<AgentToolsDeps> = {}) {
   const apps = new FakeAppStore();
   const builder = new FakeBuilder();
   const runtime = new FakeRuntime(apps, builder);
-  const made = createAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId: "c1", confirmDiscard: async () => true, ...overrides });
-  return { apps, builder, runtime, ...made };
+  const execution = new FakeExecution(apps);
+  const made = createAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId: "c1", confirmDiscard: async () => true, execution, ...overrides });
+  return { apps, builder, runtime, execution, ...made };
 }
 
 async function withApp(overrides: Partial<AgentToolsDeps> = {}) {
@@ -367,6 +370,90 @@ describe("the turn-end auto-run", () => {
   });
 });
 
+describe("execute_python", () => {
+  const script = (w: { execution: FakeExecution }, ...runs: FakeExecution["script"]) => w.execution.script.push(...runs);
+
+  test("passes the turn's Conversation and the model's code, args and timeout, never a path; the signal reaches Kotlin", async () => {
+    const w = await withApp();
+    await w.tools.run_draft.execute("r0", { app: w.id });
+    const controller = new AbortController();
+    script(w, { stdout: "rows: 12\n", durationMs: 840 });
+    const result = await w.tools.execute_python.execute("p1", { code: "print('rows: 12')", args: ["a"], timeoutMs: 5000 }, controller.signal);
+    expect(w.execution.requests).toEqual([{ conversationId: "c1", code: "print('rows: 12')", args: ["a"], timeoutMs: 5000 }]);
+    expect(w.execution.signals[0]).toBe(controller.signal);
+    expect(text(result)).toContain("Python exited with code 0 in 840 ms.");
+    expect(text(result)).toContain("rows: 12");
+    expect(result.details).toEqual({ status: "ok", durationMs: 840, truncated: false, outputs: [], errors: [], exitCode: 0 });
+    // A no-app run changes no Mini App.
+    expect(w.unrun()).toEqual([]);
+  });
+
+  test("a committed run is like a write: the auto-run runs the app, the launcher hears, syntax errors come back", async () => {
+    const drafts: string[] = [];
+    const w = await withApp({ onDraftChanged: (app) => drafts.push(app) });
+    await w.tools.run_draft.execute("r0", { app: w.id });
+    expect(w.unrun()).toEqual([]);
+    script(w, { files: { "lib/data.ts": "export const d = 1;\n", "lib/bad.ts": "const a = [1, 2;\n" }, outputs: [{ path: "/outputs/report.csv", sizeBytes: 12 }] });
+    const result = await w.tools.execute_python.execute("p1", { app: w.id, code: "..." });
+    expect(text(result)).toContain("Committed 2 files to the Draft of budget-tracker: added lib/bad.ts, added lib/data.ts. Call run_draft to check it.");
+    expect(text(result)).toContain("lib/bad.ts:1:");
+    expect(text(result)).toContain("/outputs/report.csv (12 bytes)");
+    expect(result.details).toMatchObject({ app: w.id, draft: { status: "committed" } });
+    expect((result.details as { errors: string[] }).errors.length > 0).toBe(true);
+    expect(drafts).toEqual([w.id]);
+    expect(w.unrun()).toEqual([w.id]);
+    const [run] = await w.autoRun();
+    expect(run.app).toBe(w.id);
+  });
+
+  test("conflict, invalid, skipped, timeout, denied and truncation each say what happened, and commit nothing", async () => {
+    const w = await withApp();
+    const cases: [FakeExecution["script"][number], string][] = [
+      [{ draft: { status: "conflict" } }, "The Draft changed while Python ran; nothing was committed. Read the files again and rerun."],
+      [{ draft: { status: "invalid", message: "notes.txt is not a source path." } }, "Nothing was committed: the result breaks the Draft rules. notes.txt is not a source path."],
+      [{ status: "error", exitCode: 1, stderr: "Traceback (most recent call last)" }, "Draft not changed: the run didn't succeed"],
+      [{ status: "timeout", durationMs: 2000 }, "timed out after 2000 ms"],
+      [{ status: "denied", message: "Another Python run is using this workspace." }, "The run was refused: Another Python run"],
+      [{ stdout: "x".repeat(100), truncated: true, draft: { status: "unchanged" } }, "[Output truncated at 16 KB"],
+    ];
+    for (const [run, says] of cases) {
+      script(w, { files: { "App.tsx": "changed" }, ...run });
+      const result = await w.tools.execute_python.execute("p", { app: w.id, code: "..." });
+      expect(text(result)).toContain(says);
+    }
+    expect(await w.apps.readFile(w.id, "draft", "App.tsx")).toBe(STARTER_APP_TSX);
+  });
+
+  test("an app run takes the edit lock; after the stopping rule an app run is refused but a no-app run works; failures never count", async () => {
+    const w = await throwing();
+    const other = createAgentTools({ apps: w.apps, builder: w.builder, runtime: w.runtime, writeData: (u) => w.apps.updateData(u), conversationId: "c2", confirmDiscard: async () => true, execution: w.execution });
+    await expect(other.tools.execute_python.execute("o", { app: w.id, code: "1" })).rejects.toThrow("being edited in another Conversation");
+    for (let i = 0; i < 4; i++) await w.tools.run_draft.execute(`r${i}`, { app: w.id });
+    // Failed Python runs in between don't count toward (or reset) the stopping rule.
+    script(w, { status: "error", exitCode: 1 }, { status: "error", exitCode: 1 });
+    await w.tools.execute_python.execute("p1", { code: "1" });
+    await w.tools.execute_python.execute("p2", { app: w.id, code: "1" });
+    expect(text(await w.tools.run_draft.execute("r5", { app: w.id }))).toContain("5 failed build/run cycles in a row");
+    await expect(w.tools.execute_python.execute("p3", { app: w.id, code: "1" })).rejects.toThrow("Stopped after 5 failed build/run cycles");
+    expect((await w.tools.execute_python.execute("p4", { code: "print(1)" })).details).toMatchObject({ status: "ok" });
+  });
+
+  test("an aborted turn cancels the run; without a sandbox the tool says Python is unavailable", async () => {
+    const w = await withApp();
+    const controller = new AbortController();
+    w.execution.onRun = () => controller.abort();
+    script(w, { files: { "App.tsx": "changed" } });
+    const result = await w.tools.execute_python.execute("p1", { app: w.id, code: "..." }, controller.signal);
+    expect(text(result)).toContain("cancelled");
+    expect(await w.apps.readFile(w.id, "draft", "App.tsx")).toBe(STARTER_APP_TSX);
+
+    const none = world({ execution: undefined });
+    const unsupported = await none.tools.execute_python.execute("p2", { code: "1" });
+    expect(text(unsupported)).toContain("Python isn't available");
+    expect(unsupported.details).toMatchObject({ status: "unsupported" });
+  });
+});
+
 describe("nsh_docs", () => {
   const docs = (topics: string[]) => world().tools.nsh_docs.execute("t1", { topics });
 
@@ -397,7 +484,8 @@ describe("nsh_docs", () => {
 
 describe("what the Agent can't do", () => {
   test("no tool deletes a Mini App or runs anything but a Draft", async () => {
-    expect(AGENT_TOOL_NAMES.some((n) => /shell|exec|bash|delete_app|remove_app/.test(n))).toBe(false);
+    // execute_python is the one way to run code beyond a Draft: sandboxed Python (no shell, network or device).
+    expect(AGENT_TOOL_NAMES.filter((n) => /shell|exec|bash|delete_app|remove_app/.test(n))).toEqual(["execute_python"]);
     const w = await withApp();
     await w.apps.writeData(w.id, "draft", "entries", "[1]");
     // Every tool, run once with what it takes: the Mini App and its data are still there.

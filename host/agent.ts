@@ -22,6 +22,9 @@ export async function agentTurn(services: Services, conversationId: string, app:
       if (!result.ok) throw new Error(result.message);
     },
     conversationId,
+    // execute_python commits Drafts in Kotlin: the launcher and Mini App cards hear of it here.
+    execution: services.execution,
+    onDraftChanged: () => services.touchApps?.(),
     confirmDiscard: async (id) => {
       const name = (await services.apps.get(id)).name;
       const { action } = await AlertDialog.show({

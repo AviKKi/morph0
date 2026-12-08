@@ -5,7 +5,7 @@
 // result. `details` is for the chat's tool cards (src/cards.ts), never for the model.
 //
 import { AGENT_TOOLS, formatDiagnostic } from "@morph0/contracts";
-import type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, AppStore, Builder, Json, MiniAppDataUpdate, ReleaseLock, RunResult, Runtime, SourceFiles, ToolResult, Version } from "@morph0/contracts";
+import type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, AppStore, Builder, Execution, ExecutionResult, Json, MiniAppDataUpdate, ReleaseLock, RunResult, Runtime, SourceFiles, ToolResult, Version } from "@morph0/contracts";
 import { lookUpDocs, NSH_DOCS } from "./docs";
 import type { NshDocs } from "./docs";
 import { applyEdits, prepareEditArguments } from "./edit-diff";
@@ -25,6 +25,10 @@ export type AgentToolsDeps = {
   proposeKeep?(app: string): void;
   /** The NSH docs nsh_docs serves; the vendored ones by default. */
   docs?: NshDocs;
+  /** execute_python's sandbox (Kotlin). Without it, execute_python answers that Python is unavailable. */
+  execution?: Execution;
+  /** execute_python committed files to `app`'s Draft outside the AppStore: the launcher and Mini App cards refresh. */
+  onDraftChanged?(app: string): void;
 };
 
 export type AgentTools = {
@@ -66,6 +70,7 @@ const LABELS: { [K in AgentToolName]: string } = {
   nsh_docs: "Read NSH docs",
   propose_keep: "Proposed Keep",
   discard_draft: "Discarded the Draft",
+  execute_python: "Ran Python",
 };
 
 /** Pi's read limits: at most this many lines or bytes per read_file, with a note on how to go on. */
@@ -214,6 +219,30 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
       await apps.discard(app);
       return reply(summary.hasStable ? "Discarded the Draft; Stable is unchanged." : `Discarded the Draft. ${summary.name} was never kept, so it is deleted.`, { app });
     },
+
+    execute_python: async ({ code, args, timeoutMs, app }, signal) => {
+      // With app, Python edits the Draft: the turn's edit lock first, and refused after the stopping rule. Without
+      // one it touches only this Conversation's working files, so it may still run after the stop.
+      if (app !== undefined) await editing(app);
+      const execution = deps.execution;
+      if (!execution) {
+        return reply("Python isn't available in this Host: execute_python can't run. Do the work with the other tools.", { status: "unsupported", outputs: [], errors: [] });
+      }
+      const result = await execution.runPython({ conversationId: deps.conversationId, code, ...(app !== undefined ? { app } : {}), ...(args ? { args } : {}), ...(timeoutMs !== undefined ? { timeoutMs } : {}) }, signal);
+      const errors: string[] = [];
+      if (app !== undefined && result.draft?.status === "committed") {
+        // What write_file does after a write: the turn-end auto-run, the launcher, and each changed file compiled.
+        changed.add(app);
+        deps.onDraftChanged?.(app);
+        for (const change of result.draft.changes) {
+          if (change.change === "deleted") continue;
+          const compiledFile = await builder.compileFile(change.path, await apps.readFile(app, "draft", change.path));
+          if (!compiledFile.ok) errors.push(...compiledFile.errors.map(formatDiagnostic));
+        }
+      }
+      // Python never counts toward the stopping rule: that is run_draft's build/run cycles.
+      return reply(pythonReport(result, errors), pythonDetails(result, errors));
+    },
   };
 
   const tools = Object.fromEntries(
@@ -296,6 +325,70 @@ function runReport(result: RunResult): string {
   const warnings = result.console.filter((l) => l.level === "warn" || l.level === "error");
   if (warnings.length > 0) parts.push(`Console warnings and errors:\n${warnings.map((l) => `${l.level}: ${l.text}`).join("\n")}`);
   return parts.join("\n\n");
+}
+
+/** execute_python's text for the Agent. */
+function pythonReport(result: ExecutionResult, errors: string[]): string {
+  const parts: string[] = [];
+  switch (result.status) {
+    case "ok":
+      parts.push(`Python exited with code ${result.exitCode ?? "?"} in ${result.durationMs} ms.`);
+      break;
+    case "error":
+      parts.push(`Python failed${result.exitCode !== undefined ? ` (exit code ${result.exitCode})` : ""} after ${result.durationMs} ms.`);
+      break;
+    case "timeout":
+      parts.push(`Python timed out after ${result.durationMs} ms and was stopped. Make the code faster, or pass a larger timeoutMs (at most 120000).`);
+      break;
+    case "cancelled":
+      parts.push("The run was cancelled (the user stopped the turn).");
+      break;
+    case "denied":
+      parts.push(`The run was refused: ${result.message ?? "no reason given"}`);
+      break;
+    case "unsupported":
+      parts.push(`Python isn't available: ${result.message ?? "this Host can't run it"}`);
+      break;
+  }
+  if (result.stdout !== "") parts.push(`stdout:\n\`\`\`\n${result.stdout.replace(/\n$/, "")}\n\`\`\``);
+  if (result.stderr !== "") parts.push(`stderr:\n\`\`\`\n${result.stderr.replace(/\n$/, "")}\n\`\`\``);
+  if (result.truncated) parts.push("[Output truncated at 16 KB: print less, or write details to a file and read parts of it.]");
+  const draft = result.draft;
+  if (draft) {
+    const list = draft.changes.map((c) => `${c.change} ${c.path}`).join(", ");
+    switch (draft.status) {
+      case "committed":
+        parts.push(`Committed ${draft.changes.length} file${draft.changes.length === 1 ? "" : "s"} to the Draft of ${draft.app}: ${list}. Call run_draft to check it.`);
+        break;
+      case "unchanged":
+        parts.push("The Draft is unchanged: the run changed no file.");
+        break;
+      case "skipped":
+        parts.push("Draft not changed: the run didn't succeed, so nothing was committed.");
+        break;
+      case "conflict":
+        parts.push("The Draft changed while Python ran; nothing was committed. Read the files again and rerun.");
+        break;
+      case "invalid":
+        parts.push(`Nothing was committed: the result breaks the Draft rules. ${draft.message ?? ""}`.trim());
+        break;
+    }
+  }
+  if (result.outputs.length > 0) parts.push(`Output files for the user: ${result.outputs.map((o) => `${o.path} (${o.sizeBytes} bytes)`).join(", ")}.`);
+  if (result.message && result.status !== "denied" && result.status !== "unsupported") parts.push(result.message);
+  if (errors.length > 0) parts.push(`The changed files have syntax errors; fix them:\n${errors.join("\n")}`);
+  return parts.join("\n\n");
+}
+
+/** execute_python's details: small and self-sufficient (a reopened Conversation rebuilds its card from them). No stdout. */
+function pythonDetails(result: ExecutionResult, errors: string[]): Json {
+  const details: Record<string, Json> = { status: result.status, durationMs: result.durationMs, truncated: result.truncated, outputs: result.outputs as unknown as Json, errors };
+  if (result.exitCode !== undefined) details.exitCode = result.exitCode;
+  if (result.draft) {
+    details.draft = result.draft as unknown as Json;
+    details.app = result.draft.app;
+  }
+  return details;
 }
 
 function lineCount(content: string): number {

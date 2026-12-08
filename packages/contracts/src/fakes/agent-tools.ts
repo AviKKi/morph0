@@ -6,6 +6,8 @@ import type { Json } from "../json";
 import type { Runtime } from "../runtime";
 import type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, MiniAppDataUpdate, ToolResult } from "../tools";
 import type { AgentToolsWorld } from "../contract/agent-tools";
+import type { Execution } from "../execution";
+import { FakeExecution } from "./execution";
 import { FakeAppStore } from "./app-store";
 import { FakeBuilder } from "./builder";
 import { FakeRuntime } from "./runtime";
@@ -21,6 +23,8 @@ export type FakeAgentToolsDeps = {
   confirmDiscard(app: string): Promise<boolean>;
   /** Called by propose_keep: shows the Keep card. */
   proposeKeep?(app: string): void;
+  /** execute_python's sandbox. */
+  execution?: Execution;
 };
 
 /**
@@ -38,7 +42,7 @@ export function createFakeAgentTools(deps: FakeAgentToolsDeps): { tools: AgentTo
     return result.ok ? reply(`Wrote ${path}. It compiles.`) : reply(`Wrote ${path}. Syntax errors:\n${result.errors.map(formatDiagnostic).join("\n")}`);
   };
 
-  const run: { [K in AgentToolName]: (p: AgentToolParams[K]) => Promise<ToolResult> } = {
+  const run: { [K in AgentToolName]: (p: AgentToolParams[K], signal?: AbortSignal) => Promise<ToolResult> } = {
     list_apps: async () => {
       const apps = await deps.apps.list();
       return reply(apps.map((a) => `${a.id}: ${a.name} (${[a.hasStable && "Stable", a.hasDraft && "Draft"].filter(Boolean).join(" + ")}) ${a.description}`).join("\n") || "No Mini Apps yet.");
@@ -107,11 +111,17 @@ export function createFakeAgentTools(deps: FakeAgentToolsDeps): { tools: AgentTo
       await deps.apps.discard(app);
       return reply("Discarded the Draft.");
     },
+    execute_python: async ({ code, args, timeoutMs, app }, signal) => {
+      if (app !== undefined) await editing(app);
+      if (!deps.execution) throw new Error("Python isn't available in this Host.");
+      const result = await deps.execution.runPython({ conversationId: deps.conversationId, code, ...(app !== undefined ? { app } : {}), ...(args ? { args } : {}), ...(timeoutMs !== undefined ? { timeoutMs } : {}) }, signal);
+      return reply(`Python: ${result.status}${result.exitCode !== undefined ? ` (exit ${result.exitCode})` : ""}. Draft: ${result.draft?.status ?? "none"}.\n${result.stdout}${result.stderr}`, { status: result.status, ...(result.draft ? { app: result.draft.app } : {}) });
+    },
   };
 
   const tools = Object.fromEntries(
     (Object.keys(AGENT_TOOLS) as AgentToolName[]).map((name) => {
-      const tool: AgentTool = { name, label: name.replace(/_/g, " "), ...AGENT_TOOLS[name], execute: (_id, params) => run[name](params as never) };
+      const tool: AgentTool = { name, label: name.replace(/_/g, " "), ...AGENT_TOOLS[name], execute: (_id, params, signal) => run[name](params as never, signal) };
       return [name, tool];
     }),
   ) as AgentToolSet;
@@ -129,10 +139,12 @@ export function fakeAgentToolsWorld(): AgentToolsWorld {
   const apps = new FakeAppStore();
   const builder = new FakeBuilder();
   const runtime = new FakeRuntime(apps, builder);
+  const execution = new FakeExecution(apps);
   let confirm = true;
   return {
     apps,
-    toolsFor: (conversationId) => createFakeAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId, confirmDiscard: async () => confirm }).tools,
+    execution,
+    toolsFor: (conversationId) => createFakeAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId, confirmDiscard: async () => confirm, execution }).tools,
     writeData: (id, version, key, value) => apps.writeData(id, version, key, value),
     answerDiscard: (answer) => (confirm = answer),
   };

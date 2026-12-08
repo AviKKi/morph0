@@ -5,11 +5,12 @@ import { appInfo, host, signal } from "nsh";
 import { appPaths, createAppStore } from "@morph0/app-store";
 import { bridgePrelude } from "@morph0/bridge";
 import { createBuilder } from "@morph0/builder";
-import type { AppStore, Attachments, Builder, Capability, ConversationStore, HostCall, Runtime } from "@morph0/contracts";
+import type { AppStore, Attachments, Builder, Capability, ConversationStore, Execution, HostCall, Runtime } from "@morph0/contracts";
 import { createConversationStore } from "@morph0/conversations";
 import { createHostFiles } from "@morph0/host-files";
 import { createRuntime } from "@morph0/runtime";
 import { createAttachments } from "./attachments";
+import { createExecution } from "./execution";
 import { createMiniAppView } from "./mini-app-view";
 import type { MiniAppView } from "./mini-app-view";
 import { DEFAULT_CHOICE } from "./ui/chat-state";
@@ -28,13 +29,17 @@ export type Services = {
   view: MiniAppView;
   /** The composer's attached files (C1), kept by Kotlin. Without it, the composer takes none. */
   attachments?: Attachments;
+  /** execute_python's sandbox (A2), in Kotlin. Without it, the tool says Python is unavailable. */
+  execution?: Execution;
+  /** Bumps `appsChanged` for a change made outside the AppStore (execute_python's Draft commit, in Kotlin). */
+  touchApps?: () => void;
 };
 
 /**
  * The AppStore, telling `changed` after each call that changes a Mini App, whoever made it (the Agent's
  * tools, Keep, the launcher), so the launcher and the chat's Mini App cards show it.
  */
-export function watchApps(store: AppStore): { apps: AppStore; changed: () => number } {
+export function watchApps(store: AppStore): { apps: AppStore; changed: () => number; touch: () => void } {
   const version = signal(0);
   const bump = <A extends unknown[], R>(f: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
     try {
@@ -61,7 +66,7 @@ export function watchApps(store: AppStore): { apps: AppStore; changed: () => num
     appendLogs: (id, version, lines) => store.appendLogs(id, version, lines),
     lockForEdit: (id, owner) => store.lockForEdit(id, owner),
   };
-  return { apps, changed: version };
+  return { apps, changed: version, touch: () => version.update((v) => v + 1) };
 }
 
 /** A Capability that asks before its first use (all but storage). */
@@ -101,7 +106,7 @@ export function createConsent(call: HostCall, on: (event: string, listener: (dat
 export function createServices(): Services {
   const call: HostCall = (name, data) => host.call(name, data ?? null);
   const files = createHostFiles(call);
-  const { apps, changed } = watchApps(createAppStore(files));
+  const { apps, changed, touch } = watchApps(createAppStore(files));
   const builder = createBuilder(call);
   const info = appInfo();
   const runtimeCore = createRuntime({
@@ -123,11 +128,17 @@ export function createServices(): Services {
   // The composer's attachments (C1), kept by Kotlin outside the Host's files.
   // A pick waits for the user to close the system picker: no host.call timeout.
   const attachments = createAttachments(call, (event, listener) => host.on(event, listener), (name, data) => host.call(name, data ?? null, { timeout: 0 }));
-  // Conversations (#24): a JSONL log each, plus an index, beside the Mini Apps. Deleting one deletes its attachments.
-  const conversations = createConversationStore(files, { defaultChoice: DEFAULT_CHOICE, onDelete: (id) => attachments.deleteConversation(id) });
+  // execute_python (A2): a run answers when it ends, up to 120 s: no host.call timeout.
+  const execution = createExecution(call, (name, data) => host.call(name, data ?? null, { timeout: 0 }));
+  // Conversations (#24): a JSONL log each, plus an index, beside the Mini Apps. Deleting one deletes its
+  // attachments and its Python working files and outputs.
+  const conversations = createConversationStore(files, {
+    defaultChoice: DEFAULT_CHOICE,
+    onDelete: async (id) => void (await Promise.all([attachments.deleteConversation(id), execution.deleteConversation(id)])),
+  });
   // Capability consent (#33): the dialog and the settings toggles.
   const consent = createConsent(call, (event, listener) => host.on(event, listener));
   // Every open goes through the view (#31), so the Draft strip knows what is shown.
   const view = createMiniAppView({ apps, runtime: runtimeCore, on: (event, listener) => host.on(event, listener), forget: (app) => consent.forget(app) });
-  return { apps, preview: (app, version) => files.read(`${appPaths(app).bundle(version)}/preview.txt`), runtime: view.runtime, conversations, consent, builder, appsChanged: changed, view, attachments };
+  return { apps, preview: (app, version) => files.read(`${appPaths(app).bundle(version)}/preview.txt`), runtime: view.runtime, conversations, consent, builder, appsChanged: changed, view, attachments, execution, touchApps: touch };
 }

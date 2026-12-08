@@ -1,7 +1,9 @@
 // The app-store over the Host's file storage: the AppStore contract, plus the on-disk layout other
 // components rely on (the Bridge writes data files, the runtime keeps bundles beside the code).
 import { describe, expect, test } from "nsh/test";
+import { ENTRY_FILE, MAX_FILES, MAX_SOURCE_BYTES, SOURCE_PATH } from "@morph0/contracts";
 import { appStoreContract } from "@morph0/contracts/contract";
+import draftRules from "@morph0/contracts/schemas/draft-rules.examples.json";
 import { FakeHostFiles } from "@morph0/contracts/fakes";
 import { appPaths, createAppStore, dataKeyFile } from "../index";
 
@@ -118,5 +120,18 @@ describe("on disk", () => {
     const files = new FakeHostFiles();
     await files.write("apps/stray/draft/App.tsx", "x");
     expect(await createAppStore(files).list()).toEqual([]);
+  });
+});
+
+// Kotlin checks a Draft execute_python wrote against its own copy of these rules (ExecutionWorkspace.kt):
+// both sides run the same examples, so the copy can't drift from the store's.
+describe("the Draft rules Kotlin mirrors", () => {
+  test("limits and source paths match the shared examples", async () => {
+    expect([draftRules.entryFile, draftRules.maxFiles, draftRules.maxSourceBytes]).toEqual([ENTRY_FILE, MAX_FILES, MAX_SOURCE_BYTES]);
+    for (const path of draftRules.paths.valid) expect([path, SOURCE_PATH.test(path)]).toEqual([path, true]);
+    for (const path of draftRules.paths.invalid) expect([path, SOURCE_PATH.test(path)]).toEqual([path, false]);
+    const store = createAppStore(new FakeHostFiles());
+    const { id } = await store.create(budget);
+    for (const path of draftRules.paths.invalid) await expect(store.writeFile(id, path, "x")).rejects.toThrow("not a source path");
   });
 });

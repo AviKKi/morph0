@@ -30,6 +30,9 @@ export type { ConversationEntry, ConversationHistory, ConversationMeta, Conversa
 export { ATTACHMENT_ID, MAX_ATTACHMENT_BYTES, MAX_CONVERSATION_ATTACHMENT_BYTES, MAX_PENDING_ATTACHMENTS } from "./src/attachments";
 export type { AttachmentErrorCode, AttachmentMetadata, AttachmentMime, AttachmentRef, Attachments, AttachmentState, CommitResult, PendingAttachment } from "./src/attachments";
 
+export { DEFAULT_PYTHON_TIMEOUT_MS, MAX_PYTHON_ARGS, MAX_PYTHON_CODE, MAX_PYTHON_TIMEOUT_MS, PYTHON_RUN_ID } from "./src/execution";
+export type { DraftCommit, DraftCommitStatus, DraftFileChange, ExecutePythonRequest, Execution, ExecutionResult, ExecutionStatus, OutputFile } from "./src/execution";
+
 export { HOST_PATH, HostFilesError } from "./src/files";
 export type { HostFiles } from "./src/files";
 

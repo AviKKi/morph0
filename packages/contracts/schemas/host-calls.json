@@ -446,6 +446,128 @@
           "const": "ready"
         }
       }
+    },
+    "executionResult": {
+      "description": "execute_python's result. Paths are logical (/outputs/…, Draft-relative): never native.",
+      "type": "object",
+      "required": [
+        "status",
+        "stdout",
+        "stderr",
+        "truncated",
+        "durationMs",
+        "outputs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "error",
+            "timeout",
+            "cancelled",
+            "denied",
+            "unsupported"
+          ]
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "stdout": {
+          "type": "string",
+          "maxLength": 16384
+        },
+        "stderr": {
+          "type": "string",
+          "maxLength": 16384
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "draft": {
+          "type": "object",
+          "required": [
+            "app",
+            "status",
+            "changes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "app": {
+              "$ref": "#/$defs/appId"
+            },
+            "status": {
+              "enum": [
+                "committed",
+                "unchanged",
+                "skipped",
+                "conflict",
+                "invalid"
+              ]
+            },
+            "changes": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "object",
+                "required": [
+                  "path",
+                  "change"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "$ref": "#/$defs/sourcePath"
+                  },
+                  "change": {
+                    "enum": [
+                      "added",
+                      "modified",
+                      "deleted"
+                    ]
+                  }
+                }
+              }
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "sizeBytes"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 512,
+                "pattern": "^/outputs(/[A-Za-z0-9_@+=,-][A-Za-z0-9_@+=,.-]*)+$"
+              },
+              "sizeBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 26214400
+              }
+            }
+          }
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 300
+        }
+      }
     }
   },
   "messages": {
@@ -2344,6 +2466,99 @@
             "minimum": 0
           }
         }
+      }
+    },
+    "execution.runPython": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "execute_python: runs Python in the sandbox over the Conversation's workspace (/workspace is a copy of the app's Draft when app is given, committed back only on success). Answers when the run ends; give it no host.call timeout.",
+      "request": {
+        "type": "object",
+        "required": [
+          "runId",
+          "conversationId",
+          "code"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^py-[a-z0-9]+-[a-z0-9]+$",
+            "maxLength": 40
+          },
+          "conversationId": {
+            "$ref": "#/$defs/conversationId"
+          },
+          "app": {
+            "$ref": "#/$defs/appId"
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100000
+          },
+          "args": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120000
+          }
+        }
+      },
+      "reply": {
+        "$ref": "#/$defs/executionResult"
+      }
+    },
+    "execution.cancel": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "The turn was stopped: cancels the run with this id (nothing is committed). True when it was in flight.",
+      "request": {
+        "type": "object",
+        "required": [
+          "runId"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "runId": {
+            "type": "string",
+            "pattern": "^py-[a-z0-9]+-[a-z0-9]+$",
+            "maxLength": 40
+          }
+        }
+      },
+      "reply": {
+        "type": "boolean"
+      }
+    },
+    "execution.deleteConversation": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "Removes a deleted Conversation's working files and outputs (cancelling its run). Idempotent.",
+      "request": {
+        "type": "object",
+        "required": [
+          "conversationId"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "conversationId": {
+            "$ref": "#/$defs/conversationId"
+          }
+        }
+      },
+      "reply": {
+        "type": "null"
       }
     }
   }

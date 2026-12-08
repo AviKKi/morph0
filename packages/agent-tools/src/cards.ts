@@ -40,11 +40,14 @@ export function runningCard(name: string, args: Json): ToolCard {
         return "Building and running the Draft…";
       case "nsh_docs":
         return `Reading NSH docs: ${topics(a.topics)}…`;
+      case "execute_python":
+        return "Running Python…";
       default:
         return `${humanize(name)}…`;
     }
   })();
-  return { text, problem: false, app: typeof a.app === "string" ? a.app : null };
+  // execute_python shows the Mini App card only once it committed to the Draft.
+  return { text, problem: false, app: typeof a.app === "string" && name !== "execute_python" ? a.app : null };
 }
 
 /** The card of the Host's own run of a Draft at the end of a turn (#32), while it runs. */
@@ -113,9 +116,46 @@ export function doneCard(name: string, args: Json, result: { isError: boolean; t
       return { text: "Ready to keep?", problem: false, app, proposedKeep: true };
     case "discard_draft":
       return { text: "Discarded the Draft", problem: false, app: null };
+    case "execute_python":
+      return pythonCard(d, errors);
     default:
       return { text: humanize(name), problem: false, app: null };
   }
+}
+
+/** "Ran Python: exit 0, 2 Draft files changed, 1 output (`report.csv`)". */
+function pythonCard(d: Details, errors: number): ToolCard {
+  const exitCode = typeof d.exitCode === "number" ? d.exitCode : null;
+  const outcome = (() => {
+    switch (d.status) {
+      case "ok":
+        return `exit ${exitCode ?? "?"}`;
+      case "error":
+        return exitCode === null ? "failed" : `exit ${exitCode}`;
+      case "timeout":
+        return "timed out";
+      case "cancelled":
+        return "cancelled";
+      case "denied":
+        return "refused";
+      case "unsupported":
+        return "not available";
+      default:
+        return "done";
+    }
+  })();
+  const draft = d.draft as { app?: string; status?: string; changes?: unknown[] } | undefined;
+  const outputs = Array.isArray(d.outputs) ? (d.outputs as { path?: string }[]) : [];
+  const committed = draft?.status === "committed";
+  let text = `Ran Python: ${outcome}`;
+  if (committed) text += `, ${plural(draft!.changes?.length ?? 0, "Draft file")} changed`;
+  if (draft?.status === "conflict") text += ": Draft conflict";
+  if (draft?.status === "invalid") text += ": Draft invalid";
+  if (outputs.length === 1) text += `, 1 output (${code(String(outputs[0].path ?? "").replace(/^\/outputs\//, ""))})`;
+  if (outputs.length > 1) text += `, ${outputs.length} outputs`;
+  if (errors > 0) text += `, ${plural(errors, "syntax error")}`;
+  const problem = d.status !== "ok" || exitCode !== 0 || draft?.status === "conflict" || draft?.status === "invalid" || errors > 0;
+  return { text, problem, app: committed && typeof draft?.app === "string" ? draft.app : null };
 }
 
 function failedLabel(name: string, a: Args): string {
@@ -133,6 +173,8 @@ function failedLabel(name: string, a: Args): string {
       return `Couldn't read${path}`;
     case "run_draft":
       return "Couldn't run the Draft";
+    case "execute_python":
+      return "Couldn't run Python";
     default:
       return `${humanize(name)} failed`;
   }

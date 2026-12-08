@@ -1,6 +1,7 @@
 // The Agent's tools (#10): names, parameter schemas and the Pi-compatible AgentTool shape. agent-tools
 // implements them; the turn runner hands them to Pi. Every tool that acts on a Mini App takes its id.
 import { CAPABILITIES, ICON_COLOR } from "./apps";
+import { MAX_PYTHON_ARGS, MAX_PYTHON_CODE, MAX_PYTHON_TIMEOUT_MS } from "./execution";
 import type { AppIcon, Capability, Version } from "./apps";
 import type { Json } from "./json";
 import type { Schema } from "./schema";
@@ -42,6 +43,7 @@ export interface AgentToolParams {
   nsh_docs: { topics: string[] };
   propose_keep: { app: string };
   discard_draft: { app: string };
+  execute_python: { code: string; args?: string[]; timeoutMs?: number; app?: string };
 }
 
 export type AgentToolName = keyof AgentToolParams;
@@ -184,6 +186,21 @@ export const AGENT_TOOLS: { readonly [K in AgentToolName]: { readonly descriptio
   },
   propose_keep: appOnly("Show the user a Keep card for the Draft. Only the user can Keep."),
   discard_draft: appOnly("Throw the Draft away. Asks the user to confirm first; a Mini App never kept is deleted with it."),
+  execute_python: {
+    description:
+      "Run Python 3.14 (standard library only; no network, subprocesses or device APIs). cwd is /workspace: with app, a copy of that Mini App's Draft (Stable's files if no Draft), committed back only if the run exits 0 and the Draft stays valid; without app, this Conversation's working files. /inputs: the user's attached files (read-only). /outputs: files for the user. /tmp: scratch. Returns status, exit code, stdout/stderr (16 KB), changed Draft files and output files. Default timeout 30 s.",
+    parameters: {
+      type: "object",
+      required: ["code"],
+      additionalProperties: false,
+      properties: {
+        code: { type: "string", minLength: 1, maxLength: MAX_PYTHON_CODE, description: "The Python program to run." },
+        args: { type: "array", maxItems: MAX_PYTHON_ARGS, items: { type: "string", maxLength: 4096 }, description: "sys.argv[1:]." },
+        timeoutMs: { type: "integer", minimum: 1000, maximum: MAX_PYTHON_TIMEOUT_MS },
+        app,
+      },
+    },
+  },
 };
 
 export const AGENT_TOOL_NAMES = Object.keys(AGENT_TOOLS) as AgentToolName[];

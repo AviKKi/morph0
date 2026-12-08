@@ -24,8 +24,10 @@ import dev.morph0.bridge.UrlConnectionTransport
 import dev.morph0.runtime.CompilerCalls
 import dev.morph0.runtime.HiddenRuns
 import dev.morph0.runtime.JniCompiler
+import dev.morph0.runtime.JniPythonEngine
 import dev.morph0.runtime.LogcatWarnings
 import dev.morph0.runtime.MiniAppViews
+import dev.morph0.runtime.PythonAssets
 import dev.morph0.tokenstore.keystoreTokenStore
 import java.io.File
 import java.util.concurrent.ExecutorService
@@ -48,6 +50,9 @@ class MainActivity : Activity() {
     /** attachments.*: picked files' copies, commits and deletes, in order, off the UI thread. */
     private val attachmentIo: ExecutorService = Executors.newSingleThreadExecutor()
     private lateinit var documents: ActivityDocumentPicker
+    /** execute_python's runs (plan A2): one at a time, blocking, never on the UI or JS thread. */
+    private val python: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "morph0-python") }
+    private lateinit var executionRuns: ExecutionRuns
     /** compiler.*, off the UI thread. */
     private val compile: ExecutorService = Executors.newSingleThreadExecutor()
     /** Mini Apps' fetches (#33), several at once. */
@@ -134,6 +139,11 @@ class MainActivity : Activity() {
         documents = ActivityDocumentPicker(this)
         val imports = AttachmentImports(attachments, attachmentIo) { name, data -> ui.post { view.send(name, data) } }
         registerAttachmentCalls(router, documents, imports, attachmentIo)
+        // execute_python (plan A2): staging and commits on io, with files.*, so a Draft commit is atomic.
+        val workspace = ExecutionWorkspace(store.root, attachments, File(filesDir, "workspaces"), File(cacheDir, "execution"))
+        io.execute { workspace.recover() }
+        executionRuns = ExecutionRuns(workspace, JniPythonEngine(), { PythonAssets.ensure(applicationContext) }, io, python) { Log.i(TAG, it) }
+        registerExecutionCalls(router, executionRuns, workspace, io)
         router.installOn(NshViewTarget(view))
 
         setContentView(root)
@@ -254,8 +264,11 @@ class MainActivity : Activity() {
         // The Host's view, and any turn its JS was running, go now: so does the service.
         turns.release()
         miniApps.destroy()
+        // Python stops at its next epoch tick; nothing of a cancelled run is committed.
+        executionRuns.cancelAll()
         // Queued calls would answer a destroyed view: drop them.
         io.shutdownNow()
+        python.shutdownNow()
         // Copies in flight stop; their .part files go at the next start (AttachmentStore.recover).
         attachmentIo.shutdownNow()
         compile.shutdownNow()

@@ -1,7 +1,7 @@
 // The chat's controls (#25) at the Chat seam: Regenerate, edit-and-resend, the model choice, the thinking
 // summary and token use, with the real turn runner over scripted Codex SSE and the fake ConversationStore.
 import { describe, expect, test } from "nsh/test";
-import { codexReplies, FakeAppStore, FakeAttachments, FakeBuilder, FakeConversationStore, FakeProviderAuth, FakeRuntime, scriptedCodex } from "@morph0/contracts/fakes";
+import { codexReplies, FakeAppStore, FakeAttachments, FakeBuilder, FakeConversationStore, FakeExecution, FakeProviderAuth, FakeRuntime, scriptedCodex } from "@morph0/contracts/fakes";
 import type { CodexEvent, ScriptedReply } from "@morph0/contracts/fakes";
 import type { AgentTool, ConversationStore, CrashReport, Json, PendingAttachment } from "@morph0/contracts";
 import { createAgentTools } from "@morph0/agent-tools";
@@ -300,11 +300,12 @@ function agentTools() {
   const apps = new FakeAppStore();
   const builder = new FakeBuilder();
   const runtime = new FakeRuntime(apps, builder);
+  const execution = new FakeExecution(apps);
   const tools = (conversationId: string): TurnTools => {
-    const agent = createAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId, confirmDiscard: async () => true });
+    const agent = createAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId, confirmDiscard: async () => true, execution });
     return { tools: Object.values(agent.tools) as AgentTool[], systemPrompt: "test", done: () => agent.releaseLocks(), unrun: () => agent.unrun(), autoRun: (s) => agent.autoRun(s) };
   };
-  return { apps, runtime, tools };
+  return { apps, runtime, execution, tools };
 }
 
 const BROKEN = `import { mount, Text } from "nsh";\nthrow new Error("boom-marker");\nmount(() => <Text>x</Text>);\n`;
@@ -362,6 +363,39 @@ describe("the turn-end auto-run", () => {
     chat2.stop();
     await settled(chat2);
     expect(cards(chat2).some((c) => c.text.includes("end of the turn"))).toBe(false);
+  });
+});
+
+describe("execute_python in chat", () => {
+  const budget = { name: "Budget", description: "x", icon: { emoji: "💰", color: "#22aa55" }, capabilities: ["storage" as const] };
+  const python = codexReplies.toolCall({ name: "execute_python", args: { app: "budget", code: "rewrite()" }, callId: "p1" }, { id: "1" });
+
+  test("a run that committed to a Draft shows its Mini App card, and a reopened Conversation shows the same card", async () => {
+    const agent = agentTools();
+    await agent.apps.create(budget);
+    agent.execution.script.push({ files: { "lib/data.ts": "export const d = 1;\n" }, outputs: [{ path: "/outputs/report.csv", sizeBytes: 3 }] });
+    const w = await world([python, codexReplies.text("Done.", { id: "2" })]);
+    const chat = createChat({ ...w.deps, tools: agent.tools });
+    chat.send("Add the data file");
+    await settled(chat);
+    const live = cards(chat)[0];
+    expect(live).toEqual({ text: "Ran Python: exit 0, 1 Draft file changed, 1 output (`report.csv`)", problem: false, app: "budget" });
+    expect((chat.rows()[1] as ReplyRow).apps()).toEqual(["budget"]);
+    expect(agent.execution.requests[0].conversationId).toBe(chat.id()!);
+    const reopened = await openChat({ ...w.deps, tools: agent.tools }, chat.id()!);
+    expect((reopened.rows()[1] as ReplyRow).tools()[0].card()).toEqual(live);
+  });
+
+  test("a failed run shows a problem card and no Mini App card", async () => {
+    const agent = agentTools();
+    await agent.apps.create(budget);
+    agent.execution.script.push({ status: "error", exitCode: 1, stderr: "Traceback", files: { "App.tsx": "x" } });
+    const w = await world([python, codexReplies.text("It failed.", { id: "2" })]);
+    const chat = createChat({ ...w.deps, tools: agent.tools });
+    chat.send("Try it");
+    await settled(chat);
+    expect(cards(chat)).toEqual([{ text: "Ran Python: exit 1", problem: true, app: null }]);
+    expect((chat.rows()[1] as ReplyRow).apps()).toEqual([]);
   });
 });
 

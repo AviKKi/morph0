@@ -14,3 +14,5 @@ export { FakeTurnRunner, fakeTurnRunnerWorld } from "./turn-runner";
 export { createFakeAgentTools, fakeAgentToolsWorld } from "./agent-tools";
 export type { FakeAgentToolsDeps } from "./agent-tools";
 export { FakeAttachments } from "./attachments";
+export { FakeExecution } from "./execution";
+export type { FakePythonRun } from "./execution";
