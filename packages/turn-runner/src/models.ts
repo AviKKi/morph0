@@ -4,15 +4,16 @@ import { OPENAI_CODEX_MODELS } from "../pi/pi.bundle.js";
 
 /**
  * What the opt-in live smoke (live/vision.test.tsx) has verified on chatgpt.com's Codex endpoint. Pi's
- * catalog claims image input for every Codex model; until the smoke passes and its LIVE_RESULT is recorded
- * here, images stay off: no image is ever sent, and the Agent is told it can't view them.
+ * catalog claims image input for every Codex model; images are sent only once the smoke's LIVE_RESULT is
+ * recorded here. Verified 2026-12-16 on emulator-5560 for gpt-6-luna and gpt-6.2-sol:
+ * LIVE_RESULT {"ok":true,"userImages":true,"toolResultNative":true,"toolResultUserMessage":true}
  */
 export const CODEX_IMAGE_SUPPORT: {
   userImages: "verified" | "unverified";
   toolResultImages: "native" | "user_message" | "unverified";
-} = { userImages: "unverified", toolResultImages: "unverified" };
+} = { userImages: "verified", toolResultImages: "native" };
 
-/** Vision is off: nothing verified. */
+/** No vision: the model isn't listed with image input, or the endpoint isn't verified. */
 export const TEXT_ONLY: Omit<ModelCapabilities, "contextWindow"> = { vision: false, toolResultImages: "none" };
 
 /** A Codex model's capabilities by id: vision only where Pi lists image input and the smoke verified it. */

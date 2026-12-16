@@ -117,11 +117,15 @@ describe("the current turn's image", () => {
     expect(text).toContain("Pages not rendered by default");
   });
 
-  test("vision off (the shipped flag): no input_image anywhere, and the note says why", async () => {
-    expect(modelCapabilities(MODEL).vision).toBe(false);
+  test("the shipped flag: vision on, tool-result images native (verified by the live smoke)", () => {
+    expect(modelCapabilities(MODEL)).toMatchObject({ vision: true, toolResultImages: "native" });
+  });
+
+  test("vision off (endpoint unverified): no input_image anywhere, and the note says why", async () => {
+    const caps = modelCapabilities(MODEL, { userImages: "unverified", toolResultImages: "unverified" });
+    expect(caps.vision).toBe(false);
     const a = ref("image/jpeg");
-    const caps = modelCapabilities(MODEL);
-    const w = await world([codexReplies.toolCall({ name: "inspect_attachment", args: { id: a.id } }), codexReplies.text("Ok.", { id: "2" })]);
+    const w = await world([codexReplies.toolCall({ name: "inspect_attachment", args: { id: a.id } }), codexReplies.text("Ok.", { id: "2" })], { caps });
     await w.run(projected([userEntry([a])], caps, {}, [imageTool()]));
     for (const r of w.codex.requests()) expect(countImages(r.body)).toBe(0);
     const text = JSON.stringify(w.codex.requests()[1].body);

@@ -8,7 +8,8 @@
     "process": {
       "env": [
         "MORPH0_LIVE_TOKEN",
-        "MORPH0_LIVE_VISION"
+        "MORPH0_LIVE_VISION",
+        "MORPH0_LIVE_MODEL"
       ]
     },
     "network": {
