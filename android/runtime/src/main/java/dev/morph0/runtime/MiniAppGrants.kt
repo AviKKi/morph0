@@ -11,7 +11,12 @@ package dev.morph0.runtime
 object MiniAppGrants {
     /** The Bridge calls behind each Capability (packages/contracts/schemas/host-calls.json). */
     val CALLS: Map<String, List<String>> = mapOf(
-        "storage" to listOf("morph0.storage.load", "morph0.storage.set", "morph0.storage.remove", "morph0.storage.clear"),
+        "storage" to listOf(
+            "morph0.storage.load", "morph0.storage.set", "morph0.storage.remove", "morph0.storage.clear",
+            // The Mini App's own files and SQLite databases (#60).
+            "morph0.files.read", "morph0.files.write", "morph0.files.list", "morph0.files.stat", "morph0.files.mkdir", "morph0.files.move", "morph0.files.delete",
+            "morph0.sqlite.open", "morph0.sqlite.exec", "morph0.sqlite.query", "morph0.sqlite.batch", "morph0.sqlite.close",
+        ),
         "network" to listOf("morph0.network.fetch", "morph0.network.abort"),
         "sms.read" to listOf("morph0.sms.query"),
         "sensors" to listOf("morph0.sensors.watch", "morph0.sensors.unwatch", "morph0.sensors.steps"),

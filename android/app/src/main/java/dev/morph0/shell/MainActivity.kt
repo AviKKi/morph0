@@ -47,6 +47,8 @@ class MainActivity : Activity() {
     private lateinit var hiddenRuns: HiddenRuns
     /** files.* in order, off the UI thread. */
     private val io: ExecutorService = Executors.newSingleThreadExecutor()
+    /** Mini Apps' own files and SQLite databases (#60), and the Agent's calls on them: one thread, apart from io. */
+    private val storage: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "morph0-storage") }
     /** attachments.*: picked files' copies, commits and deletes, in order, off the UI thread. */
     private val attachmentIo: ExecutorService = Executors.newSingleThreadExecutor()
     /** attachments.inspect: previews (image decodes, PDF pages) one at a time, apart from copies, never on the UI thread. */
@@ -115,6 +117,7 @@ class MainActivity : Activity() {
             if (name == "bridge.osDenied" && data["capability"] == "sms.read") ui.post { if (screen.isShowing) onboarding = true; syncCover() }
         }
         val deviceHandler = Handler(devices.looper)
+        val appData = AppStorage(storage, io, store.appDataLock, AndroidSqlEngine, AndroidFileAccess)
         screen = NshMiniAppScreen(
             root, io, ::miniAppShown,
             MiniAppBridge(
@@ -123,6 +126,7 @@ class MainActivity : Activity() {
             ),
             // Its floating "Edit with chat" (#31) tells the Host through MiniAppViews.
             onEditWithChat = { miniApps.editWithChat() },
+            storage = appData,
         )
         miniApps = MiniAppViews(screen, store::resolve, { name, data -> view.send(name, data) }, schedule = { ui.postDelayed(it, 100) })
         // run_draft's hidden runs (#30): set up as runtime.open sets a view up, timed on the UI thread.
@@ -140,6 +144,7 @@ class MainActivity : Activity() {
         registerFileCalls(router, store, io)
         registerRuntimeCalls(router, compiler, miniApps, compile, hiddenRuns)
         registerAppDataCalls(router, store, io, screen::usesStorage)
+        registerAppFileCalls(router, store, appData, screen::usesStorage)
         turns = TurnForeground(AndroidTurnService(this))
         registerTurnServiceCalls(router, turns)
         registerConsentCalls(router, ConsentCalls(gate), ::syncCover)
@@ -156,7 +161,7 @@ class MainActivity : Activity() {
         // published output is snapshotted as an artifact (plan C3) beside the Conversation's workspace.
         val workspaces = File(filesDir, "workspaces")
         val artifacts = ArtifactStore(workspaces, AndroidFileAccess)
-        val workspace = ExecutionWorkspace(store.root, attachments, workspaces, File(cacheDir, "execution"), artifacts)
+        val workspace = ExecutionWorkspace(store.root, attachments, workspaces, File(cacheDir, "execution"), artifacts, store.appDataLock)
         io.execute { workspace.recover() }
         executionRuns = ExecutionRuns(workspace, JniPythonEngine(), { PythonAssets.ensure(applicationContext) }, io, python) { Log.i(TAG, it) }
         registerExecutionCalls(router, executionRuns, workspace, io)
@@ -302,6 +307,8 @@ class MainActivity : Activity() {
         miniApps.destroy()
         // Python stops at its next epoch tick; nothing of a cancelled run is committed.
         executionRuns.cancelAll()
+        // The closed views' queued calls are refused at once; their releases close the databases.
+        storage.shutdown()
         // Queued calls would answer a destroyed view: drop them.
         io.shutdownNow()
         python.shutdownNow()

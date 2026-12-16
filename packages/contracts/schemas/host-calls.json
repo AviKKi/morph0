@@ -1853,6 +1853,295 @@
           }
         }
       ]
+    },
+    "storageErrorCode": {
+      "enum": [
+        "not_found",
+        "exists",
+        "not_a_file",
+        "not_a_directory",
+        "not_empty",
+        "invalid_path",
+        "quota",
+        "too_large",
+        "unsupported",
+        "sqlite",
+        "closed",
+        "io",
+        "busy"
+      ],
+      "description": "files/sqlite failures (morph0.d.ts StorageError); busy only for the Agent's appData.* calls (that version is running)."
+    },
+    "storageError": {
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/storageErrorCode"
+        },
+        "message": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      }
+    },
+    "storageFailure": {
+      "type": "object",
+      "required": [
+        "ok",
+        "error"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "const": false
+        },
+        "error": {
+          "$ref": "#/$defs/storageError"
+        }
+      }
+    },
+    "appFilePath": {
+      "type": "string",
+      "maxLength": 4096,
+      "description": "Relative to a data folder's files/. Deliberately permissive: Kotlin refuses a bad path with a clear invalid_path."
+    },
+    "sqlParam": {
+      "oneOf": [
+        {
+          "type": [
+            "null",
+            "number",
+            "string",
+            "boolean"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "$blob"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$blob": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9+/]*={0,2}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "$bigint"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$bigint": {
+              "type": "string",
+              "pattern": "^-?[0-9]{1,19}$"
+            }
+          }
+        }
+      ],
+      "description": "A value for a ? placeholder: a whole number within ±(2^53−1) binds as INTEGER, any other number as REAL."
+    },
+    "sqlCell": {
+      "oneOf": [
+        {
+          "type": [
+            "null",
+            "number",
+            "string"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "$blob"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$blob": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9+/]*={0,2}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "$bigint"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$bigint": {
+              "type": "string",
+              "pattern": "^-?[0-9]{1,19}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "$real"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$real": {
+              "enum": [
+                "Infinity",
+                "-Infinity",
+                "NaN"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "sqlRowid": {
+      "oneOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "object",
+          "required": [
+            "$bigint"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$bigint": {
+              "type": "string",
+              "pattern": "^-?[0-9]{1,19}$"
+            }
+          }
+        }
+      ]
+    },
+    "sqlResult": {
+      "type": "object",
+      "required": [
+        "columns",
+        "rows",
+        "changes",
+        "lastInsertRowid"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/sqlCell"
+            }
+          }
+        },
+        "changes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lastInsertRowid": {
+          "$ref": "#/$defs/sqlRowid"
+        }
+      }
+    },
+    "agentSqlCell": {
+      "oneOf": [
+        {
+          "type": [
+            "null",
+            "number",
+            "string"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "$bigint"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$bigint": {
+              "type": "string",
+              "pattern": "^-?[0-9]{1,19}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "$real"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$real": {
+              "enum": [
+                "Infinity",
+                "-Infinity",
+                "NaN"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "$bytes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$bytes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      ]
+    },
+    "fileInfo": {
+      "type": "object",
+      "required": [
+        "name",
+        "path",
+        "type",
+        "size",
+        "modified"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "file",
+            "directory"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "modified": {
+          "type": "number"
+        }
+      }
     }
   },
   "messages": {
@@ -2503,6 +2792,408 @@
         ]
       }
     },
+    "appData.list": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "app_files list: every entry under path (default the root) of a Mini App's files, sorted, at most 500. stable is the persistent data (seed data for a Draft-only app), draft the Draft data.",
+      "request": {
+        "type": "object",
+        "required": [
+          "app",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/appId"
+          },
+          "version": {
+            "$ref": "#/$defs/version"
+          },
+          "path": {
+            "$ref": "#/$defs/appFilePath"
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "object",
+                "required": [
+                  "entries",
+                  "truncated"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "entries": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "path",
+                        "type",
+                        "size",
+                        "modified"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "type": {
+                          "enum": [
+                            "file",
+                            "directory"
+                          ]
+                        },
+                        "size": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "modified": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/storageFailure"
+          }
+        ]
+      }
+    },
+    "appData.read": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "app_files read: up to 64 KiB of UTF-8 text (cut at a character) or 48 KiB of bytes as base64, from offset.",
+      "request": {
+        "type": "object",
+        "required": [
+          "app",
+          "version",
+          "path",
+          "encoding"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/appId"
+          },
+          "version": {
+            "$ref": "#/$defs/version"
+          },
+          "path": {
+            "$ref": "#/$defs/appFilePath"
+          },
+          "encoding": {
+            "enum": [
+              "utf8",
+              "base64"
+            ]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "object",
+                "required": [
+                  "data",
+                  "encoding",
+                  "size",
+                  "offset",
+                  "bytesRead"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "data": {
+                    "type": "string"
+                  },
+                  "encoding": {
+                    "enum": [
+                      "utf8",
+                      "base64"
+                    ]
+                  },
+                  "size": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "bytesRead": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/storageFailure"
+          }
+        ]
+      }
+    },
+    "appData.write": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "app_files write: creates, replaces or appends to a file. Refused (busy) while a view uses that data folder.",
+      "request": {
+        "type": "object",
+        "required": [
+          "app",
+          "version",
+          "path",
+          "content",
+          "encoding",
+          "append"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/appId"
+          },
+          "version": {
+            "$ref": "#/$defs/version"
+          },
+          "path": {
+            "$ref": "#/$defs/appFilePath"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 1048576
+          },
+          "encoding": {
+            "enum": [
+              "utf8",
+              "base64"
+            ]
+          },
+          "append": {
+            "type": "boolean"
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/storageFailure"
+          }
+        ]
+      }
+    },
+    "appData.delete": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "app_files delete: false when nothing was there. Refused (busy) while a view uses that data folder.",
+      "request": {
+        "type": "object",
+        "required": [
+          "app",
+          "version",
+          "path",
+          "recursive"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/appId"
+          },
+          "version": {
+            "$ref": "#/$defs/version"
+          },
+          "path": {
+            "$ref": "#/$defs/appFilePath"
+          },
+          "recursive": {
+            "type": "boolean"
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/storageFailure"
+          }
+        ]
+      }
+    },
+    "appData.sql": {
+      "kind": "call",
+      "from": "host",
+      "owner": "android-shell",
+      "description": "app_sql: statements on one database (several in one transaction without params); the last one's rows (≤ 100) or changes. A missing database is created only by a CREATE. Refused (busy) while a view uses that data folder.",
+      "request": {
+        "type": "object",
+        "required": [
+          "app",
+          "version",
+          "db",
+          "sql"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/appId"
+          },
+          "version": {
+            "$ref": "#/$defs/version"
+          },
+          "db": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "sql": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000000
+          },
+          "params": {
+            "type": "array",
+            "maxItems": 999,
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "object",
+                "required": [
+                  "columns",
+                  "rows",
+                  "truncated",
+                  "changes",
+                  "lastInsertRowid"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "columns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/agentSqlCell"
+                      }
+                    }
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  },
+                  "changes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "lastInsertRowid": {
+                    "$ref": "#/$defs/sqlRowid"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/storageFailure"
+          }
+        ]
+      }
+    },
     "runtime.runHidden": {
       "kind": "call",
       "from": "host",
@@ -3026,6 +3717,615 @@
           },
           {
             "$ref": "#/$defs/bridgeFailure"
+          }
+        ]
+      }
+    },
+    "morph0.files.read": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "files.readText/readBytes: a file of this view's data folder's files/ (Draft data for a Draft), UTF-8 text or base64; offset/length read part of it (8 MiB per call).",
+      "request": {
+        "type": "object",
+        "required": [
+          "path",
+          "encoding"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/appFilePath"
+          },
+          "encoding": {
+            "enum": [
+              "utf8",
+              "base64"
+            ]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "length": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/storageFailure"
+          }
+        ]
+      }
+    },
+    "morph0.files.write": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "files.writeText/writeBytes: creates or atomically replaces a file (parents created), or appends to it. Inside the 100 MiB quota.",
+      "request": {
+        "type": "object",
+        "required": [
+          "path",
+          "data",
+          "encoding",
+          "append"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/appFilePath"
+          },
+          "data": {
+            "type": "string"
+          },
+          "encoding": {
+            "enum": [
+              "utf8",
+              "base64"
+            ]
+          },
+          "append": {
+            "type": "boolean"
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/storageFailure"
+          }
+        ]
+      }
+    },
+    "morph0.files.list": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "files.list: a directory's entries (\"\" is the root), sorted by path, every level with recursive.",
+      "request": {
+        "type": "object",
+        "required": [
+          "path",
+          "recursive"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/appFilePath"
+          },
+          "recursive": {
+            "type": "boolean"
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/fileInfo"
+                }
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/storageFailure"
+          }
+        ]
+      }
+    },
+    "morph0.files.stat": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "files.stat/exists: null when nothing is there.",
+      "request": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/appFilePath"
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/fileInfo"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/storageFailure"
+          }
+        ]
+      }
+    },
+    "morph0.files.mkdir": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "files.mkdir: the directory and its missing parents.",
+      "request": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/appFilePath"
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/storageFailure"
+          }
+        ]
+      }
+    },
+    "morph0.files.move": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "files.move: renames a file or directory, replacing a file at to.",
+      "request": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "$ref": "#/$defs/appFilePath"
+          },
+          "to": {
+            "$ref": "#/$defs/appFilePath"
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/storageFailure"
+          }
+        ]
+      }
+    },
+    "morph0.files.delete": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "files.delete: a file or an empty directory (any with recursive); false when nothing was there.",
+      "request": {
+        "type": "object",
+        "required": [
+          "path",
+          "recursive"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "$ref": "#/$defs/appFilePath"
+          },
+          "recursive": {
+            "type": "boolean"
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/storageFailure"
+          }
+        ]
+      }
+    },
+    "morph0.sqlite.open": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "sqlite.open: the database file (\".db\" added unless there) among the view's files, created if missing. name is what later calls pass as db.",
+      "request": {
+        "type": "object",
+        "required": [
+          "db"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "db": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/storageFailure"
+          }
+        ]
+      }
+    },
+    "morph0.sqlite.exec": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "Database.exec: ;-separated statements without parameters, several in one transaction.",
+      "request": {
+        "type": "object",
+        "required": [
+          "db",
+          "sql"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "db": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "sql": {
+            "type": "string"
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/storageFailure"
+          }
+        ]
+      }
+    },
+    "morph0.sqlite.query": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "Database.run/query/get: one statement with ? parameters; rows all (≤ 10,000 / 8 MiB), first, or none.",
+      "request": {
+        "type": "object",
+        "required": [
+          "db",
+          "sql",
+          "params",
+          "rows"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "db": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "sql": {
+            "type": "string"
+          },
+          "params": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/sqlParam"
+            }
+          },
+          "rows": {
+            "enum": [
+              "all",
+              "first",
+              "none"
+            ]
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "$ref": "#/$defs/sqlResult"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/storageFailure"
+          }
+        ]
+      }
+    },
+    "morph0.sqlite.batch": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "Database.batch: statements in one transaction, all or none.",
+      "request": {
+        "type": "object",
+        "required": [
+          "db",
+          "statements"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "db": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "statements": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "required": [
+                "sql",
+                "params"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "sql": {
+                  "type": "string"
+                },
+                "params": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/sqlParam"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/sqlResult"
+                }
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/storageFailure"
+          }
+        ]
+      }
+    },
+    "morph0.sqlite.close": {
+      "kind": "call",
+      "from": "miniapp",
+      "owner": "bridge",
+      "description": "Database.close: closes that connection (a view's databases close with it anyway).",
+      "request": {
+        "type": "object",
+        "required": [
+          "db"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "db": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        }
+      },
+      "reply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ok",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/storageFailure"
           }
         ]
       }

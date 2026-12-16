@@ -29,7 +29,15 @@ class MiniAppGrantsTest {
 
     @Test
     fun `console and storage are always granted, other Capabilities only when declared`() {
-        assertEquals(listOf("morph0.console", "morph0.storage.clear", "morph0.storage.load", "morph0.storage.remove", "morph0.storage.set"), MiniAppGrants.hostCalls(emptyList()))
+        assertEquals(
+            listOf(
+                "morph0.console",
+                "morph0.files.delete", "morph0.files.list", "morph0.files.mkdir", "morph0.files.move", "morph0.files.read", "morph0.files.stat", "morph0.files.write",
+                "morph0.sqlite.batch", "morph0.sqlite.close", "morph0.sqlite.exec", "morph0.sqlite.open", "morph0.sqlite.query",
+                "morph0.storage.clear", "morph0.storage.load", "morph0.storage.remove", "morph0.storage.set",
+            ),
+            MiniAppGrants.hostCalls(emptyList()),
+        )
         assertEquals((MiniAppGrants.hostCalls(emptyList()) + "morph0.sms.query").sorted(), MiniAppGrants.hostCalls(listOf("sms.read")))
         assertEquals(MiniAppGrants.hostCalls(emptyList()), MiniAppGrants.hostCalls(listOf("bogus", "fs", "host.*")))
     }

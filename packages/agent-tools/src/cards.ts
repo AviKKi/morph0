@@ -45,6 +45,13 @@ export function runningCard(name: string, args: Json): ToolCard {
         return `Reading ${path}…`;
       case "write_data":
         return "Updating mini-app data…";
+      case "app_files":
+        if (a.op === "read") return `Reading ${path}…`;
+        if (a.op === "write") return `Writing ${path}…`;
+        if (a.op === "delete") return `Deleting ${path}…`;
+        return "Listing app files…";
+      case "app_sql":
+        return `Running SQL on ${code(String(a.db ?? "a database"))}…`;
       case "run_draft":
         return "Building and running the Draft…";
       case "nsh_docs":
@@ -63,8 +70,10 @@ export function runningCard(name: string, args: Json): ToolCard {
         return `${humanize(name)}…`;
     }
   })();
-  // execute_python shows the Mini App card only once it committed to the Draft; run_command never changes one.
-  return { text, problem: false, app: typeof a.app === "string" && name !== "execute_python" && name !== "run_command" ? a.app : null };
+  // execute_python shows the Mini App card only once it committed to the Draft; run_command never changes one, and
+  // app_files and app_sql change data, not the Mini App.
+  const noCard = name === "execute_python" || name === "run_command" || name === "app_files" || name === "app_sql";
+  return { text, problem: false, app: typeof a.app === "string" && !noCard ? a.app : null };
 }
 
 /** " p. 3–4", " lines 10–49", " rows 1–20": what an inspect_attachment call asked for. */
@@ -148,6 +157,18 @@ export function doneCard(name: string, args: Json, result: { isError: boolean; t
       const storage = d.version === "draft" ? "Draft data" : "persistent data";
       const action = d.removed === true ? "Removed a key from" : "Updated";
       return { text: `${action} ${storage}`, problem: false, app: null };
+    }
+    case "app_files": {
+      const storage = a.version === "draft" ? "Draft data" : "persistent data";
+      if (a.op === "read") return { text: `Read ${path}`, problem: false, app: null };
+      if (a.op === "write") return { text: `Wrote ${path} in ${storage}`, problem: false, app: null };
+      if (a.op === "delete") return { text: d.deleted === false ? `Nothing to delete at ${path}` : `Deleted ${path}`, problem: false, app: null };
+      return { text: `Listed the ${String(a.version)} files`, problem: false, app: null };
+    }
+    case "app_sql": {
+      const db = code(String(a.db ?? "database"));
+      if (typeof d.rows === "number") return { text: `Ran SQL on ${db}: ${plural(d.rows, "row")}`, problem: false, app: null };
+      return { text: `Ran SQL on ${db}: ${typeof d.changes === "number" ? d.changes : 0} changed`, problem: false, app: null };
     }
     case "nsh_docs":
       return { text: `Read NSH docs: ${topics(a.topics)}`, problem: false, app: null };
@@ -306,6 +327,10 @@ function failedLabel(name: string, a: Args): string {
       return `Couldn't run ${code(String(a.command ?? "the command"))}`;
     case "inspect_attachment":
       return `Couldn't inspect ${code(String(a.id ?? "the attachment"))}`;
+    case "app_files":
+      return a.op === "list" || a.op === undefined ? "Couldn't list the app files" : `Couldn't ${String(a.op)}${path}`;
+    case "app_sql":
+      return `Couldn't run SQL on ${code(String(a.db ?? "the database"))}`;
     default:
       return `${humanize(name)} failed`;
   }

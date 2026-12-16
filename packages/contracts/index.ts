@@ -18,6 +18,12 @@ export {
 } from "./src/apps";
 export type { AppIcon, AppInfo, AppInfoPatch, AppStore, AppStoreErrorCode, AppSummary, Capability, NewApp, ReleaseLock, Version } from "./src/apps";
 
+export {
+  FILES_QUOTA_BYTES, MAX_AGENT_LIST, MAX_AGENT_READ_BASE64_BYTES, MAX_AGENT_READ_BYTES, MAX_AGENT_SQL_ROWS, MAX_AGENT_SQL_TEXT, MAX_AGENT_WRITE_CHARS, MAX_APP_PATH_BYTES, MAX_FILE_CALL_BYTES,
+  MAX_FILE_ENTRIES, MAX_OPEN_DATABASES, MAX_SQL_BATCH, MAX_SQL_LENGTH, MAX_SQL_PARAMS, MAX_SQL_RESULT_BYTES, MAX_SQL_ROWS, STORAGE_ERROR_CODES,
+} from "./src/app-data";
+export type { AgentSqlCell, AppData, AppDataEntry, AppDataList, AppDataRead, AppSqlParam, AppSqlResult, StorageErrorCode } from "./src/app-data";
+
 export { formatDiagnostic } from "./src/builder";
 export type { Builder, CompileResult, Diagnostic, LinkResult, SourceFiles } from "./src/builder";
 

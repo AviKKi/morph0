@@ -41,6 +41,14 @@ _Avoid_: revision, version history
 A copy of a **Mini App**'s data, taken when its **Draft** starts, that the Draft reads and writes instead of the real data. Thrown away when the Draft is kept or discarded.
 _Avoid_: sandbox, test data
 
+**App files**:
+The files and databases a **Mini App** keeps for itself as part of its data, private to it. A **Draft** works on a copy of them in its **Draft data**.
+_Avoid_: sandbox, storage folder
+
+**App database**:
+A database among a **Mini App**'s **App files**, which the Mini App (and the **Agent**, when asked) reads and changes with SQL.
+_Avoid_: store, table file
+
 ## Agent's files
 
 **Attachment**:

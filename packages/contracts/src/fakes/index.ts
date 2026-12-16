@@ -17,3 +17,4 @@ export { FAKE_JPEG_BASE64, FakeAttachments } from "./attachments";
 export { FakeExecution } from "./execution";
 export type { FakePythonRun } from "./execution";
 export { FakeArtifacts } from "./artifacts";
+export { FakeAppData } from "./app-data";

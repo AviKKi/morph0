@@ -28,7 +28,7 @@ import java.util.concurrent.Executor
 /**
  * Mini App views full screen over the Host's view, in [container]. [onShown] hears whether one is shown.
  * Each view answers its Bridge calls on [io] ([miniAppRouter]); with a [bridge], its `fetch` too, behind
- * consent (#33).
+ * consent (#33); with [storage], its `files` and `sqlite` (#60).
  *
  * Over a shown view floats the "Edit with chat" button ([onEditWithChat], #31). A view with the Draft
  * strip ([ViewSpec.draftStrip]) starts [DRAFT_STRIP_DP] below the status bar: the Host's view underneath
@@ -41,6 +41,7 @@ class NshMiniAppScreen(
     private val onShown: (Boolean) -> Unit = {},
     private val bridge: MiniAppBridge? = null,
     private val onEditWithChat: () -> Unit = {},
+    private val storage: AppStorage? = null,
 ) : MiniAppScreen {
     /** The views on screen, with their Bridge (whose sensors and location run only while seen). */
     private val shown = linkedMapOf<NshView, ViewBridge?>()
@@ -50,7 +51,7 @@ class NshMiniAppScreen(
     private val editButton: TextView by lazy { editWithChatButton() }
     private val liveViews = mutableSetOf<View>()
 
-    private inner class View(val nsh: NshView, val bridge: ViewBridge?, val spec: ViewSpec) : MiniAppView {
+    private inner class View(val nsh: NshView, val bridge: ViewBridge?, val spec: ViewSpec, val storage: ViewStorage?) : MiniAppView {
         override fun load(bundle: File): Boolean {
             val start = System.nanoTime()
             val loaded = nsh.loadBundleFile(bundle)
@@ -77,6 +78,8 @@ class NshMiniAppScreen(
         }
         override fun handleBack() = nsh.handleBack()
         override fun destroy() {
+            // Its databases close before anything the Host does to its data folder next (Keep, Discard, a Draft copy).
+            storage?.close()
             bridge?.close()
             // An NSH BackHandler can decline Back and call the Activity while NSH is applying
             // a batch. The screen is already detached. Keep its native handle through afterBatch.
@@ -129,11 +132,12 @@ class NshMiniAppScreen(
         // Grants first, before anything can run: only the Mini App's morph0.* calls (MiniAppGrants).
         check(nsh.setGrantedCapabilities(spec.grants)) { "Mini App grants rejected" }
         nsh.setStorageDirectory(spec.storageDir)
-        // Its own router, over its own data folder: localStorage (#28), fetch behind consent (#33), and
-        // nothing of the Host's.
+        // Its own router, over its own data folder: localStorage (#28), fetch behind consent (#33), files and
+        // SQLite (#60), and nothing of the Host's.
         val viewBridge = bridge?.open(spec.app, spec.capabilities) { name, data -> nsh.send(name, data) }
-        val view = View(nsh, viewBridge, spec)
-        miniAppRouter(spec.storageDir, io, viewBridge?.network, viewBridge?.sensors, viewBridge?.location, viewBridge?.sms)
+        val viewStorage = storage?.view(spec.storageDir)
+        val view = View(nsh, viewBridge, spec, viewStorage)
+        miniAppRouter(spec.storageDir, io, viewBridge?.network, viewBridge?.sensors, viewBridge?.location, viewBridge?.sms, viewStorage)
             .installOn(NshViewTarget(nsh) { view in liveViews })
         liveViews.add(view)
         return view

@@ -345,13 +345,25 @@ fn morph0_imports_become_reads_of_the_bridge_module_in_every_file() {
     assert_eq!((source.as_str(), src_line), ("App.tsx", 4));
 }
 
+/// `files`, `sqlite` and `StorageError` (#60) link like the Bridge's other exports; the type-only names of
+/// morph0.d.ts (`Database`, `Row`, `FileInfo`) vanish when compiled, so they never reach the export check.
+#[test]
+fn morph0_storage_imports_link() {
+    let app = "import { mount, Text } from \"nsh\";\nimport { files, sqlite, StorageError } from \"morph0\";\nimport type { Database, Row, FileInfo } from \"morph0\";\nlet db: Database | null = null;\nconst rows: Row[] = [];\nconst info: FileInfo | null = null;\nmount(() => <Text>{String(files) + String(sqlite) + String(StorageError) + String(db) + rows.length + String(info)}</Text>);\n";
+    let (code, _) = bundle(&build(&files(&[("App.tsx", app)])));
+    for name in ["files", "sqlite", "StorageError"] {
+        assert!(code.contains(&format!("const {name} = __morph0_bridge.module[\"{name}\"];")), "{code}");
+    }
+    assert!(!code.contains("Database"), "{code}");
+}
+
 #[test]
 fn a_name_morph0_does_not_export_is_an_error_at_the_import() {
     let app = "import { sensors, camera } from \"morph0\";\nconsole.log(sensors, camera);\n";
     let e = errors(&build(&files(&[("App.tsx", app)])));
     assert_eq!(e.len(), 1, "{e:?}");
     assert_eq!((e[0].0.as_str(), e[0].1, e[0].2), ("App.tsx", 1, 19));
-    assert_eq!(e[0].3, "'morph0' has no export named 'camera' (it exports: CapabilityError, location, sensors, sms)");
+    assert_eq!(e[0].3, "'morph0' has no export named 'camera' (it exports: CapabilityError, StorageError, files, location, sensors, sms, sqlite)");
     let lib = "export { camera } from \"morph0\";\n";
     let e = errors(&build(&files(&[("App.tsx", "import { camera } from \"./lib\";\nconsole.log(camera);\n"), ("lib.ts", lib)])));
     assert!(e.iter().any(|(p, l, _, m)| p == "lib.ts" && *l == 1 && m.contains("no export named 'camera'")), "{e:?}");

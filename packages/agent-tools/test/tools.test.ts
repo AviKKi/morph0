@@ -5,7 +5,7 @@ import { describe, expect, test } from "nsh/test";
 import { AGENT_TOOL_NAMES, STARTER_APP_TSX } from "@morph0/contracts";
 import type { AttachmentMetadata, AttachmentMime, Builder, CommandResult, Json, ModelCapabilities, RunResult, Runtime, ToolResult } from "@morph0/contracts";
 import { agentToolsContract } from "@morph0/contracts/contract";
-import { FAKE_JPEG_BASE64, FakeAppStore, FakeArtifacts, FakeAttachments, FakeBuilder, FakeExecution, FakeRuntime } from "@morph0/contracts/fakes";
+import { FAKE_JPEG_BASE64, FakeAppData, FakeAppStore, FakeArtifacts, FakeAttachments, FakeBuilder, FakeExecution, FakeRuntime } from "@morph0/contracts/fakes";
 import { createAgentTools, NSH_DOCS } from "../index";
 import type { AgentToolsDeps } from "../index";
 
@@ -14,11 +14,13 @@ agentToolsContract("createAgentTools over fakes", () => {
   const builder = new FakeBuilder();
   const runtime = new FakeRuntime(apps, builder);
   const execution = new FakeExecution(apps);
+  const appData = new FakeAppData();
   let confirm = true;
   return {
     apps,
     execution,
-    toolsFor: (conversationId) => createAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId, confirmDiscard: async () => confirm, execution }).tools,
+    appData,
+    toolsFor: (conversationId) => createAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId, confirmDiscard: async () => confirm, execution, appData }).tools,
     writeData: (id, version, key, value) => apps.writeData(id, version, key, value),
     answerDiscard: (answer) => (confirm = answer),
   };
@@ -779,5 +781,104 @@ describe("list_artifacts, inspect_attachment of a generated file, and execute_py
     await expect(tools.inspect_attachment.execute("t1", { id: "art-z9-zzz", kind: "text" })).rejects.toThrow("No generated file art-z9-zzz");
     await expect(tools.inspect_attachment.execute("t2", { id: ids[0], kind: "pdf_pages", pages: [1] })).rejects.toThrow("list_artifacts");
     await expect(world().tools.inspect_attachment.execute("t3", { id: ids[0], kind: "text" })).rejects.toThrow("aren't available");
+  });
+});
+
+describe("app_files and app_sql", () => {
+  async function withData(overrides: Partial<AgentToolsDeps> = {}) {
+    const appData = new FakeAppData();
+    const w = await withApp({ appData, ...overrides });
+    return { ...w, appData };
+  }
+  const files = (w: { tools: any }, params: Record<string, unknown>) => w.tools.app_files.execute("f", { app: "budget-tracker", version: "draft", ...params });
+  const sql = (w: { tools: any }, params: Record<string, unknown>) => w.tools.app_sql.execute("s", { app: "budget-tracker", version: "draft", db: "notes", ...params });
+
+  test("each op answers in words for the Agent and details for the card", async () => {
+    const w = await withData();
+    expect(text(await files(w, { op: "list" }))).toBe("No files in the draft data yet.");
+    const wrote = await files(w, { op: "write", path: "notes/today.txt", content: "héllo" });
+    expect(text(wrote)).toBe("Wrote notes/today.txt (6 bytes) in budget-tracker's Draft data.");
+    expect(wrote.details).toEqual({ app: "budget-tracker", version: "draft", op: "write", path: "notes/today.txt", bytes: 6 });
+    expect(text(await files(w, { op: "write", path: "notes/today.txt", content: "!", append: true }))).toBe("Appended to notes/today.txt (1 bytes) in budget-tracker's Draft data.");
+    expect(text(await files(w, { op: "write", path: "blob.bin", content: "AAEC/w==", encoding: "base64", version: "stable" }))).toBe("Wrote blob.bin (4 bytes) in budget-tracker's persistent data.");
+    expect(text(await files(w, { op: "list" }))).toBe("notes/\nnotes/today.txt  7 B");
+    const read = await files(w, { op: "read", path: "notes/today.txt" });
+    expect(text(read)).toBe("héllo!");
+    expect(read.details).toEqual({ app: "budget-tracker", version: "draft", op: "read", path: "notes/today.txt", bytes: 7 });
+    expect(text(await files(w, { op: "read", path: "blob.bin", encoding: "base64", version: "stable" }))).toBe("base64:AAEC/w==");
+    const deleted = await files(w, { op: "delete", path: "notes", recursive: true });
+    expect([text(deleted), (deleted.details as any).deleted]).toEqual(["Deleted notes.", true]);
+    expect(text(await files(w, { op: "delete", path: "notes" }))).toBe("Nothing at notes.");
+  });
+
+  test("a read that doesn't reach the end says where to go on", async () => {
+    const w = await withData();
+    await w.appData.write("budget-tracker", "draft", "big.txt", "x".repeat(70 * 1024), { encoding: "utf8" });
+    expect(text(await files(w, { op: "read", path: "big.txt" }))).toContain("[bytes 0–65536 of 71680; read on with offset 65536]");
+    expect(text(await files(w, { op: "read", path: "big.txt", offset: 65536 }))).toBe("x".repeat(6144));
+  });
+
+  test("missing path or content is a clear error, before anything is sent", async () => {
+    const w = await withData();
+    await expect(files(w, { op: "read" })).rejects.toThrow("app_files read needs a path.");
+    await expect(files(w, { op: "write", path: "a.txt" })).rejects.toThrow("app_files write needs content");
+    expect(w.appData.area("budget-tracker", "draft").size).toBe(0);
+  });
+
+  test("writes, deletes and SQL take the edit lock; lists and reads don't", async () => {
+    const w = await withData();
+    await w.appData.write("budget-tracker", "draft", "a.txt", "a", { encoding: "utf8" });
+    // This turn's Conversation (c1, which created it) holds the edit lock; another Conversation's turn:
+    const fresh = createAgentTools({ apps: w.apps, builder: new FakeBuilder(), runtime: new FakeRuntime(w.apps, new FakeBuilder()), writeData: async () => {}, conversationId: "c2", confirmDiscard: async () => true, appData: w.appData });
+    expect(text(await files(fresh, { op: "list" }))).toContain("a.txt");
+    expect(text(await files(fresh, { op: "read", path: "a.txt" }))).toBe("a");
+    const busy = "Budget Tracker is being edited in another Conversation";
+    await expect(files(fresh, { op: "write", path: "b.txt", content: "b" })).rejects.toThrow(busy);
+    await expect(files(fresh, { op: "delete", path: "a.txt" })).rejects.toThrow(busy);
+    await expect(sql(fresh, { sql: "SELECT 1" })).rejects.toThrow(busy);
+    expect(w.appData.sqlRequests).toEqual([]);
+  });
+
+  test("Kotlin's refusals reach the Agent as they are", async () => {
+    const w = await withData();
+    w.appData.running.add("budget-tracker/draft");
+    await expect(files(w, { op: "write", path: "a.txt", content: "a" })).rejects.toThrow("This version is running. Close it or wait for its preview run to end, then try again.");
+    await expect(files(w, { op: "read", path: "nope.txt" })).rejects.toThrow('No file "nope.txt" in the Draft data.');
+  });
+
+  test("SQL rows are JSON objects, one per line, cut with a note; changes are counted; blobs show their size", async () => {
+    const w = await withData();
+    w.appData.sqlScript.push({ columns: ["n", "data", "big"], rows: [[1, { $bytes: 4 }, { $bigint: "9007199254740993" }]] });
+    const rows = await sql(w, { sql: "SELECT count(*) AS n, data, big FROM notes", params: [1] });
+    expect(text(rows)).toBe('{"n":1,"data":{"$bytes":4},"big":{"$bigint":"9007199254740993"}}');
+    expect(rows.details).toEqual({ app: "budget-tracker", version: "draft", db: "notes", rows: 1 });
+    expect(w.appData.sqlRequests).toEqual([{ app: "budget-tracker", version: "draft", db: "notes", sql: "SELECT count(*) AS n, data, big FROM notes", params: [1] }]);
+    w.appData.sqlScript.push({ changes: 2, lastInsertRowid: 7 });
+    const changed = await sql(w, { sql: "DELETE FROM notes" });
+    expect([text(changed), (changed.details as any).changes]).toEqual(["OK: 2 rows changed (last insert rowid 7).", 2]);
+    w.appData.sqlScript.push({ columns: ["x"], rows: Array.from({ length: 100 }, (_, i) => ["y".repeat(400) + i]), truncated: true });
+    const cut = text(await sql(w, { sql: "SELECT x FROM notes" }));
+    expect(cut).toContain("rows shown; add LIMIT/OFFSET)");
+    expect(cut.length < 17 * 1024).toBe(true);
+    w.appData.sqlScript.push({ columns: ["x"], rows: [["a"]], truncated: true });
+    expect(text(await sql(w, { sql: "SELECT x FROM notes" }))).toBe('{"x":"a"}\n(more rows: add LIMIT/OFFSET)');
+    w.appData.sqlScript.push({ columns: ["x"], rows: [] });
+    expect(text(await sql(w, { sql: "SELECT x FROM notes WHERE 0" }))).toBe("No rows.");
+  });
+
+  test("without the Host's appData both tools say they're unavailable", async () => {
+    const w = await withApp();
+    await expect(files(w, { op: "list" })).rejects.toThrow("Mini App files aren't available on this Host.");
+    await expect(sql(w, { sql: "SELECT 1" })).rejects.toThrow("Mini App files aren't available on this Host.");
+  });
+
+  test("after the stopping rule, changes are refused like write_data; reads still answer", async () => {
+    const w = await withData();
+    await w.tools.write_file.execute("w", { app: w.id, path: "App.tsx", content: `import { mount, Text } from "nsh";\nthrow new Error("boom-marker");\nmount(() => <Text>x</Text>);\n` });
+    w.runtime.scriptView(w.id, { throws: { message: "Error: boom", marker: "boom-marker" } });
+    for (let i = 0; i < 5; i++) await w.tools.run_draft.execute(`r${i}`, { app: w.id });
+    await expect(files(w, { op: "write", path: "a.txt", content: "a" })).rejects.toThrow("Stopped after 5 failed build/run cycles");
+    await expect(sql(w, { sql: "DELETE FROM t" })).rejects.toThrow("Stopped after 5 failed build/run cycles");
+    expect(text(await files(w, { op: "list" }))).toBe("No files in the draft data yet.");
   });
 });

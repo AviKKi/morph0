@@ -7,6 +7,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * What a Mini App view's JS reaches in Kotlin: its own router, installed on its NshView, answering only
@@ -34,6 +35,18 @@ class MiniAppCallsTest {
         val handlers = view("apps/budget/data").handlers.keys
         assertEquals(setOf("morph0.storage.load", "morph0.storage.set", "morph0.storage.remove", "morph0.storage.clear"), handlers)
         for (name in handlers) assertEquals(name, "bridge", HostCallSchemas.owner(name))
+    }
+
+    @Test
+    fun `with its storage a view answers files and sqlite too, over its own folder`() {
+        val dir = File(root, "apps/budget/data").apply { mkdirs() }
+        val storage = AppStorage({ it.run() }, { it.run() }, ReentrantLock(), JdbcSqlEngine, JvmFileAccess)
+        val view = FakeHostView().also { miniAppRouter(dir, { it.run() }, null, storage = storage.view(dir)).installOn(it) }
+        assertEquals(STORAGE_CALLS.toSet() + setOf("morph0.storage.load", "morph0.storage.set", "morph0.storage.remove", "morph0.storage.clear"), view.handlers.keys)
+        for (name in view.handlers.keys) assertEquals(name, "bridge", HostCallSchemas.owner(name))
+        view.ask("morph0.files.write", mapOf("path" to "a.txt", "data" to "hi", "encoding" to "utf8", "append" to false))
+        assertEquals(mapOf("ok" to true, "value" to null), view.ask("morph0.files.stat", mapOf("path" to "nope")).resolved)
+        assertEquals("hi", File(dir, "files/a.txt").readText())
     }
 
     @Test

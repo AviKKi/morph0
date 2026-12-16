@@ -1,6 +1,6 @@
 // Every fake in `@morph0/contracts/fakes` passes the same contract suite its real implementation will.
 import { describe, expect, test } from "nsh/test";
-import { FakeArtifacts, fakeAgentToolsWorld, FakeAppStore, FakeBuilder, FakeExecution, fakeAppStoreWorld, fakeRuntimeWorld, fakeTurnRunnerWorld, fakeConversationStoreWorld, FakeHostFiles, FakeTokenStore, fakeProviderAuthWorld } from "../src/fakes";
+import { FakeAppData, FakeArtifacts, fakeAgentToolsWorld, FakeAppStore, FakeBuilder, FakeExecution, fakeAppStoreWorld, fakeRuntimeWorld, fakeTurnRunnerWorld, fakeConversationStoreWorld, FakeHostFiles, FakeTokenStore, fakeProviderAuthWorld } from "../src/fakes";
 import { ARTIFACT_ID } from "../src/artifacts";
 import { agentToolsContract, appStoreContract, builderContract, runtimeContract, turnRunnerContract, conversationStoreContract, hostFilesContract, providerAuthContract, tokenStoreContract } from "../src/contract";
 
@@ -93,5 +93,41 @@ describe("FakeExecution.runCommand", () => {
     const during = new AbortController();
     execution.onCommand = () => during.abort();
     expect((await execution.runCommand(request, during.signal)).status).toBe("cancelled");
+  });
+});
+
+describe("FakeAppData", () => {
+  test("keeps each version's files apart, lists every level sorted, and reads text or base64 from an offset", async () => {
+    const data = new FakeAppData();
+    await data.write("budget", "draft", "notes/today.txt", "hello", { encoding: "utf8" });
+    await data.write("budget", "draft", "notes/today.txt", " there", { encoding: "utf8", append: true });
+    await data.write("budget", "draft", "blob.bin", "AAEC/w==", { encoding: "base64" });
+    expect(await data.list("budget", "draft")).toEqual({
+      entries: [
+        { path: "blob.bin", type: "file", size: 4, modified: 0 },
+        { path: "notes", type: "directory", size: 0, modified: 0 },
+        { path: "notes/today.txt", type: "file", size: 11, modified: 0 },
+      ],
+      truncated: false,
+    });
+    expect(await data.list("budget", "stable")).toEqual({ entries: [], truncated: false });
+    expect(await data.read("budget", "draft", "notes/today.txt", { encoding: "utf8", offset: 6 })).toEqual({ data: "there", encoding: "utf8", size: 11, offset: 6, bytesRead: 5 });
+    expect((await data.read("budget", "draft", "blob.bin", { encoding: "base64" })).data).toBe("AAEC/w==");
+    await expect(data.read("budget", "stable", "blob.bin", { encoding: "utf8" })).rejects.toThrow("No file");
+    await expect(data.read("budget", "draft", "../x", { encoding: "utf8" })).rejects.toThrow("Invalid path");
+  });
+
+  test("delete needs recursive for a directory; a running version refuses changes; sql plays its script", async () => {
+    const data = new FakeAppData();
+    await data.write("budget", "draft", "a/b.txt", "x", { encoding: "utf8" });
+    await expect(data.delete("budget", "draft", "a")).rejects.toThrow("recursive");
+    expect(await data.delete("budget", "draft", "a", true)).toBe(true);
+    expect(await data.delete("budget", "draft", "a")).toBe(false);
+    data.running.add("budget/draft");
+    await expect(data.write("budget", "draft", "a.txt", "x", { encoding: "utf8" })).rejects.toThrow("This version is running");
+    await expect(data.sql("budget", "draft", "notes", "SELECT 1")).rejects.toThrow("This version is running");
+    data.sqlScript.push({ columns: ["n"], rows: [[1]] });
+    expect(await data.sql("budget", "stable", "notes", "SELECT ?", [1])).toEqual({ columns: ["n"], rows: [[1]], truncated: false, changes: 0, lastInsertRowid: 0 });
+    expect(data.sqlRequests).toEqual([{ app: "budget", version: "stable", db: "notes", sql: "SELECT ?", params: [1] }]);
   });
 });

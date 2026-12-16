@@ -5,6 +5,8 @@ import { COMMAND_FIELDS, COMMAND_NAMES, MAX_COMMAND_TIMEOUT_MS, MIN_COMMAND_TIME
 import { ATTACHMENT_ID, MAX_INSPECT_CSV_ROWS, MAX_INSPECT_TEXT_LINES, MAX_PDF_PAGES_PER_CALL } from "./attachments";
 import { ARTIFACT_ID } from "./artifacts";
 import { MAX_PYTHON_ARGS, MAX_PYTHON_CODE, MAX_PYTHON_TIMEOUT_MS } from "./execution";
+import { MAX_AGENT_WRITE_CHARS, MAX_APP_PATH_BYTES, MAX_SQL_LENGTH, MAX_SQL_PARAMS } from "./app-data";
+import type { AppSqlParam } from "./app-data";
 import type { CommandRequest } from "./command";
 import type { AppIcon, Capability, Version } from "./apps";
 import type { Json } from "./json";
@@ -50,6 +52,18 @@ export interface AgentToolParams {
   read_logs: { app: string; version: Version; lines?: number };
   read_data: { app: string; version: Version; key?: string };
   write_data: MiniAppDataUpdate;
+  app_files: {
+    app: string;
+    version: Version;
+    op: "list" | "read" | "write" | "delete";
+    path?: string;
+    content?: string;
+    encoding?: "utf8" | "base64";
+    append?: boolean;
+    offset?: number;
+    recursive?: boolean;
+  };
+  app_sql: { app: string; version: Version; db: string; sql: string; params?: AppSqlParam[] };
   nsh_docs: { topics: string[] };
   propose_keep: { app: string };
   discard_draft: { app: string };
@@ -264,6 +278,42 @@ export const AGENT_TOOLS: { readonly [K in AgentToolName]: { readonly descriptio
         key: { type: "string" },
         expected: { type: ["string", "null"] },
         value: { type: ["string", "null"] },
+      },
+    },
+  },
+  app_files: {
+    description:
+      "List, read, write or delete a Mini App's own files (its `files` area, databases included). version draft is the Draft data (needs a Draft), stable the persistent data. op list: path (default the root), every level. op read: path, up to 64 KB of text from offset (bytes); encoding base64 for binary (48 KB). op write: path and content (encoding utf8 or base64), append to add to the end. op delete: path, recursive for a non-empty directory. write and delete are refused while that version is running.",
+    parameters: {
+      type: "object",
+      required: ["app", "version", "op"],
+      additionalProperties: false,
+      properties: {
+        app,
+        version,
+        op: { enum: ["list", "read", "write", "delete"] },
+        path: { type: "string", maxLength: MAX_APP_PATH_BYTES, description: "Relative to the Mini App's files: notes/today.txt." },
+        content: { type: "string", maxLength: MAX_AGENT_WRITE_CHARS },
+        encoding: { enum: ["utf8", "base64"] },
+        append: { type: "boolean" },
+        offset: { type: "integer", minimum: 0 },
+        recursive: { type: "boolean" },
+      },
+    },
+  },
+  app_sql: {
+    description:
+      'Run SQL on one of a Mini App\'s SQLite databases (db: its file, ".db" added if missing; app_files list shows them). Several ;-separated statements without params run in one transaction; with params, one statement with ? placeholders. Returns the last statement\'s rows (100 at most) or its change count. No ATTACH, BEGIN/COMMIT or PRAGMAs outside the safe few. Refused while that version is running.',
+    parameters: {
+      type: "object",
+      required: ["app", "version", "db", "sql"],
+      additionalProperties: false,
+      properties: {
+        app,
+        version,
+        db: { type: "string", minLength: 1, maxLength: MAX_APP_PATH_BYTES },
+        sql: { type: "string", minLength: 1, maxLength: MAX_SQL_LENGTH },
+        params: { type: "array", maxItems: MAX_SQL_PARAMS, items: { type: ["string", "number", "boolean", "null"] } },
       },
     },
   },

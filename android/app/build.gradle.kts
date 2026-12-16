@@ -27,7 +27,11 @@ android {
         versionName = "0.0.1"
         // nsh.aar ships arm64 only in practice for Morph0 (Pixel 8 emulator, mid-range phones).
         ndk { abiFilters += "arm64-v8a" }
+        // The platform's own JUnit 3 runner: no AndroidX (src/androidTest, Android's SQLite and file checks on a device).
+        testInstrumentationRunner = "android.test.InstrumentationTestRunner"
     }
+    useLibrary("android.test.runner")
+    useLibrary("android.test.base")
     buildFeatures { buildConfig = true }
     buildTypes {
         release {
@@ -53,6 +57,7 @@ dependencies {
     // org.json for JVM tests: Android ships it (AttachmentStore's ref.json), the unit-test android.jar only stubs it.
     testImplementation(libs.orgjson)
     testImplementation(project(":contracts"))
+    testImplementation(libs.sqlite.jdbc)
 }
 
 /** Prebuilds the Host UI (host/, TSX) with the pinned NSH CLI into assets/host/. */

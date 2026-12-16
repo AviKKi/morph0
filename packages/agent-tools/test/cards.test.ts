@@ -101,3 +101,26 @@ describe("artifact cards", () => {
     expect(doneCard("inspect_attachment", { id: "art-m1-aaa", kind: "csv" }, { isError: false, text: "", details: { artifactId: "art-m1-aaa", name: "report.csv", startRow: 0, rows: 5 } }).text).toBe("Read `report.csv` rows 1–5");
   });
 });
+
+describe("app_files and app_sql cards", () => {
+  test("running: what each op touches, never the Mini App card", () => {
+    expect(runningCard("app_files", { app: "budget", version: "draft", op: "list" })).toEqual({ text: "Listing app files…", problem: false, app: null });
+    expect(runningCard("app_files", { app: "budget", version: "draft", op: "read", path: "a.txt" }).text).toBe("Reading `a.txt`…");
+    expect(runningCard("app_files", { app: "budget", version: "draft", op: "write", path: "a.txt" }).text).toBe("Writing `a.txt`…");
+    expect(runningCard("app_files", { app: "budget", version: "draft", op: "delete", path: "a.txt" }).text).toBe("Deleting `a.txt`…");
+    expect(runningCard("app_sql", { app: "budget", version: "stable", db: "notes", sql: "SELECT 1" })).toEqual({ text: "Running SQL on `notes`…", problem: false, app: null });
+  });
+
+  test("done, from the args and stored details alone; a failure is a problem card", () => {
+    const done = (name: string, args: Json, details: Json) => doneCard(name, args, { isError: false, text: "", details });
+    expect(done("app_files", { app: "budget", version: "draft", op: "list" }, { count: 2 })).toEqual({ text: "Listed the draft files", problem: false, app: null });
+    expect(done("app_files", { app: "budget", version: "draft", op: "read", path: "a.txt" }, { bytes: 3 }).text).toBe("Read `a.txt`");
+    expect(done("app_files", { app: "budget", version: "draft", op: "write", path: "a.txt" }, { app: "budget", bytes: 3 })).toEqual({ text: "Wrote `a.txt` in Draft data", problem: false, app: null });
+    expect(done("app_files", { app: "budget", version: "stable", op: "write", path: "a.txt" }, {}).text).toBe("Wrote `a.txt` in persistent data");
+    expect(done("app_files", { app: "budget", version: "draft", op: "delete", path: "a.txt" }, { deleted: true }).text).toBe("Deleted `a.txt`");
+    expect(done("app_sql", { app: "budget", version: "draft", db: "notes" }, { rows: 3 }).text).toBe("Ran SQL on `notes`: 3 rows");
+    expect(done("app_sql", { app: "budget", version: "draft", db: "notes" }, { changes: 2 }).text).toBe("Ran SQL on `notes`: 2 changed");
+    expect(doneCard("app_sql", { db: "notes" }, { isError: true, text: "This version is running.", details: null })).toEqual({ text: "Couldn't run SQL on `notes`: This version is running.", problem: true, app: null });
+    expect(doneCard("app_files", { op: "write", path: "a.txt" }, { isError: true, text: "Invalid path.", details: null }).text).toBe("Couldn't write `a.txt`: Invalid path.");
+  });
+});

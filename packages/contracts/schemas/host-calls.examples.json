@@ -4456,6 +4456,1466 @@
           {}
         ]
       }
+    },
+    "morph0.files.read": {
+      "request": {
+        "valid": [
+          {
+            "path": "notes/today.txt",
+            "encoding": "utf8"
+          },
+          {
+            "path": "big.bin",
+            "encoding": "base64",
+            "offset": 0,
+            "length": 8388608
+          },
+          {
+            "path": "../x",
+            "encoding": "utf8"
+          }
+        ],
+        "invalid": [
+          {
+            "path": "a"
+          },
+          {
+            "path": "a",
+            "encoding": "latin1"
+          },
+          {
+            "path": "a",
+            "encoding": "utf8",
+            "offset": -1
+          },
+          {
+            "path": 1,
+            "encoding": "utf8"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": "hello"
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "not_found",
+              "message": "No file \"a.txt\".",
+              "path": "a.txt"
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": null
+          },
+          {
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "x"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io"
+            }
+          }
+        ]
+      }
+    },
+    "morph0.files.write": {
+      "request": {
+        "valid": [
+          {
+            "path": "notes/today.txt",
+            "data": "hi",
+            "encoding": "utf8",
+            "append": false
+          },
+          {
+            "path": "blob.bin",
+            "data": "AAEC/w==",
+            "encoding": "base64",
+            "append": true
+          }
+        ],
+        "invalid": [
+          {
+            "path": "a",
+            "data": "x",
+            "encoding": "utf8"
+          },
+          {
+            "path": "a",
+            "data": [
+              0,
+              0
+            ],
+            "encoding": "utf8",
+            "append": false
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "quota",
+              "message": "This Mini App's files and databases would pass 100 MiB.",
+              "path": "big.bin"
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": 1
+          },
+          {
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "x"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io"
+            }
+          }
+        ]
+      }
+    },
+    "morph0.files.list": {
+      "request": {
+        "valid": [
+          {
+            "path": "",
+            "recursive": false
+          },
+          {
+            "path": "photos",
+            "recursive": true
+          }
+        ],
+        "invalid": [
+          {
+            "path": ""
+          },
+          {
+            "recursive": true
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": []
+          },
+          {
+            "ok": true,
+            "value": [
+              {
+                "name": "today.txt",
+                "path": "notes/today.txt",
+                "type": "file",
+                "size": 12,
+                "modified": 1764633600000
+              },
+              {
+                "name": "notes",
+                "path": "notes",
+                "type": "directory",
+                "size": 0,
+                "modified": 1
+              }
+            ]
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "not_a_directory",
+              "message": "x",
+              "path": "a.txt"
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": [
+              {
+                "name": "today.txt",
+                "path": "notes/today.txt",
+                "type": "link",
+                "size": 12,
+                "modified": 1764633600000
+              }
+            ]
+          },
+          {
+            "ok": true,
+            "value": [
+              {
+                "name": "today.txt",
+                "path": "notes/today.txt",
+                "type": "file",
+                "size": -1,
+                "modified": 1764633600000
+              }
+            ]
+          },
+          {
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "x"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io"
+            }
+          }
+        ]
+      }
+    },
+    "morph0.files.stat": {
+      "request": {
+        "valid": [
+          {
+            "path": ""
+          },
+          {
+            "path": "a.txt"
+          }
+        ],
+        "invalid": [
+          {},
+          {
+            "path": null
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": null
+          },
+          {
+            "ok": true,
+            "value": {
+              "name": "today.txt",
+              "path": "notes/today.txt",
+              "type": "file",
+              "size": 12,
+              "modified": 1764633600000
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "invalid_path",
+              "message": "x",
+              "path": "/a"
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": false
+          },
+          {
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "x"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io"
+            }
+          }
+        ]
+      }
+    },
+    "morph0.files.mkdir": {
+      "request": {
+        "valid": [
+          {
+            "path": "photos/2026"
+          }
+        ],
+        "invalid": [
+          {
+            "path": "a",
+            "recursive": true
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "exists",
+              "message": "x",
+              "path": "a"
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": true
+          },
+          {
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "x"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io"
+            }
+          }
+        ]
+      }
+    },
+    "morph0.files.move": {
+      "request": {
+        "valid": [
+          {
+            "from": "a.txt",
+            "to": "b/a.txt"
+          }
+        ],
+        "invalid": [
+          {
+            "from": "a.txt"
+          },
+          {
+            "path": "a",
+            "to": "b"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "exists",
+              "message": "x",
+              "path": "b"
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": "b"
+          },
+          {
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "x"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io"
+            }
+          }
+        ]
+      }
+    },
+    "morph0.files.delete": {
+      "request": {
+        "valid": [
+          {
+            "path": "a.txt",
+            "recursive": false
+          },
+          {
+            "path": "photos",
+            "recursive": true
+          }
+        ],
+        "invalid": [
+          {
+            "path": "a"
+          },
+          {
+            "path": "a",
+            "recursive": "yes"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": true
+          },
+          {
+            "ok": true,
+            "value": false
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "not_empty",
+              "message": "x",
+              "path": "photos"
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": null
+          },
+          {
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "x"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io"
+            }
+          }
+        ]
+      }
+    },
+    "morph0.sqlite.open": {
+      "request": {
+        "valid": [
+          {
+            "db": "budget"
+          },
+          {
+            "db": "dbs/2024.db"
+          }
+        ],
+        "invalid": [
+          {},
+          {
+            "name": "budget"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": {
+              "name": "budget.db"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "invalid_path",
+              "message": "x",
+              "path": "../x"
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": "budget.db"
+          },
+          {
+            "ok": true,
+            "value": {
+              "name": "a",
+              "path": "b"
+            }
+          },
+          {
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "x"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io"
+            }
+          }
+        ]
+      }
+    },
+    "morph0.sqlite.exec": {
+      "request": {
+        "valid": [
+          {
+            "db": "budget.db",
+            "sql": "CREATE TABLE t (x); CREATE INDEX i ON t (x)"
+          }
+        ],
+        "invalid": [
+          {
+            "db": "budget.db"
+          },
+          {
+            "db": "budget.db",
+            "sql": "x",
+            "params": []
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "sqlite",
+              "message": "near \"CREAT\": syntax error",
+              "path": "budget.db"
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": []
+          },
+          {
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "x"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io"
+            }
+          }
+        ]
+      }
+    },
+    "morph0.sqlite.query": {
+      "request": {
+        "valid": [
+          {
+            "db": "budget.db",
+            "sql": "SELECT * FROM t WHERE id = ?",
+            "params": [
+              1
+            ],
+            "rows": "all"
+          },
+          {
+            "db": "budget.db",
+            "sql": "INSERT INTO t VALUES (?, ?, ?, ?, ?, ?)",
+            "params": [
+              null,
+              1.5,
+              "x",
+              true,
+              {
+                "$blob": "AAE="
+              },
+              {
+                "$bigint": "-9007199254740993"
+              }
+            ],
+            "rows": "none"
+          },
+          {
+            "db": "budget.db",
+            "sql": "SELECT 1",
+            "params": [],
+            "rows": "first"
+          }
+        ],
+        "invalid": [
+          {
+            "db": "budget.db",
+            "sql": "SELECT 1",
+            "params": [],
+            "rows": "some"
+          },
+          {
+            "db": "budget.db",
+            "sql": "SELECT ?",
+            "params": [
+              {
+                "$bigint": "1.5"
+              }
+            ],
+            "rows": "all"
+          },
+          {
+            "db": "budget.db",
+            "sql": "SELECT ?",
+            "params": [
+              {
+                "$blob": "not base64!"
+              }
+            ],
+            "rows": "all"
+          },
+          {
+            "db": "budget.db",
+            "sql": "SELECT ?",
+            "params": {
+              "name": 1
+            },
+            "rows": "all"
+          },
+          {
+            "db": "budget.db",
+            "sql": "SELECT ?",
+            "params": [
+              {
+                "$real": "NaN"
+              }
+            ],
+            "rows": "all"
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": {
+              "columns": [
+                "id",
+                "body"
+              ],
+              "rows": [
+                [
+                  1,
+                  "Coffee"
+                ],
+                [
+                  {
+                    "$bigint": "9007199254740993"
+                  },
+                  {
+                    "$blob": "AAEC/w=="
+                  }
+                ],
+                [
+                  {
+                    "$real": "Infinity"
+                  },
+                  null
+                ]
+              ],
+              "changes": 0,
+              "lastInsertRowid": 3
+            }
+          },
+          {
+            "ok": true,
+            "value": {
+              "columns": [],
+              "rows": [],
+              "changes": 1,
+              "lastInsertRowid": {
+                "$bigint": "-9007199254740993"
+              }
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "too_large",
+              "message": "x",
+              "path": "budget.db"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "unsupported",
+              "message": "x",
+              "path": "budget.db"
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": {
+              "columns": [
+                "id",
+                "body"
+              ],
+              "rows": [
+                [
+                  1,
+                  "Coffee"
+                ],
+                [
+                  {
+                    "$bigint": "9007199254740993"
+                  },
+                  {
+                    "$blob": "AAEC/w=="
+                  }
+                ],
+                [
+                  {
+                    "$real": "Infinity"
+                  },
+                  null
+                ]
+              ],
+              "changes": -1,
+              "lastInsertRowid": 3
+            }
+          },
+          {
+            "ok": true,
+            "value": {
+              "columns": [
+                "id",
+                "body"
+              ],
+              "rows": [
+                [
+                  {
+                    "$real": "1"
+                  }
+                ]
+              ],
+              "changes": 0,
+              "lastInsertRowid": 3
+            }
+          },
+          {
+            "ok": true,
+            "value": {
+              "columns": [],
+              "rows": []
+            }
+          },
+          {
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "x"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io"
+            }
+          }
+        ]
+      }
+    },
+    "morph0.sqlite.batch": {
+      "request": {
+        "valid": [
+          {
+            "db": "budget.db",
+            "statements": [
+              {
+                "sql": "INSERT INTO t VALUES (?)",
+                "params": [
+                  1
+                ]
+              },
+              {
+                "sql": "SELECT * FROM t",
+                "params": []
+              }
+            ]
+          }
+        ],
+        "invalid": [
+          {
+            "db": "budget.db",
+            "statements": []
+          },
+          {
+            "db": "budget.db",
+            "statements": [
+              "SELECT 1"
+            ]
+          },
+          {
+            "db": "budget.db",
+            "statements": [
+              {
+                "sql": "SELECT 1"
+              }
+            ]
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": [
+              {
+                "columns": [],
+                "rows": [],
+                "changes": 1,
+                "lastInsertRowid": {
+                  "$bigint": "-9007199254740993"
+                }
+              },
+              {
+                "columns": [
+                  "id",
+                  "body"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "Coffee"
+                  ],
+                  [
+                    {
+                      "$bigint": "9007199254740993"
+                    },
+                    {
+                      "$blob": "AAEC/w=="
+                    }
+                  ],
+                  [
+                    {
+                      "$real": "Infinity"
+                    },
+                    null
+                  ]
+                ],
+                "changes": 0,
+                "lastInsertRowid": 3
+              }
+            ]
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "sqlite",
+              "message": "NOT NULL constraint failed: t.x",
+              "path": "budget.db"
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": {
+              "columns": [],
+              "rows": [],
+              "changes": 1,
+              "lastInsertRowid": {
+                "$bigint": "-9007199254740993"
+              }
+            }
+          },
+          {
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "x"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io"
+            }
+          }
+        ]
+      }
+    },
+    "morph0.sqlite.close": {
+      "request": {
+        "valid": [
+          {
+            "db": "budget.db"
+          }
+        ],
+        "invalid": [
+          {},
+          null
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io",
+              "message": "x"
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": true
+          },
+          {
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "x"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io"
+            }
+          }
+        ]
+      }
+    },
+    "appData.list": {
+      "request": {
+        "valid": [
+          {
+            "app": "budget",
+            "version": "draft"
+          },
+          {
+            "app": "budget",
+            "version": "stable",
+            "path": "photos"
+          }
+        ],
+        "invalid": [
+          {
+            "app": "budget"
+          },
+          {
+            "app": "Budget!",
+            "version": "draft"
+          },
+          {
+            "app": "budget",
+            "version": "draft",
+            "recursive": true
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": {
+              "entries": [
+                {
+                  "path": "notes.db",
+                  "type": "file",
+                  "size": 8192,
+                  "modified": 1764633600000
+                },
+                {
+                  "path": "photos",
+                  "type": "directory",
+                  "size": 0,
+                  "modified": 1
+                }
+              ],
+              "truncated": false
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "busy",
+              "message": "This version is running."
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": {
+              "entries": []
+            }
+          },
+          {
+            "ok": true,
+            "value": {
+              "entries": [
+                {
+                  "path": "a",
+                  "type": "link",
+                  "size": 0,
+                  "modified": 1
+                }
+              ],
+              "truncated": false
+            }
+          },
+          {
+            "ok": true
+          },
+          {
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "x"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io"
+            }
+          }
+        ]
+      }
+    },
+    "appData.read": {
+      "request": {
+        "valid": [
+          {
+            "app": "budget",
+            "version": "draft",
+            "path": "runs.txt",
+            "encoding": "utf8"
+          },
+          {
+            "app": "budget",
+            "version": "stable",
+            "path": "a.bin",
+            "encoding": "base64",
+            "offset": 49152
+          }
+        ],
+        "invalid": [
+          {
+            "app": "budget",
+            "version": "draft",
+            "path": "a"
+          },
+          {
+            "app": "budget",
+            "version": "draft",
+            "path": "a",
+            "encoding": "utf8",
+            "offset": 1.5
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": {
+              "data": "1",
+              "encoding": "utf8",
+              "size": 1,
+              "offset": 0,
+              "bytesRead": 1
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "not_found",
+              "message": "No Mini App with id budget."
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": {
+              "data": "1",
+              "encoding": "utf8"
+            }
+          },
+          {
+            "ok": true,
+            "value": "1"
+          },
+          {
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "x"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io"
+            }
+          }
+        ]
+      }
+    },
+    "appData.write": {
+      "request": {
+        "valid": [
+          {
+            "app": "budget",
+            "version": "stable",
+            "path": "seed.txt",
+            "content": "hello",
+            "encoding": "utf8",
+            "append": false
+          }
+        ],
+        "invalid": [
+          {
+            "app": "budget",
+            "version": "stable",
+            "path": "seed.txt",
+            "content": "hello",
+            "encoding": "utf8"
+          },
+          {
+            "app": "budget",
+            "version": "live",
+            "path": "a",
+            "content": "",
+            "encoding": "utf8",
+            "append": false
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "busy",
+              "message": "This version is running. Close it or wait for its preview run to end, then try again."
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": true
+          },
+          {
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "x"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io"
+            }
+          }
+        ]
+      }
+    },
+    "appData.delete": {
+      "request": {
+        "valid": [
+          {
+            "app": "budget",
+            "version": "draft",
+            "path": "blob.bin",
+            "recursive": false
+          }
+        ],
+        "invalid": [
+          {
+            "app": "budget",
+            "version": "draft",
+            "path": "blob.bin"
+          },
+          {
+            "app": "budget",
+            "version": "draft",
+            "recursive": false
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": true
+          },
+          {
+            "ok": true,
+            "value": false
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "not_empty",
+              "message": "x",
+              "path": "photos"
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": null
+          },
+          {
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "x"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io"
+            }
+          }
+        ]
+      }
+    },
+    "appData.sql": {
+      "request": {
+        "valid": [
+          {
+            "app": "budget",
+            "version": "draft",
+            "db": "notes",
+            "sql": "SELECT count(*) AS n FROM notes"
+          },
+          {
+            "app": "budget",
+            "version": "stable",
+            "db": "notes.db",
+            "sql": "INSERT INTO t VALUES (?, ?, ?, ?)",
+            "params": [
+              "a",
+              1,
+              true,
+              null
+            ]
+          }
+        ],
+        "invalid": [
+          {
+            "app": "budget",
+            "version": "draft",
+            "db": "",
+            "sql": "SELECT 1"
+          },
+          {
+            "app": "budget",
+            "version": "draft",
+            "db": "notes",
+            "sql": ""
+          },
+          {
+            "app": "budget",
+            "version": "draft",
+            "db": "notes",
+            "sql": "SELECT ?",
+            "params": [
+              {
+                "$blob": "AA=="
+              }
+            ]
+          }
+        ]
+      },
+      "reply": {
+        "valid": [
+          {
+            "ok": true,
+            "value": {
+              "columns": [
+                "n",
+                "data",
+                "big"
+              ],
+              "rows": [
+                [
+                  1,
+                  {
+                    "$bytes": 4
+                  },
+                  {
+                    "$bigint": "9007199254740993"
+                  }
+                ]
+              ],
+              "truncated": false,
+              "changes": 0,
+              "lastInsertRowid": 0
+            }
+          },
+          {
+            "ok": true,
+            "value": {
+              "columns": [],
+              "rows": [],
+              "truncated": false,
+              "changes": 2,
+              "lastInsertRowid": {
+                "$bigint": "9007199254740993"
+              }
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "not_found",
+              "message": "No database notes.db in the Draft data: list the files with app_files, or CREATE a table to make one."
+            }
+          }
+        ],
+        "invalid": [
+          {
+            "ok": true,
+            "value": {
+              "columns": [],
+              "rows": [
+                [
+                  {
+                    "$blob": "AA=="
+                  }
+                ]
+              ],
+              "truncated": false,
+              "changes": 0,
+              "lastInsertRowid": 0
+            }
+          },
+          {
+            "ok": true,
+            "value": {
+              "columns": [],
+              "rows": [],
+              "changes": 0,
+              "lastInsertRowid": 0
+            }
+          },
+          {
+            "value": null
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "forbidden",
+              "message": "x"
+            }
+          },
+          {
+            "ok": false,
+            "error": {
+              "code": "io"
+            }
+          }
+        ]
+      }
     }
   }
 }

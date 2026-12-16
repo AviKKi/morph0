@@ -116,6 +116,42 @@ describe("on disk", () => {
     expect(await store.readFile(id, "draft", "App.tsx")).toBe("from 1");
   });
 
+  test("a Mini App's own files and databases ride with its data: a Draft starts on a copy, Keep keeps the real ones, Discard and reset (#60)", async () => {
+    const files = new FakeHostFiles();
+    const store = createAppStore(files);
+    const { id } = await store.create(budget);
+    await store.keep(id);
+    const data = appPaths(id).data("stable");
+    const draftData = appPaths(id).data("draft");
+    await files.write(`${data}/files/notes.db`, "SQLite format 3");
+    await files.write(`${data}/files/photos/a.jpg`, "jpeg");
+    await writeData(files, id, "stable", "entries", "[1]");
+    await store.writeFile(id, "App.tsx", "v2");
+    expect(await files.read(`${draftData}/files/notes.db`)).toBe("SQLite format 3");
+    expect(await files.read(`${draftData}/files/photos/a.jpg`)).toBe("jpeg");
+    // The files subfolder is never a localStorage key.
+    expect(await store.readData(id, "draft")).toEqual({ entries: "[1]" });
+    // The Draft's writes stay in the Draft data.
+    await files.write(`${draftData}/files/notes.db`, "changed by the Draft");
+    await files.write(`${draftData}/files/new.txt`, "draft only");
+    expect(await files.read(`${data}/files/notes.db`)).toBe("SQLite format 3");
+    await store.resetDraftData(id);
+    expect(await files.read(`${draftData}/files/notes.db`)).toBe("SQLite format 3");
+    expect(await files.exists(`${draftData}/files/new.txt`)).toBe(false);
+    await files.write(`${draftData}/files/notes.db`, "changed again");
+    await store.keep(id);
+    expect(await files.exists(draftData)).toBe(false);
+    expect(await files.read(`${data}/files/notes.db`)).toBe("SQLite format 3");
+    expect(await files.read(`${data}/files/photos/a.jpg`)).toBe("jpeg");
+    await store.writeFile(id, "App.tsx", "v3");
+    await files.write(`${draftData}/files/notes.db`, "discarded");
+    await store.discard(id);
+    expect(await files.exists(draftData)).toBe(false);
+    expect(await files.read(`${data}/files/notes.db`)).toBe("SQLite format 3");
+    await store.deleteApp(id);
+    expect(await files.exists(data)).toBe(false);
+  });
+
   test("a folder without app.json is not a Mini App", async () => {
     const files = new FakeHostFiles();
     await files.write("apps/stray/draft/App.tsx", "x");

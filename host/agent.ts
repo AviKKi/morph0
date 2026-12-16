@@ -30,6 +30,8 @@ export async function agentTurn(services: Services, conversationId: string, app:
     attachments: services.attachments,
     // list_artifacts, and inspect_attachment of a generated file (art-…).
     artifacts: services.artifacts,
+    // app_files and app_sql: a Mini App's own files and databases.
+    appData: services.appData,
     ...(capabilities ? { capabilities } : model !== undefined ? { capabilities: modelCapabilities(model) } : {}),
     confirmDiscard: async (id) => {
       const name = (await services.apps.get(id)).name;

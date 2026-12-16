@@ -5,6 +5,7 @@ import { AGENT_TOOL_NAMES, AGENT_TOOLS } from "../tools";
 import type { AppStore, Version } from "../apps";
 import type { AgentToolParams, AgentToolSet, ToolResult } from "../tools";
 import type { FakeExecution } from "../fakes/execution";
+import type { FakeAppData } from "../fakes/app-data";
 
 export type AgentToolsWorld = {
   /** The tools as one Conversation's turn gets them (they lock Mini Apps for that Conversation). */
@@ -17,6 +18,8 @@ export type AgentToolsWorld = {
   answerDiscard(confirm: boolean): void;
   /** execute_python's sandbox, scripted: the tools must be given it. */
   execution: FakeExecution;
+  /** A Mini App's files and databases (app_files, app_sql): the tools must be given it. */
+  appData: FakeAppData;
 };
 
 const text = (result: ToolResult) => result.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n");
@@ -111,6 +114,19 @@ export function agentToolsContract(name: string, makeWorld: () => AgentToolsWorl
       expect(await world.apps.readData(id, "stable")).toEqual({ entries: "[1]" });
       await tools.write_data.execute("remove", { ...update, expected: "[1]", value: null });
       expect(await world.apps.readData(id, "stable")).toEqual({});
+    });
+
+    test("app_files writes, lists and reads a version's files; writes take the edit lock and reads don't", async () => {
+      const { world, tools, id } = await setup();
+      await tools.app_files.execute("t1", { app: id, version: "draft", op: "write", path: "notes/today.txt", content: "hello" });
+      expect(text(await tools.app_files.execute("t2", { app: id, version: "draft", op: "list" }))).toContain("notes/today.txt");
+      expect(text(await tools.app_files.execute("t3", { app: id, version: "draft", op: "read", path: "notes/today.txt" }))).toContain("hello");
+      expect(world.appData.area(id, "stable").size).toBe(0);
+      const other = world.toolsFor("conversation-2");
+      expect(text(await other.app_files.execute("t4", { app: id, version: "draft", op: "read", path: "notes/today.txt" }))).toContain("hello");
+      await expect(other.app_files.execute("t5", { app: id, version: "draft", op: "delete", path: "notes/today.txt" })).rejects.toThrow("Budget Tracker is being edited in another Conversation");
+      await expect(other.app_sql.execute("t6", { app: id, version: "draft", db: "notes", sql: "DELETE FROM t" })).rejects.toThrow("Budget Tracker is being edited in another Conversation");
+      expect(world.appData.sqlRequests).toEqual([]);
     });
 
     test("another Conversation can't change a Mini App this one is editing", async () => {

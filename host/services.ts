@@ -5,10 +5,11 @@ import { appInfo, host, signal } from "nsh";
 import { appPaths, createAppStore } from "@morph0/app-store";
 import { bridgePrelude } from "@morph0/bridge";
 import { createBuilder } from "@morph0/builder";
-import type { AppStore, Artifacts, Attachments, Builder, Capability, ConversationStore, Execution, HostCall, Runtime } from "@morph0/contracts";
+import type { AppData, AppStore, Artifacts, Attachments, Builder, Capability, ConversationStore, Execution, HostCall, Runtime } from "@morph0/contracts";
 import { createConversationStore } from "@morph0/conversations";
 import { createHostFiles } from "@morph0/host-files";
 import { createRuntime } from "@morph0/runtime";
+import { createAppData } from "./app-data";
 import { createArtifacts } from "./artifacts";
 import { createAttachments } from "./attachments";
 import { createExecution } from "./execution";
@@ -36,6 +37,8 @@ export type Services = {
   artifacts?: Artifacts;
   /** Bumps `appsChanged` for a change made outside the AppStore (execute_python's Draft commit, in Kotlin). */
   touchApps?: () => void;
+  /** Mini Apps' own files and databases (#60), in Kotlin: app_files and app_sql. */
+  appData?: AppData;
 };
 
 /**
@@ -140,6 +143,8 @@ export function createServices(): Services {
   const execution = createExecution(call, (name, data) => host.call(name, data ?? null, { timeout: 0 }));
   // Artifacts (C3): Save… and Share wait for the user in the system's UI (no timeout); previews render like attachments'.
   const artifacts = createArtifacts(call, (name, data) => host.call(name, data ?? null, { timeout: 0 }), (name, data) => host.call(name, data ?? null, { timeout: 60_000 }));
+  // app_files and app_sql (#60): queued behind the Mini Apps' own storage calls, so no host.call timeout.
+  const appData = createAppData((name, data) => host.call(name, data ?? null, { timeout: 0 }));
   // Conversations (#24): a JSONL log each, plus an index, beside the Mini Apps. Deleting one deletes its
   // attachments and its Python working files, outputs and artifacts.
   const conversations = createConversationStore(files, {
@@ -150,7 +155,7 @@ export function createServices(): Services {
   const consent = createConsent(call, (event, listener) => host.on(event, listener));
   // Every open goes through the view (#31), so the Draft strip knows what is shown.
   const view = createMiniAppView({ apps, runtime: runtimeCore, on: (event, listener) => host.on(event, listener), forget: (app) => consent.forget(app) });
-  return { apps, preview: (app, version) => files.read(`${appPaths(app).bundle(version)}/preview.txt`), runtime: view.runtime, conversations, consent, builder, appsChanged: changed, view, attachments, execution, artifacts, touchApps: touch };
+  return { apps, preview: (app, version) => files.read(`${appPaths(app).bundle(version)}/preview.txt`), runtime: view.runtime, conversations, consent, builder, appsChanged: changed, view, attachments, execution, artifacts, touchApps: touch, appData };
 }
 
 /**

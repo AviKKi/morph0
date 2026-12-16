@@ -8,6 +8,8 @@ import type { Runtime } from "../runtime";
 import type { AgentTool, AgentToolName, AgentToolParams, AgentToolSet, MiniAppDataUpdate, ToolResult } from "../tools";
 import type { AgentToolsWorld } from "../contract/agent-tools";
 import type { Execution } from "../execution";
+import type { AppData } from "../app-data";
+import { FakeAppData } from "./app-data";
 import { FakeExecution } from "./execution";
 import { FakeAppStore } from "./app-store";
 import { FakeBuilder } from "./builder";
@@ -26,6 +28,8 @@ export type FakeAgentToolsDeps = {
   proposeKeep?(app: string): void;
   /** execute_python's sandbox. */
   execution?: Execution;
+  /** app_files and app_sql. */
+  appData?: AppData;
 };
 
 /**
@@ -100,6 +104,25 @@ export function createFakeAgentTools(deps: FakeAgentToolsDeps): { tools: AgentTo
       await deps.writeData(update);
       return reply(`Updated ${update.version} data.`, { app: update.app, version: update.version });
     },
+    app_files: async ({ app, version: v, op, path, content, encoding = "utf8", append, offset, recursive }) => {
+      if (!deps.appData) throw new Error("Mini App files aren't available on this Host.");
+      if (op === "list") return reply((await deps.appData.list(app, v, path)).entries.map((e) => (e.type === "directory" ? `${e.path}/` : `${e.path}  ${e.size} B`)).join("\n") || "No files yet.");
+      if (path === undefined) throw new Error(`app_files ${op} needs a path.`);
+      if (op === "read") return reply((await deps.appData.read(app, v, path, { encoding, ...(offset !== undefined ? { offset } : {}) })).data);
+      await editing(app);
+      if (op === "write") {
+        if (content === undefined) throw new Error("app_files write needs content.");
+        await deps.appData.write(app, v, path, content, { encoding, ...(append ? { append } : {}) });
+        return reply(`Wrote ${path}.`, { app, version: v });
+      }
+      return reply((await deps.appData.delete(app, v, path, recursive)) ? `Deleted ${path}.` : `Nothing at ${path}.`, { app, version: v });
+    },
+    app_sql: async ({ app, version: v, db, sql, params }) => {
+      if (!deps.appData) throw new Error("Mini App files aren't available on this Host.");
+      await editing(app);
+      const result = await deps.appData.sql(app, v, db, sql, params);
+      return reply(result.columns.length > 0 ? JSON.stringify(result.rows) : `OK: ${result.changes} rows changed.`, { app, version: v });
+    },
     nsh_docs: async ({ topics }) => reply(topics.map((t) => `# ${t}\n(NSH documentation for ${t} is served here by agent-tools.)`).join("\n\n")),
     propose_keep: async ({ app }) => {
       await deps.apps.get(app);
@@ -153,11 +176,13 @@ export function fakeAgentToolsWorld(): AgentToolsWorld {
   const builder = new FakeBuilder();
   const runtime = new FakeRuntime(apps, builder);
   const execution = new FakeExecution(apps);
+  const appData = new FakeAppData();
   let confirm = true;
   return {
     apps,
     execution,
-    toolsFor: (conversationId) => createFakeAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId, confirmDiscard: async () => confirm, execution }).tools,
+    appData,
+    toolsFor: (conversationId) => createFakeAgentTools({ apps, builder, runtime, writeData: (update) => apps.updateData(update), conversationId, confirmDiscard: async () => confirm, execution, appData }).tools,
     writeData: (id, version, key, value) => apps.writeData(id, version, key, value),
     answerDiscard: (answer) => (confirm = answer),
   };

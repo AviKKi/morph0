@@ -21,6 +21,9 @@ import java.util.concurrent.Executor
  * [network] is the view's `fetch` (#33), behind its consent: answered when the user and the network
  * have, on whatever thread that is (NSH takes a reply from any thread). [sensors] and [location] (#34)
  * likewise, their readings and fixes coming as events; and [sms], its `sms.query` (#35).
+ *
+ * [storage] is the view's own files and SQLite databases (#60): `morph0.files.*` and `morph0.sqlite.*` on the
+ * storage thread ([AppStorage]).
  */
 fun miniAppRouter(
     storageDir: File,
@@ -29,13 +32,14 @@ fun miniAppRouter(
     sensors: SensorCalls? = null,
     location: LocationCalls? = null,
     sms: SmsCalls? = null,
+    storage: ViewStorage? = null,
 ): HostCallRouter {
     val router = HostCallRouter()
-    val storage = StorageCalls(LocalStorageFiles(storageDir))
-    router.registerOffThread("morph0.storage.load", io, storage::load)
-    router.registerOffThread("morph0.storage.set", io, storage::set)
-    router.registerOffThread("morph0.storage.remove", io, storage::remove)
-    router.registerOffThread("morph0.storage.clear", io, storage::clear)
+    val localStorage = StorageCalls(LocalStorageFiles(storageDir))
+    router.registerOffThread("morph0.storage.load", io, localStorage::load)
+    router.registerOffThread("morph0.storage.set", io, localStorage::set)
+    router.registerOffThread("morph0.storage.remove", io, localStorage::remove)
+    router.registerOffThread("morph0.storage.clear", io, localStorage::clear)
     if (network != null) {
         router.register("morph0.network.fetch") { data, reply -> network.fetch(data) { reply.resolve(it) } }
         router.register("morph0.network.abort") { data, reply -> reply.resolve(network.abort(data)) }
@@ -51,8 +55,15 @@ fun miniAppRouter(
         router.register("morph0.location.unwatch") { data, reply -> reply.resolve(location.unwatch(data)) }
     }
     if (sms != null) router.register("morph0.sms.query") { data, reply -> sms.query(data, { reply.resolve(it) }, { reply.reject(it) }) }
+    if (storage != null) for (name in STORAGE_CALLS) router.register(name) { data, reply -> storage.handle(name, data, reply) }
     return router
 }
 
-/** A view with storage only. */
+/** A Mini App's `files` and `sqlite` calls (morph0.d.ts), always granted with "storage". */
+val STORAGE_CALLS = listOf(
+    "morph0.files.read", "morph0.files.write", "morph0.files.list", "morph0.files.stat", "morph0.files.mkdir", "morph0.files.move", "morph0.files.delete",
+    "morph0.sqlite.open", "morph0.sqlite.exec", "morph0.sqlite.query", "morph0.sqlite.batch", "morph0.sqlite.close",
+)
+
+/** A view with localStorage only. */
 fun miniAppRouter(storageDir: File, io: Executor): HostCallRouter = miniAppRouter(storageDir, io, null)

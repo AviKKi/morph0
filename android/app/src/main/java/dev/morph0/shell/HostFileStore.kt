@@ -4,6 +4,8 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * The Host's private file storage behind the `files.*` host.calls (`HostFiles` in packages/contracts):
@@ -12,8 +14,11 @@ import java.nio.file.StandardCopyOption
  *
  * `test/` holds the device checks' scripted Agent (host/scripted-agent.ts). Unless [allowTest] (a debug
  * build), it is out of reach: reads see nothing there and every other call refuses it.
+ *
+ * [appDataLock] orders Mini Apps' own files and databases (#60, [AppStorage], on its own thread) with this store:
+ * copies, moves and removes under `apps/` hold it, so a Draft copy never catches a storage operation half done.
  */
-class HostFileStore(val root: File, private val allowTest: Boolean = true) {
+class HostFileStore(val root: File, private val allowTest: Boolean = true, val appDataLock: ReentrantLock = ReentrantLock()) {
     class NotFound(path: String) : IOException("$path does not exist")
 
     /** The file a valid host path names. Throws [IllegalArgumentException] for any other path. */
@@ -56,17 +61,17 @@ class HostFileStore(val root: File, private val allowTest: Boolean = true) {
 
     fun exists(path: String): Boolean = resolve(path).exists()
 
-    fun remove(path: String) {
+    fun remove(path: String) = appData(path) {
         val file = resolve(path)
         if (file.exists() && !file.deleteRecursively()) throw IOException("could not remove $path")
     }
 
     /** Copies a file or tree to [to], replacing what was there. */
-    fun copy(from: String, to: String) {
+    fun copy(from: String, to: String) = appData(from, to) {
         val source = resolve(from)
         val target = resolve(to)
         if (!source.exists()) throw NotFound(from)
-        if (same(source, target)) return
+        if (same(source, target)) return@appData
         requireNotInside(source, target)
         target.deleteRecursively()
         target.parentFile!!.mkdirs()
@@ -74,17 +79,22 @@ class HostFileStore(val root: File, private val allowTest: Boolean = true) {
     }
 
     /** Moves a file or tree to [to], replacing what was there. */
-    fun move(from: String, to: String) {
+    fun move(from: String, to: String) = appData(from, to) {
         val source = resolve(from)
         val target = resolve(to)
         if (!source.exists()) throw NotFound(from)
-        if (same(source, target)) return
+        if (same(source, target)) return@appData
         requireNotInside(source, target)
         target.deleteRecursively()
         target.parentFile!!.mkdirs()
         if (!source.renameTo(target)) {
             if (!source.copyRecursively(target, overwrite = true) || !source.deleteRecursively()) throw IOException("could not move $from")
         }
+    }
+
+    /** [work] holding [appDataLock] when any path is under `apps/`. */
+    private fun appData(vararg paths: String, work: () -> Unit) {
+        if (paths.any { it == APPS_DIR || it.startsWith("$APPS_DIR/") }) appDataLock.withLock(work) else work()
     }
 
     private fun isTestPath(path: String) = path == TEST_DIR || path.startsWith("$TEST_DIR/")
@@ -103,5 +113,6 @@ class HostFileStore(val root: File, private val allowTest: Boolean = true) {
         private const val SEGMENT = "[A-Za-z0-9_@+=,-][A-Za-z0-9_@+=,.-]*"
         val HOST_PATH = Regex("^$SEGMENT(?:/$SEGMENT)*$")
         private const val TEST_DIR = "test"
+        private const val APPS_DIR = "apps"
     }
 }

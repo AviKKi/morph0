@@ -12,6 +12,8 @@ import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * The Draft rules of packages/contracts (src/apps.ts: `ENTRY_FILE`, `MAX_FILES`, `MAX_SOURCE_BYTES`,
@@ -92,6 +94,8 @@ open class ExecutionWorkspace(
     private val scratchRoot: File,
     /** Snapshots of what [finish] publishes (plan C3): `workspaces/<conv>/artifacts`, counted in the quota. */
     val artifacts: ArtifactStore = ArtifactStore(workspacesRoot),
+    /** HostFileStore's: the first commit's Draft data copy, like startDraft's, never catches a Mini App's storage call half done (#60). */
+    private val appDataLock: ReentrantLock = ReentrantLock(),
 ) {
     /** Where the scope's roots are: shared with `run_command`, which reads them in place. */
     val scope = WorkspaceScope(storeRoot, attachments, workspacesRoot)
@@ -306,7 +310,7 @@ open class ExecutionWorkspace(
      * ([recover] finishes or undoes a swap a kill interrupted). The first Draft starts as AppStore's startDraft
      * starts one: Draft data a copy of the real data.
      */
-    private fun swap(root: File, files: Map<String, File>, hadDraft: Boolean) {
+    private fun swap(root: File, files: Map<String, File>, hadDraft: Boolean) = appDataLock.withLock {
         val n = System.nanoTime()
         val next = File(root, ".draft-next-$n.tmp")
         try {

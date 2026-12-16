@@ -35,6 +35,19 @@ describe("systemPrompt", () => {
     expect(prompt).toContain("Only the user can Keep");
   });
 
+  test("says which store to use for what: localStorage, files and SQLite, and the Agent's tools for each (#60)", () => {
+    expect(prompt).toContain("small settings and short lists in `localStorage`");
+    expect(prompt).toContain("anything binary or large in `files` from `morph0`");
+    expect(prompt).toContain("a SQLite database (`sqlite.open`, values bound with `?`)");
+    expect(prompt).toContain("`CREATE TABLE IF NOT EXISTS`");
+    expect(prompt).toContain("`PRAGMA user_version`");
+    expect(prompt).toContain("read_data, app_files and app_sql to inspect stored data");
+    expect(prompt).toContain("use read_data/write_data for localStorage and app_files/app_sql for files and databases");
+    expect(prompt).toContain("the `morph0` module (files, sqlite, sms, sensors, location)");
+    expect(prompt).toContain("export const sqlite: {");
+    expect(prompt).toContain("export class StorageError extends Error");
+  });
+
   test("adapts NSH's overview for several files, and lists every topic nsh_docs serves", () => {
     expect(prompt).toContain("Native Shell (NSH) 0.7.2: writing a Mini App");
     expect(prompt).toContain("`App.tsx` is the entry and calls `mount(App)`");

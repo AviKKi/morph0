@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # `pnpm verify:android` (plan-D §4): one debug build, then the harness's device checks on one device, each from
 # a clean install state (they `install -r` and `pm clear` themselves), then the benchmark.
-#   e2e-python.sh, e2e-command.sh, e2e-attachments.sh, e2e-artifacts.sh   (--all adds the older e2e*.sh)
+#   e2e-python.sh, e2e-command.sh, e2e-attachments.sh, e2e-artifacts.sh   (--all adds the older e2e*.sh and e2e-app-storage.sh)
 #   bench-harness.sh                                                         (--no-bench skips it)
 # Each script's output goes to .cache/verify/android/<name>.log, its wall time and exit code to
 # results.json; every `morph0: perf <what> <ms> ms` line they print is gathered into perf-e2e.json. The
@@ -54,7 +54,7 @@ printf '{"serial":"%s","model":"%s","sdk":%s,"abi":"%s","emulator":%s}\n' "$ANDR
 echo "→ $ANDROID_SERIAL: $model, API $sdk, $abi"
 
 scripts=(e2e-python e2e-command e2e-attachments e2e-artifacts)
-[ "$ALL" = 1 ] && scripts+=(e2e-agent e2e-turns e2e-edit e2e-controls e2e-sensors e2e-sms e2e-demo)
+[ "$ALL" = 1 ] && scripts+=(e2e-agent e2e-turns e2e-edit e2e-controls e2e-sensors e2e-sms e2e-demo e2e-app-storage)
 
 now_ms() { python3 -c 'import time; print(int(time.time()*1000))'; }
 results=() status=0

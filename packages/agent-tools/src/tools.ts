@@ -4,9 +4,9 @@
 // throws: Pi gives the message to the model as an error
 // result. `details` is for the chat's tool cards (src/cards.ts), never for the model.
 //
-import { AGENT_TOOLS, ARTIFACT_ID, artifactRepresentationsOf, commandPaths, formatDiagnostic, MAX_INSPECT_TEXT_BYTES, representationsOf, validateCommandRequest } from "@morph0/contracts";
+import { AGENT_TOOLS, ARTIFACT_ID, artifactRepresentationsOf, commandPaths, formatDiagnostic, MAX_AGENT_SQL_TEXT, MAX_INSPECT_TEXT_BYTES, representationsOf, validateCommandRequest } from "@morph0/contracts";
 import type {
-  AgentTool, AgentToolName, AgentToolParams, AgentToolSet, AppStore, ArtifactRef, Artifacts, AttachmentRef, AttachmentRepresentation, Attachments, Builder, CommandRequest, CommandResult, Execution, ExecutionResult, InspectResult, Json,
+  AgentTool, AgentToolName, AgentToolParams, AgentToolSet, AppData, AppDataRead, AppSqlResult, AppStore, ArtifactRef, Artifacts, AttachmentRef, AttachmentRepresentation, Attachments, Builder, CommandRequest, CommandResult, Execution, ExecutionResult, InspectResult, Json,
   MiniAppDataUpdate, ModelCapabilities, ReleaseLock, RunResult, Runtime, SourceFiles, ToolContent, ToolResult, Version,
 } from "@morph0/contracts";
 import { lookUpDocs, NSH_DOCS } from "./docs";
@@ -38,6 +38,8 @@ export type AgentToolsDeps = {
   artifacts?: Pick<Artifacts, "list" | "inspect">;
   /** What the turn's model may be sent: inspect_attachment shows images only with vision. Text-only when absent. */
   capabilities?: ModelCapabilities;
+  /** Mini Apps' own files and databases (Kotlin's appData.*). Without it, app_files and app_sql answer that they're unavailable. */
+  appData?: AppData;
 };
 
 export type AgentTools = {
@@ -76,6 +78,8 @@ const LABELS: { [K in AgentToolName]: string } = {
   read_logs: "Read logs",
   read_data: "Read data",
   write_data: "Updated data",
+  app_files: "App files",
+  app_sql: "Ran SQL",
   nsh_docs: "Read NSH docs",
   propose_keep: "Proposed Keep",
   discard_draft: "Discarded the Draft",
@@ -214,6 +218,45 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
       const action = value === null ? "Removed" : "Saved";
       const storage = version === "stable" ? "persistent data" : "Draft data";
       return reply(`${action} ${JSON.stringify(key)} in ${app}'s ${storage}.`, { app, version, removed: value === null });
+    },
+
+    app_files: async ({ app, version, op, path, content, encoding = "utf8", append = false, offset, recursive = false }, signal) => {
+      const appData = deps.appData;
+      if (!appData) throw new Error(APP_DATA_UNAVAILABLE);
+      const storage = version === "stable" ? "persistent data" : "Draft data";
+      if (op === "list") {
+        const { entries, truncated } = await appData.list(app, version, path);
+        if (entries.length === 0) return reply(`No files in the ${version} data${path ? ` under ${path}` : ""} yet.`, { app, version, op, ...(path ? { path } : {}), count: 0 });
+        const lines = entries.map((e) => (e.type === "directory" ? `${e.path}/` : `${e.path}  ${e.size} B`));
+        if (truncated) lines.push(`… more: list a subdirectory (path) to see the rest.`);
+        return reply(lines.join("\n"), { app, version, op, ...(path ? { path } : {}), count: entries.length });
+      }
+      if (path === undefined || path === "") throw new Error(`app_files ${op} needs a path.`);
+      if (op === "read") {
+        const read = await appData.read(app, version, path, { encoding, ...(offset !== undefined ? { offset } : {}) });
+        return reply(readText(read), { app, version, op, path, bytes: read.bytesRead });
+      }
+      // Changes: the turn's edit lock, as write_data takes it, and none after the stopping rule.
+      await editing(app);
+      if (signal?.aborted) throw new Error("The change was cancelled.");
+      if (op === "write") {
+        if (content === undefined) throw new Error("app_files write needs content (the file's text, or base64 with encoding base64).");
+        await appData.write(app, version, path, content, { encoding, ...(append ? { append } : {}) });
+        const bytes = encoding === "base64" ? Math.floor((content.replace(/=+$/, "").length * 3) / 4) : new TextEncoder().encode(content).length;
+        return reply(`${append ? "Appended to" : "Wrote"} ${path} (${bytes} bytes) in ${app}'s ${storage}.`, { app, version, op, path, bytes });
+      }
+      const deleted = await appData.delete(app, version, path, recursive);
+      return reply(deleted ? `Deleted ${path}.` : `Nothing at ${path}.`, { app, version, op, path, deleted });
+    },
+
+    app_sql: async ({ app, version, db, sql, params }, signal) => {
+      const appData = deps.appData;
+      if (!appData) throw new Error(APP_DATA_UNAVAILABLE);
+      // A statement's effect can't be told in advance: SQL counts as a change.
+      await editing(app);
+      if (signal?.aborted) throw new Error("The SQL was cancelled.");
+      const result = await appData.sql(app, version, db, sql, params);
+      return sqlReply(result, { app, version, db });
     },
 
     nsh_docs: async ({ topics }) => reply(lookUpDocs(docs, topics), { topics: topics as unknown as Json }),
@@ -373,6 +416,36 @@ export function createAgentTools(deps: AgentToolsDeps): AgentTools {
       return runs;
     },
   };
+}
+
+const APP_DATA_UNAVAILABLE = "Mini App files aren't available on this Host.";
+
+/** app_files read's text: the data, and where to go on when the file has more. */
+function readText(read: AppDataRead): string {
+  const end = read.offset + read.bytesRead;
+  const body = read.encoding === "base64" ? `base64:${read.data}` : read.data;
+  if (end >= read.size) return body;
+  return `${body}\n\n[bytes ${read.offset}–${end} of ${read.size}; read on with offset ${end}]`;
+}
+
+/** app_sql's result: rows as JSON objects, one per line (16 KB at most), or the change count. */
+function sqlReply(result: AppSqlResult, base: Record<string, Json>): ToolResult {
+  const rowid = typeof result.lastInsertRowid === "number" ? result.lastInsertRowid : result.lastInsertRowid.$bigint;
+  if (result.columns.length === 0) {
+    return reply(`OK: ${result.changes} row${result.changes === 1 ? "" : "s"} changed (last insert rowid ${rowid}).`, { ...base, changes: result.changes });
+  }
+  if (result.rows.length === 0) return reply("No rows.", { ...base, rows: 0 });
+  const lines: string[] = [];
+  let size = 0;
+  for (const row of result.rows) {
+    const line = JSON.stringify(Object.fromEntries(result.columns.map((c, i) => [c, row[i]])));
+    size += line.length + 1;
+    if (size > MAX_AGENT_SQL_TEXT && lines.length > 0) break;
+    lines.push(line);
+  }
+  if (lines.length < result.rows.length) lines.push(`(first ${lines.length} of ${result.rows.length} rows shown; add LIMIT/OFFSET)`);
+  else if (result.truncated) lines.push("(more rows: add LIMIT/OFFSET)");
+  return reply(lines.join("\n"), { ...base, rows: result.rows.length });
 }
 
 /** The Draft's source files, for the lint. */
