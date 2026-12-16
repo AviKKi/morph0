@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Emulator check of #60, a Mini App's own files and SQLite databases, with the scripted Agent
 # (host/scripted-agent.ts), no ChatGPT account. One Mini App (storage-check) writes text, appends, writes
-# bytes, opens a database, creates a table and an index, inserts with bound parameters (a bigint and a blob),
+# bytes, lists and deletes a scratch folder, opens a database, creates a table and an index, inserts with bound parameters (a bigint and a blob),
 # runs a batch that fails half way, queries, and tries five escapes; it shows one status line. Checks:
 #   1. run_draft runs it on Draft data: draft-data/files holds its files and notes.db, data/ doesn't;
 #   2. app_files and app_sql: the Agent lists, reads and queries the Draft data, seeds the persistent data
@@ -92,6 +92,9 @@ async function check(): Promise<string> {
   await files.writeBytes("blob.bin", new Uint8Array([0, 1, 2, 255]));
   const bytes = await files.readBytes("blob.bin");
   const seed = (await files.exists("seed.txt")) ? await files.readText("seed.txt") : "none";
+  await files.writeText("tmp/scratch.txt", "x");
+  const listed = (await files.list("", { recursive: true })).some((f) => f.path === "tmp/scratch.txt" && f.type === "file");
+  const deleted = (await files.delete("tmp", { recursive: true })) && !(await files.exists("tmp"));
   const db = await sqlite.open("notes");
   await db.exec("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL, big INTEGER, data BLOB); CREATE INDEX IF NOT EXISTS notes_body ON notes (body)");
   await db.run("INSERT INTO notes (body, big, data) VALUES (?, ?, ?)", [`run ${runs}`, BigInt("9007199254740993"), new Uint8Array([7, 8])]);
@@ -106,7 +109,7 @@ async function check(): Promise<string> {
     code(db.exec("ATTACH DATABASE 'x.db' AS x")),
     code(files.writeBytes("big.bin", new Uint8Array(9 * 1024 * 1024))),
   ]);
-  const ok = bytes.join(",") === "0,1,2,255" && last.big === BigInt("9007199254740993") && (last.data as Uint8Array).join(",") === "7,8" && atomic === "sqlite" && ghost?.n === 0;
+  const ok = bytes.join(",") === "0,1,2,255" && last.big === BigInt("9007199254740993") && (last.data as Uint8Array).join(",") === "7,8" && atomic === "sqlite" && ghost?.n === 0 && listed && deleted;
   return `storage ${ok ? "ok" : "BAD"} runs=${runs} rows=${rows.length} seed=${seed} escapes=${escapes.join(",")}`;
 }
 

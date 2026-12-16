@@ -43,6 +43,7 @@ Verify run (2026-12-16, same emulator, after the verifier's fixes below):
 - **A new database could grow past the quota.** When the files already filled the quota (or a page of rounding took usage just past it), the remaining room was 0, so `setMaxBytes(0)` ran `PRAGMA max_page_count = 0`, which SQLite treats as "leave the cap alone": unlimited on a fresh connection. The cap is now at least 1 byte (one page). Test: `ViewStorageTest` "a new database can't grow when the files already fill the quota" (it fails without the fix).
 - **A runaway Agent query held storage for good.** `app_sql` ran with a `SqlCancel` nothing ever cancelled and no `host.call` timeout, so a recursive CTE without an end would block the storage thread, and with it every Host copy, move or remove of `apps/` on `io`, until the app restarted. It's now stopped after 30 s (`AGENT_SQL_TIMEOUT_MS`), rolled back, with a message telling the Agent why. Test: `AppFileCallsTest` "a runaway query is stopped after the time limit and keeps nothing".
 - `morph0.d.ts`: the `exists` code's description now matches what throws it (`mkdir` onto a file, a `move` onto a directory); a file where a directory must be is `not_a_directory`. Docs re-vendored.
+- `scripts/e2e-app-storage.sh`: the Mini App now also lists and deletes a scratch folder, so the first acceptance criterion (write, read, list, delete) runs on the device too, not only in `ViewStorageTest`. It passed again on emulator-5560 (turns 8.7 s, 5.2 s, 12.7 s).
 
 ## Deviations from the plan
 
